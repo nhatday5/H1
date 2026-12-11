@@ -1,0 +1,6 @@
+{
+  "name": "TouchSwitch",
+  "description": "Bảng điều khiển tinh chỉnh đường cong cảm ứng TouchSwitch v4.0 (bynhatday05) với Vùng Nút Bắn, Lọc Cử Chỉ Vuốt, Strafe Lead, Conflict Guard và xuất file touch_accel.conf.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

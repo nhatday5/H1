@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">TouchSwitch</string>
+    <string name="brand_subtitle">bynhatday05 · Touch Curve Engine v4.0</string>
+    <string name="status_active">ĐANG BẬT</string>
+    <string name="status_paused">TẠM DỪNG</string>
+    <string name="tab_tune">Tinh chỉnh</string>
+    <string name="tab_zone">Vùng bắn</string>
+    <string name="tab_export">Xuất file</string>
+    <string name="mode_core">Bản Chính</string>
+    <string name="mode_custom">Tự Build</string>
+    <string name="settings_title">Cài đặt giao diện &amp; trần MAX</string>
+    <string name="strafe_title">Kéo Chéo Địch Chạy (Strafe Lead)</string>
+    <string name="strafe_desc">Bù vận tốc chéo và nới hành lang X khi kéo theo mục tiêu di chuyển ngang</string>
+    <string name="dual_gate_title">Điều kiện kép an toàn (0ms)</string>
+    <string name="dual_gate_desc">Chạm trong Vùng Nút Bắn + Vuốt đạt ngưỡng cử chỉ mới kích hoạt nhẹ tâm</string>
+    <string name="cd_settings">Mở cài đặt</string>
+    <string name="cd_power_toggle">Bật hoặc tắt Touch Engine</string>
+    <string name="cd_telemetry_banner">Ảnh nền lưới đường cong cảm ứng</string>
+    <string name="cd_decrease_value">Giảm thông số</string>
+    <string name="cd_increase_value">Tăng thông số</string>
+    <string name="cd_remove_module">Xóa module</string>
+    <string name="cd_copy_config">Sao chép cấu hình</string>
+    <string name="cd_share_config">Chia sẻ file cấu hình</string>
+    <string name="cd_save_config">Lưu file touch_accel.conf</string>
+</resources>
