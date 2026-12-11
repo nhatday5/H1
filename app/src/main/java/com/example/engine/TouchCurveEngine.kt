@@ -8,13 +8,17 @@ import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.GainSample
 import java.util.Locale
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.tanh
 
 object TouchCurveEngine {
 
@@ -25,6 +29,26 @@ object TouchCurveEngine {
     fun evaluateConflicts(config: EngineConfig): List<ConflictWarning> {
         val warnings = mutableListOf<ConflictWarning>()
         val isCustom = config.mode == EngineMode.CUSTOM
+
+        if (isCustom && CustomModuleId.V8_SYNC_TANH in config.activeModules &&
+            CustomModuleId.V8_VEL_CURVE in config.activeModules
+        ) {
+            warnings += ConflictWarning(
+                id = "sync_vs_vel_curve",
+                severity = ConflictSeverity.WARNING,
+                title = "Synchronous tanh chồng lấn với Vel Curve cũ",
+                detail = "Synchronous tanh đã thay thế toàn bộ đường cong tốc độ gốc. Hãy xóa Vel Curve cũ để đường cong chuẩn RawAccel không bị nhiễu."
+            )
+        }
+
+        if (isCustom && CustomModuleId.V8_HEAD_VISCOUS in config.activeModules && config.brakeGain < 0.65f) {
+            warnings += ConflictWarning(
+                id = "viscous_vs_low_brake",
+                severity = ConflictSeverity.WARNING,
+                title = "Dải Gaussian kết hợp Brake Gain thấp",
+                detail = "brake_gain (${fmt(config.brakeGain)}x) < 0.65x cộng thêm Head Viscous có thể làm tâm bị khựng nặng ở ngực."
+            )
+        }
 
         if (isCustom && config.strafeMode && CustomModuleId.V8_TILT_COMP in config.activeModules) {
             warnings += ConflictWarning(
@@ -82,9 +106,23 @@ object TouchCurveEngine {
             )
         }
 
+        if (config.gestureGate.glooReversalEnabled && config.gestureGate.glooReversalPx < 8f) {
+            warnings += ConflictWarning(
+                id = "gloo_reversal_too_sensitive",
+                severity = ConflictSeverity.INFO,
+                title = "Ngưỡng đảo chiều kéo keo cực nhạy (< 8px)",
+                detail = "Ngưỡng tụt đỉnh ${config.gestureGate.glooReversalPx.toInt()}px phản hồi gần như tức thì, nhưng rung tay mạnh lúc giữ đầu có thể kích hoạt nhầm."
+            )
+        }
+
         return warnings
     }
 
+    /**
+     * Evaluates Dual Gate (Condition 1: Fire Zone, Condition 2: Gesture Gate) AND
+     * Continuous Peak-Reversal Gloo Wall detection when user shoots upward and pulls down
+     * without lifting their thumb.
+     */
     fun evaluateDualGate(
         startNormX: Float,
         startNormY: Float,
@@ -92,23 +130,35 @@ object TouchCurveEngine {
         dyPx: Float,
         velocityPxS: Float,
         aspectRatio: Float,
-        config: EngineConfig
+        config: EngineConfig,
+        peakUpPx: Float = 0f,
+        dropFromPeakPx: Float = 0f,
+        instDownVelPxS: Float = 0f
     ): DualGateEvaluation {
         val fz = config.fireZone
         val gg = config.gestureGate
 
-        // Normalized circular hit check corrected by canvas aspect ratio so the zone is a true circle
         val normDx = (startNormX - fz.centerX) * aspectRatio
         val normDy = (startNormY - fz.centerY)
         val dist = hypot(normDx, normDy)
         val inFireZone = if (!fz.enabled) true else dist <= fz.radius
 
         val travelPx = hypot(dxPx, dyPx)
-        // Upward on screen is negative dyPx
         val upPx = -dyPx
         val downPx = dyPx
-        val isDownward = downPx > 12f && abs(downPx) > abs(dxPx) * 0.85f
-        val isGlooDown = gg.glooDownBypass && isDownward && velocityPxS >= 180f
+
+        // Continuous Peak-Reversal Gloo: thumb dragged UP first, then reversed DOWN without lifting
+        val isContinuousReversal = config.enabled &&
+            gg.glooReversalEnabled &&
+            peakUpPx >= 14f &&
+            dropFromPeakPx >= gg.glooReversalPx &&
+            instDownVelPxS >= gg.glooReversalVelPxS
+
+        // Direct downward swipe from rest
+        val isDirectDownward = downPx > 12f && abs(downPx) > abs(dxPx) * 0.85f
+        val isDirectGlooDown = gg.glooDownBypass && isDirectDownward && velocityPxS >= 180f
+
+        val isGlooDown = isContinuousReversal || isDirectGlooDown
 
         val angleFromUpDeg = if (travelPx > 1f) {
             Math.toDegrees(atan2(abs(dxPx).toDouble(), upPx.toDouble())).toFloat()
@@ -136,7 +186,8 @@ object TouchCurveEngine {
 
         val statusLabel = when {
             !config.enabled -> "Engine đang tạm dừng"
-            isGlooDown -> "Phát hiện kéo xuống đặt keo — Bỏ qua nhẹ tâm (Sạch)"
+            isContinuousReversal -> "ĐẶT KEO LIÊN HOÀN KHÔNG NHẢ TAY · Tụt ${dropFromPeakPx.toInt()}px (${instDownVelPxS.toInt()} px/s)"
+            isDirectGlooDown -> "Phát hiện kéo xuống đặt keo nhanh — Bỏ qua nhẹ tâm"
             !inFireZone -> "Trượt ĐK1: Chạm ngoài Vùng Nút Bắn (Xoay cam thường)"
             !gesturePassed && travelPx < gg.minTravelPx -> "Trượt ĐK2: Quãng vuốt ngắn hơn ngưỡng lọc (${gg.minTravelPx.toInt()}px)"
             !gesturePassed && velocityPxS < gg.minVelocityPxS -> "Trượt ĐK2: Tốc độ chưa đạt ngưỡng (${gg.minVelocityPxS.toInt()} px/s)"
@@ -149,32 +200,61 @@ object TouchCurveEngine {
             condition2GestureGate = gesturePassed,
             dualGateActive = dualActive,
             isGlooDownBypass = isGlooDown,
+            isContinuousGlooReversal = isContinuousReversal,
             statusLabel = statusLabel,
             effectiveConeDeg = effectiveCone
         )
     }
 
     /**
-     * Pure Kotlin mirror of the TouchSwitch Core + Strafe + Custom curve model
-     * used for live curve plotting and interactive sandbox telemetry.
+     * CHI 2012 1 Euro Filter adaptive alpha computation:
+     * fc = f_min + beta * |velocity|
+     */
+    fun computeOneEuroAlpha(
+        velocityPxS: Float,
+        minCutoffHz: Float,
+        beta: Float,
+        dtSec: Float = 1f / 120f
+    ): Float {
+        val vNorm = abs(velocityPxS) / 1000f
+        val fc = (minCutoffHz + beta * vNorm * 20f).coerceAtLeast(0.5f)
+        val tau = (1.0 / (2.0 * PI * fc)).toFloat()
+        return (1f / (1f + tau / dtSec.coerceAtLeast(0.002f))).coerceIn(0.05f, 1.0f)
+    }
+
+    /**
+     * Pure Kotlin mirror of TouchSwitch v4.5 curve math:
+     * Core 3-phase + Strafe Lead + RawAccel Synchronous tanh + Decel Brake +
+     * Gaussian Head Viscous Band + Continuous Peak-Reversal Gloo Boost.
      */
     fun sampleGainCurve(
         config: EngineConfig,
         velocityPxS: Float,
         angleDeg: Float = 0f,
         travelPx: Float = 45f,
-        isDownwardGloo: Boolean = false
+        isDownwardGloo: Boolean = false,
+        isContinuousReversal: Boolean = false,
+        isDecelerating: Boolean = false
     ): GainSample {
         if (!config.enabled) {
             return GainSample(1.0f, 1.0f, "Tắt")
         }
+        if (isContinuousReversal) {
+            val speedRamp = (0.76f + 0.24f * (velocityPxS / 550f).coerceIn(0f, 1f))
+            val revGain = (config.downBoostMax * config.gestureGate.glooReversalMult * speedRamp)
+                .coerceIn(1.20f, 5.50f)
+            return GainSample(revGain, 1.0f, "Keo liên hoàn (Peak→Down)")
+        }
         if (isDownwardGloo) {
-            val downFactor = (velocityPxS / 900f).coerceIn(0f, 1f)
+            val downFactor = (velocityPxS / 750f).coerceIn(0f, 1f)
             val dnGain = 1.0f + (config.downBoostMax - 1.0f) * downFactor
             return GainSample(dnGain, 1.0f, "Đặt keo (Down)")
         }
 
         val isCustom = config.mode == EngineMode.CUSTOM
+        val hasSyncTanh = isCustom && CustomModuleId.V8_SYNC_TANH in config.activeModules
+        val hasDecelBrake = isCustom && CustomModuleId.V8_DECEL_BRAKE in config.activeModules
+        val hasHeadViscous = isCustom && CustomModuleId.V8_HEAD_VISCOUS in config.activeModules
         val hasDriveCap = isCustom && CustomModuleId.V8_DRIVE_CAP in config.activeModules
         val hasSoftBrake = isCustom && CustomModuleId.V8_SOFT_BRAKE in config.activeModules
         val hasVelCurve = isCustom && CustomModuleId.V8_VEL_CURVE in config.activeModules
@@ -184,8 +264,6 @@ object TouchCurveEngine {
 
         val absAngle = abs(angleDeg).coerceIn(0f, 85f)
         val rad = Math.toRadians(absAngle.toDouble())
-        val vMid = 760f
-        val kSlope = if (hasVelCurve) 1.15f else 1.35f
 
         // Vector velocity compensation when Strafe Lead is enabled
         val vyEff = if (config.strafeMode) {
@@ -194,10 +272,24 @@ object TouchCurveEngine {
             velocityPxS * cos(rad).toFloat().coerceAtLeast(0.25f)
         }
 
+        val vMid = 760f
         val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.2f)
-        val baseCurve = config.gMid * (0.72f + 0.56f * (1f / (1f + kotlin.math.exp(-kSlope * (vNorm - 1.0f).toDouble()))).toFloat())
 
-        // Polar cone factor softened under Strafe Lead
+        // Base speed curve: RawAccel Synchronous tanh OR Core logistic curve
+        val baseCurve: Float = if (hasSyncTanh) {
+            val vSafe = vyEff.coerceAtLeast(40f)
+            val vSync = config.syncSpeed.coerceAtLeast(150f)
+            val motivity = config.syncMotivity.coerceAtLeast(1.05f)
+            val smooth = config.syncSmooth.coerceIn(0.15f, 1.50f)
+            val gamma = (0.5 / smooth).coerceIn(0.30, 3.50)
+            val logRatio = ln((vSafe / vSync).toDouble())
+            val syncScale = exp(ln(motivity.toDouble()) * tanh(gamma * logRatio)).toFloat()
+            config.gMid * syncScale
+        } else {
+            val kSlope = if (hasVelCurve) 1.15f else 1.35f
+            config.gMid * (0.72f + 0.56f * (1f / (1f + exp(-kSlope * (vNorm - 1.0f).toDouble()))).toFloat())
+        }
+
         val conePower = if (config.strafeMode) 0.72f else 1.60f
         val coneFactor = cos(rad).toFloat().coerceAtLeast(0.2f).pow(conePower)
 
@@ -208,17 +300,21 @@ object TouchCurveEngine {
         val phaseLabel: String
         var gainY: Float = when {
             travelPx < breakPx -> {
-                phaseLabel = "Pha 1 · Bật tâm"
+                phaseLabel = if (hasSyncTanh) "Pha 1 · Sync tanh Bật đầu" else "Pha 1 · Bật tâm"
                 baseCurve * (1f + config.breakBoost + (leadAmt * 0.28f)) * coneFactor
             }
             travelPx < headClosePx * 0.65f -> {
-                phaseLabel = "Pha 2 · Hãm vùng đầu"
+                phaseLabel = "Pha 2 · Ghìm vùng đầu"
                 val brakeMult = if (hasSoftBrake) {
                     (config.brakeGain * 0.65f + 0.35f)
                 } else {
                     config.brakeGain
                 }
-                baseCurve * brakeMult * coneFactor
+                var g = baseCurve * brakeMult * coneFactor
+                if (hasDecelBrake && isDecelerating) {
+                    g *= (1f - config.decelBrakeStrength.coerceIn(0.05f, 0.70f))
+                }
+                g
             }
             else -> {
                 phaseLabel = "Pha 3 · Giữ bám"
@@ -227,11 +323,19 @@ object TouchCurveEngine {
             }
         }
 
+        // Gaussian Viscous Head Band damping on Y axis only (keeps X agile for Strafe Lead)
+        if (hasHeadViscous) {
+            val yHead = headClosePx * 0.48f
+            val sigma = (headClosePx * 0.22f).coerceAtLeast(24f)
+            val diff = (travelPx - yHead) / sigma
+            val gaussianBell = exp((-0.5 * diff * diff)).toFloat()
+            gainY *= (1f - config.viscousHeadDamp.coerceIn(0.05f, 0.65f) * gaussianBell)
+        }
+
         if (hasDriveCap) {
             gainY = min(gainY, config.driveCapMax)
         }
 
-        // Horizontal X gain (corridor damping vs Strafe Lead horizontal boost)
         var gainX = 1.0f
         if (config.strafeMode && absAngle >= 16f) {
             val diagMix = ((absAngle - 16f) / 34f).coerceIn(0f, 1f)
@@ -247,7 +351,7 @@ object TouchCurveEngine {
         )
     }
 
-    fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 24): List<Pair<Float, Float>> {
+    fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 28): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()
         for (i in 0..steps) {
             val vel = 100f + (i.toFloat() / steps) * 1900f
@@ -255,7 +359,7 @@ object TouchCurveEngine {
                 config = config,
                 velocityPxS = vel,
                 angleDeg = angleDeg,
-                travelPx = 24f // Launch phase curve
+                travelPx = 24f
             )
             list += vel to sample.gainY
         }
@@ -264,8 +368,8 @@ object TouchCurveEngine {
 
     fun generateConfText(config: EngineConfig): String {
         val sb = StringBuilder()
-        sb.appendLine("# TouchSwitch v4.0 (bynhatday05) — touch_accel.conf")
-        sb.appendLine("# 100% OS-level evdev->uinput + Dual Condition Gate (0ms)")
+        sb.appendLine("# TouchSwitch v4.5 (bynhatday05) — touch_accel.conf")
+        sb.appendLine("# 100% OS-level evdev->uinput + Dual Gate (0ms) + Peak-Reversal Gloo")
         sb.appendLine("enabled=${if (config.enabled) 1 else 0}")
         sb.appendLine("mode=${config.mode.key}")
         sb.appendLine()
@@ -282,7 +386,7 @@ object TouchCurveEngine {
         sb.appendLine("strafe_mode=${if (config.strafeMode) 1 else 0}")
         sb.appendLine("strafe_x_boost=${fmt(config.strafeXBoost)}")
         sb.appendLine()
-        sb.appendLine("# --- Dual Condition Gate (Fire Zone + Gesture Gate) ---")
+        sb.appendLine("# --- Dual Condition Gate & Continuous Peak-Reversal Gloo ---")
         sb.appendLine("fire_zone_enabled=${if (config.fireZone.enabled) 1 else 0}")
         sb.appendLine("fire_zone_nx=${fmt(config.fireZone.centerX, 3)}")
         sb.appendLine("fire_zone_ny=${fmt(config.fireZone.centerY, 3)}")
@@ -293,10 +397,33 @@ object TouchCurveEngine {
         sb.appendLine("gate_min_travel=${config.gestureGate.minTravelPx.toInt()}")
         sb.appendLine("gate_max_cone_deg=${config.gestureGate.maxConeAngleDeg.toInt()}")
         sb.appendLine("gate_gloo_bypass=${if (config.gestureGate.glooDownBypass) 1 else 0}")
+        sb.appendLine("gloo_reversal_enabled=${if (config.gestureGate.glooReversalEnabled) 1 else 0}")
+        sb.appendLine("gloo_reversal_px=${config.gestureGate.glooReversalPx.toInt()}")
+        sb.appendLine("gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}")
+        sb.appendLine("gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}")
 
         if (config.mode == EngineMode.CUSTOM && config.activeModules.isNotEmpty()) {
             sb.appendLine()
-            sb.appendLine("# --- Custom Build Modules ---")
+            sb.appendLine("# --- Custom Build Modules (Math & Classic) ---")
+            if (CustomModuleId.V8_SYNC_TANH in config.activeModules) {
+                sb.appendLine("opt_sync_tanh=1")
+                sb.appendLine("sync_speed=${config.syncSpeed.toInt()}")
+                sb.appendLine("sync_motivity=${fmt(config.syncMotivity)}")
+                sb.appendLine("sync_smooth=${fmt(config.syncSmooth)}")
+            }
+            if (CustomModuleId.V8_DECEL_BRAKE in config.activeModules) {
+                sb.appendLine("opt_decel_brake=1")
+                sb.appendLine("decel_brake_strength=${fmt(config.decelBrakeStrength)}")
+            }
+            if (CustomModuleId.V8_HEAD_VISCOUS in config.activeModules) {
+                sb.appendLine("opt_head_viscous=1")
+                sb.appendLine("viscous_head_damp=${fmt(config.viscousHeadDamp)}")
+            }
+            if (CustomModuleId.V8_EURO_FILTER in config.activeModules) {
+                sb.appendLine("opt_euro_tune=1")
+                sb.appendLine("euro_min_cutoff=${fmt(config.euroMinCutoff, 1)}")
+                sb.appendLine("euro_beta=${fmt(config.euroBeta)}")
+            }
             if (CustomModuleId.V8_DRIVE_CAP in config.activeModules) {
                 sb.appendLine("opt_drive_cap=1")
                 sb.appendLine("drive_cap_max=${fmt(config.driveCapMax)}")
@@ -344,9 +471,32 @@ object TouchCurveEngine {
             "gate_enabled=${if (config.gestureGate.enabled) 1 else 0}",
             "gate_min_vel=${config.gestureGate.minVelocityPxS.toInt()}",
             "gate_min_travel=${config.gestureGate.minTravelPx.toInt()}",
-            "gate_max_cone_deg=${config.gestureGate.maxConeAngleDeg.toInt()}"
+            "gate_max_cone_deg=${config.gestureGate.maxConeAngleDeg.toInt()}",
+            "gloo_reversal_enabled=${if (config.gestureGate.glooReversalEnabled) 1 else 0}",
+            "gloo_reversal_px=${config.gestureGate.glooReversalPx.toInt()}",
+            "gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}",
+            "gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}"
         )
         if (config.mode == EngineMode.CUSTOM) {
+            if (CustomModuleId.V8_SYNC_TANH in config.activeModules) {
+                pairs += "opt_sync_tanh=1"
+                pairs += "sync_speed=${config.syncSpeed.toInt()}"
+                pairs += "sync_motivity=${fmt(config.syncMotivity)}"
+                pairs += "sync_smooth=${fmt(config.syncSmooth)}"
+            }
+            if (CustomModuleId.V8_DECEL_BRAKE in config.activeModules) {
+                pairs += "opt_decel_brake=1"
+                pairs += "decel_brake_strength=${fmt(config.decelBrakeStrength)}"
+            }
+            if (CustomModuleId.V8_HEAD_VISCOUS in config.activeModules) {
+                pairs += "opt_head_viscous=1"
+                pairs += "viscous_head_damp=${fmt(config.viscousHeadDamp)}"
+            }
+            if (CustomModuleId.V8_EURO_FILTER in config.activeModules) {
+                pairs += "opt_euro_tune=1"
+                pairs += "euro_min_cutoff=${fmt(config.euroMinCutoff, 1)}"
+                pairs += "euro_beta=${fmt(config.euroBeta)}"
+            }
             if (CustomModuleId.V8_DRIVE_CAP in config.activeModules) {
                 pairs += "opt_drive_cap=1"
                 pairs += "drive_cap_max=${fmt(config.driveCapMax)}"

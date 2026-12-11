@@ -211,9 +211,15 @@ private fun TouchSwitchTabContent(
         MainTab.ZONE -> FireZoneScreen(
             uiState = uiState,
             onUpdateFireZone = viewModel::updateFireZone,
+            onNudgeFireZone = viewModel::nudgeFireZone,
+            onThreeTapComplete = viewModel::applyThreeTapCalibration,
+            onOpenFullScreenCalibrator = viewModel::openFullScreenCalibrator,
             onApplyPreset = viewModel::applyFireZonePreset,
             onSetHudGuideUri = viewModel::setHudGuideUri,
             onUpdateGestureGate = viewModel::updateGestureGate,
+            onSliderChange = viewModel::updateSliderValue,
+            onStepSlider = viewModel::stepSlider,
+            onOpenMaxCap = { viewModel.openMaxCapEditor(it) },
             onRecordSandboxSwipe = viewModel::recordSandboxSwipe
         )
 

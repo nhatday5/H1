@@ -41,6 +41,30 @@ data class PersistedAppState(
                 config = EngineConfig()
             ),
             SavedProfile(
+                id = "preset_sync_tanh_gloo",
+                name = "Tự Build · RawAccel tanh + Keo Nhanh",
+                timestamp = "v4.5 Đề xuất",
+                config = EngineConfig(
+                    mode = EngineMode.CUSTOM,
+                    activeModules = setOf(
+                        CustomModuleId.V8_SYNC_TANH,
+                        CustomModuleId.V8_DECEL_BRAKE
+                    ),
+                    syncSpeed = 760f,
+                    syncMotivity = 1.50f,
+                    syncSmooth = 0.50f,
+                    decelBrakeStrength = 0.22f,
+                    downBoostMax = 1.72f,
+                    gestureGate = GestureGateConfig(
+                        enabled = true,
+                        glooReversalEnabled = true,
+                        glooReversalPx = 11f,
+                        glooReversalVelPxS = 130f,
+                        glooReversalMult = 1.45f
+                    )
+                )
+            ),
+            SavedProfile(
                 id = "preset_strafe_mp40",
                 name = "Địch Chạy MP40 · Strafe",
                 timestamp = "Gợi ý",
@@ -54,23 +78,12 @@ data class PersistedAppState(
                         minVelocityPxS = 200f,
                         minTravelPx = 16f,
                         maxConeAngleDeg = 56f,
-                        glooDownBypass = true
+                        glooDownBypass = true,
+                        glooReversalEnabled = true,
+                        glooReversalPx = 12f,
+                        glooReversalVelPxS = 140f,
+                        glooReversalMult = 1.38f
                     )
-                )
-            ),
-            SavedProfile(
-                id = "preset_custom_soft",
-                name = "Tự Build · Hãm Mượt",
-                timestamp = "Gợi ý",
-                config = EngineConfig(
-                    mode = EngineMode.CUSTOM,
-                    activeModules = setOf(
-                        CustomModuleId.V8_SOFT_BRAKE,
-                        CustomModuleId.V8_DRIVE_CAP,
-                        CustomModuleId.V8_VEL_CORRIDOR
-                    ),
-                    driveCapMax = 3.10f,
-                    brakeGain = 0.80f
                 )
             )
         )
@@ -164,6 +177,13 @@ class TouchSwitchRepository(private val context: Context) {
         put("camGainHigh", c.camGainHigh.toDouble())
         put("downBoostMax", c.downBoostMax.toDouble())
         put("strafeXBoost", c.strafeXBoost.toDouble())
+        put("syncSpeed", c.syncSpeed.toDouble())
+        put("syncMotivity", c.syncMotivity.toDouble())
+        put("syncSmooth", c.syncSmooth.toDouble())
+        put("decelBrakeStrength", c.decelBrakeStrength.toDouble())
+        put("viscousHeadDamp", c.viscousHeadDamp.toDouble())
+        put("euroMinCutoff", c.euroMinCutoff.toDouble())
+        put("euroBeta", c.euroBeta.toDouble())
         put("driveCapMax", c.driveCapMax.toDouble())
         put("leadGain", c.leadGain.toDouble())
         put("headPxClose", c.headPxClose.toDouble())
@@ -184,6 +204,10 @@ class TouchSwitchRepository(private val context: Context) {
             put("minTravelPx", c.gestureGate.minTravelPx.toDouble())
             put("maxConeAngleDeg", c.gestureGate.maxConeAngleDeg.toDouble())
             put("glooDownBypass", c.gestureGate.glooDownBypass)
+            put("glooReversalEnabled", c.gestureGate.glooReversalEnabled)
+            put("glooReversalPx", c.gestureGate.glooReversalPx.toDouble())
+            put("glooReversalVelPxS", c.gestureGate.glooReversalVelPxS.toDouble())
+            put("glooReversalMult", c.gestureGate.glooReversalMult.toDouble())
         })
     }
 
@@ -208,9 +232,9 @@ class TouchSwitchRepository(private val context: Context) {
         val fireZone = if (fzObj != null) {
             FireZoneConfig(
                 enabled = fzObj.optBoolean("enabled", true),
-                centerX = fzObj.optDouble("centerX", 0.84).toFloat(),
-                centerY = fzObj.optDouble("centerY", 0.74).toFloat(),
-                radius = fzObj.optDouble("radius", 0.11).toFloat(),
+                centerX = fzObj.optDouble("centerX", 0.815).toFloat(),
+                centerY = fzObj.optDouble("centerY", 0.915).toFloat(),
+                radius = fzObj.optDouble("radius", 0.115).toFloat(),
                 rotationDeg = fzObj.optInt("rotationDeg", 90)
             )
         } else FireZoneConfig()
@@ -222,7 +246,11 @@ class TouchSwitchRepository(private val context: Context) {
                 minVelocityPxS = ggObj.optDouble("minVelocityPxS", 220.0).toFloat(),
                 minTravelPx = ggObj.optDouble("minTravelPx", 18.0).toFloat(),
                 maxConeAngleDeg = ggObj.optDouble("maxConeAngleDeg", 48.0).toFloat(),
-                glooDownBypass = ggObj.optBoolean("glooDownBypass", true)
+                glooDownBypass = ggObj.optBoolean("glooDownBypass", true),
+                glooReversalEnabled = ggObj.optBoolean("glooReversalEnabled", true),
+                glooReversalPx = ggObj.optDouble("glooReversalPx", 12.0).toFloat(),
+                glooReversalVelPxS = ggObj.optDouble("glooReversalVelPxS", 140.0).toFloat(),
+                glooReversalMult = ggObj.optDouble("glooReversalMult", 1.35).toFloat()
             )
         } else GestureGateConfig()
 
@@ -238,6 +266,13 @@ class TouchSwitchRepository(private val context: Context) {
             downBoostMax = obj.optDouble("downBoostMax", 1.60).toFloat(),
             strafeXBoost = obj.optDouble("strafeXBoost", 1.38).toFloat(),
             activeModules = mods,
+            syncSpeed = obj.optDouble("syncSpeed", 760.0).toFloat(),
+            syncMotivity = obj.optDouble("syncMotivity", 1.48).toFloat(),
+            syncSmooth = obj.optDouble("syncSmooth", 0.50).toFloat(),
+            decelBrakeStrength = obj.optDouble("decelBrakeStrength", 0.22).toFloat(),
+            viscousHeadDamp = obj.optDouble("viscousHeadDamp", 0.18).toFloat(),
+            euroMinCutoff = obj.optDouble("euroMinCutoff", 5.5).toFloat(),
+            euroBeta = obj.optDouble("euroBeta", 0.24).toFloat(),
             driveCapMax = obj.optDouble("driveCapMax", 3.20).toFloat(),
             leadGain = obj.optDouble("leadGain", 0.45).toFloat(),
             headPxClose = obj.optDouble("headPxClose", 195.0).toFloat(),

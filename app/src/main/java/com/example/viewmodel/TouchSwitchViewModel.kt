@@ -13,6 +13,7 @@ import com.example.model.ConflictWarning
 import com.example.model.CustomModuleId
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
+import com.example.model.GainSample
 import com.example.model.MainTab
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
@@ -42,9 +43,10 @@ data class TouchSwitchUiState(
     val conflicts: List<ConflictWarning> = emptyList(),
     val sandbox: SandboxTelemetry = SandboxTelemetry(),
     val hudGuideUri: Uri? = null,
+    val showFullScreenCalibrator: Boolean = false,
     val commandLogs: List<String> = listOf(
-        "[14:30] TouchSwitch v4.0 (bynhatday05) sẵn sàng · mode=core",
-        "[14:30] Dual Gate 0ms: Fire Zone (81.5%, 91.5%) + Gesture Gate bật"
+        "[v4.5] TouchSwitch v4.5 (bynhatday05) sẵn sàng · Peak-Reversal Gloo + Sync tanh",
+        "[v4.5] Dual Gate 0ms: Fire Zone (81.5%, 91.5%) + Gesture Gate bật"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -136,6 +138,10 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         showToast("Đã khôi phục thông số gốc 13:57")
     }
 
+    fun openFullScreenCalibrator(open: Boolean) {
+        _uiState.update { it.copy(showFullScreenCalibrator = open) }
+    }
+
     fun updateFireZone(
         enabled: Boolean = _uiState.value.config.fireZone.enabled,
         centerX: Float = _uiState.value.config.fireZone.centerX,
@@ -147,13 +153,44 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             cfg.copy(
                 fireZone = cfg.fireZone.copy(
                     enabled = enabled,
-                    centerX = centerX.coerceIn(0.05f, 0.95f),
-                    centerY = centerY.coerceIn(0.08f, 0.95f),
+                    centerX = centerX.coerceIn(0.04f, 0.96f),
+                    centerY = centerY.coerceIn(0.06f, 0.96f),
                     radius = radius.coerceIn(0.045f, 0.24f),
                     rotationDeg = rotationDeg
                 )
             )
         }
+    }
+
+    fun nudgeFireZone(deltaX: Float, deltaY: Float) {
+        val fz = _uiState.value.config.fireZone
+        updateFireZone(
+            enabled = fz.enabled,
+            centerX = fz.centerX + deltaX,
+            centerY = fz.centerY + deltaY,
+            radius = fz.radius,
+            rotationDeg = fz.rotationDeg
+        )
+    }
+
+    fun applyThreeTapCalibration(taps: List<Pair<Float, Float>>, aspectRatio: Float) {
+        if (taps.isEmpty()) return
+        val avgX = taps.map { it.first }.average().toFloat().coerceIn(0.04f, 0.96f)
+        val avgY = taps.map { it.second }.average().toFloat().coerceIn(0.06f, 0.96f)
+        val maxSpread = taps.maxOf { (tx, ty) ->
+            hypot((tx - avgX) * aspectRatio, ty - avgY)
+        }
+        val autoRadius = (maxSpread + 0.085f).coerceIn(0.095f, 0.16f)
+        updateFireZone(
+            enabled = true,
+            centerX = avgX,
+            centerY = avgY,
+            radius = autoRadius
+        )
+        appendLog(
+            "Tự học 3 chạm xong: (${TouchCurveEngine.fmt(avgX * 100f, 1)}%, ${TouchCurveEngine.fmt(avgY * 100f, 1)}%) R=${TouchCurveEngine.fmt(autoRadius * 100f, 1)}%"
+        )
+        showToast("Đã tự học tâm nút bắn từ 3 cú chạm!")
     }
 
     fun applyFireZonePreset(presetName: String, cx: Float, cy: Float, r: Float) {
@@ -166,7 +203,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(hudGuideUri = uri) }
         if (uri != null) {
             appendLog("Đã tải ảnh HUD làm nền căn Vùng Nút Bắn")
-            showToast("Kéo vòng sáng đè đúng lên nút bắn trong ảnh HUD")
+            showToast("Mở toàn màn hình hoặc chạm 3 lần lên nút bắn để căn chuẩn")
         }
     }
 
@@ -175,7 +212,11 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         minVelocityPxS: Float = _uiState.value.config.gestureGate.minVelocityPxS,
         minTravelPx: Float = _uiState.value.config.gestureGate.minTravelPx,
         maxConeAngleDeg: Float = _uiState.value.config.gestureGate.maxConeAngleDeg,
-        glooDownBypass: Boolean = _uiState.value.config.gestureGate.glooDownBypass
+        glooDownBypass: Boolean = _uiState.value.config.gestureGate.glooDownBypass,
+        glooReversalEnabled: Boolean = _uiState.value.config.gestureGate.glooReversalEnabled,
+        glooReversalPx: Float = _uiState.value.config.gestureGate.glooReversalPx,
+        glooReversalVelPxS: Float = _uiState.value.config.gestureGate.glooReversalVelPxS,
+        glooReversalMult: Float = _uiState.value.config.gestureGate.glooReversalMult
     ) {
         mutateConfig(null) { cfg ->
             cfg.copy(
@@ -184,25 +225,78 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     minVelocityPxS = minVelocityPxS.coerceIn(80f, 600f),
                     minTravelPx = minTravelPx.coerceIn(6f, 60f),
                     maxConeAngleDeg = maxConeAngleDeg.coerceIn(20f, 75f),
-                    glooDownBypass = glooDownBypass
+                    glooDownBypass = glooDownBypass,
+                    glooReversalEnabled = glooReversalEnabled,
+                    glooReversalPx = glooReversalPx.coerceIn(6f, 36f),
+                    glooReversalVelPxS = glooReversalVelPxS.coerceIn(60f, 360f),
+                    glooReversalMult = glooReversalMult.coerceIn(1.00f, 3.00f)
                 )
             )
         }
     }
 
+    /**
+     * Evaluates a live Sandbox swipe including continuous Peak-Reversal Gloo Wall detection
+     * (shoot UP -> reverse DOWN without lifting thumb).
+     */
     fun recordSandboxSwipe(
         startNormX: Float,
         startNormY: Float,
         points: List<SandboxPoint>,
+        canvasWidthPx: Float,
+        canvasHeightPx: Float,
         dxPx: Float,
         dyPx: Float,
-        durationMs: Long,
-        aspectRatio: Float
+        durationMs: Long
     ) {
         val cfg = _uiState.value.config
+        val aspectRatio = (canvasWidthPx / canvasHeightPx.coerceAtLeast(1f)).coerceAtLeast(1f)
         val travelPx = hypot(dxPx, dyPx)
         val dtSec = (durationMs.coerceAtLeast(16L)) / 1000f
-        val velocityPxS = (travelPx / dtSec).coerceIn(0f, 3500f)
+        val velocityPxS = (travelPx / dtSec).coerceIn(0f, 3800f)
+
+        // Track highest upward peak (minimum normY) along the stroke
+        var peakIdx = -1
+        var minNormY = startNormY
+        points.forEachIndexed { idx, pt ->
+            if (pt.normY < minNormY) {
+                minNormY = pt.normY
+                peakIdx = idx
+            }
+        }
+
+        val scaleY = canvasHeightPx.coerceAtLeast(1f)
+        val peakUpPx = ((startNormY - minNormY) * scaleY).coerceAtLeast(0f)
+        val latestPt = points.lastOrNull()
+        val dropFromPeakPx = if (latestPt != null && peakIdx >= 0) {
+            ((latestPt.normY - minNormY) * scaleY).coerceAtLeast(0f)
+        } else 0f
+
+        // Instantaneous downward velocity over recent samples after peak
+        var instDownVelPxS = 0f
+        if (latestPt != null && peakIdx >= 0 && points.size > peakIdx + 1) {
+            val refIdx = (points.size - 4).coerceAtLeast(peakIdx)
+            val refPt = points[refIdx]
+            val segDownPx = (latestPt.normY - refPt.normY) * scaleY
+            val segDtSec = ((latestPt.timestampMs - refPt.timestampMs).coerceAtLeast(12L)) / 1000f
+            if (segDownPx > 0f) {
+                instDownVelPxS = (segDownPx / segDtSec).coerceIn(0f, 4500f)
+            }
+        }
+
+        // Detect natural deceleration near peak for Decel Brake simulation
+        var isDecelerating = false
+        if (points.size >= 5) {
+            val pMid = points[points.size - 3]
+            val pPrev = points[points.size - 5]
+            val pLast = points.last()
+            val v1 = hypot((pMid.normX - pPrev.normX) * canvasWidthPx, (pMid.normY - pPrev.normY) * scaleY) /
+                ((pMid.timestampMs - pPrev.timestampMs).coerceAtLeast(8L) / 1000f)
+            val v2 = hypot((pLast.normX - pMid.normX) * canvasWidthPx, (pLast.normY - pMid.normY) * scaleY) /
+                ((pLast.timestampMs - pMid.timestampMs).coerceAtLeast(8L) / 1000f)
+            isDecelerating = v2 < v1 * 0.72f
+        }
+
         val upPx = -dyPx
         val angleDeg = if (travelPx > 1f) {
             Math.toDegrees(atan2(abs(dxPx).toDouble(), upPx.toDouble())).toFloat()
@@ -217,29 +311,41 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             dyPx = dyPx,
             velocityPxS = velocityPxS,
             aspectRatio = aspectRatio,
-            config = cfg
+            config = cfg,
+            peakUpPx = peakUpPx,
+            dropFromPeakPx = dropFromPeakPx,
+            instDownVelPxS = instDownVelPxS
         )
 
-        val gainSample = if (gateEval.dualGateActive) {
-            TouchCurveEngine.sampleGainCurve(
+        val gainSample = when {
+            gateEval.isContinuousGlooReversal -> TouchCurveEngine.sampleGainCurve(
+                config = cfg,
+                velocityPxS = instDownVelPxS.coerceAtLeast(velocityPxS),
+                angleDeg = 0f,
+                travelPx = dropFromPeakPx,
+                isDownwardGloo = true,
+                isContinuousReversal = true
+            )
+            gateEval.dualGateActive -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,
                 velocityPxS = velocityPxS,
                 angleDeg = angleDeg,
                 travelPx = travelPx,
-                isDownwardGloo = false
+                isDownwardGloo = false,
+                isContinuousReversal = false,
+                isDecelerating = isDecelerating
             )
-        } else if (gateEval.isGlooDownBypass) {
-            TouchCurveEngine.sampleGainCurve(
+            gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,
                 velocityPxS = velocityPxS,
                 angleDeg = 0f,
                 travelPx = travelPx,
                 isDownwardGloo = true
             )
-        } else {
-            // Normal camera rotation outside Fire Zone or failed Gesture Gate
-            val camGain = if (velocityPxS > 750f) cfg.camGainHigh else 1.0f
-            com.example.model.GainSample(camGain, camGain, "Xoay cam thường")
+            else -> {
+                val camGain = if (velocityPxS > 750f) cfg.camGainHigh else 1.0f
+                GainSample(camGain, camGain, "Xoay cam thường")
+            }
         }
 
         _uiState.update {
@@ -249,7 +355,10 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     startX = startNormX,
                     startY = startNormY,
                     path = points,
+                    peakIndex = if (gateEval.isContinuousGlooReversal) peakIdx else -1,
                     velocityPxS = velocityPxS,
+                    reversalVelPxS = instDownVelPxS,
+                    dropFromPeakPx = dropFromPeakPx,
                     travelPx = travelPx,
                     angleDeg = angleDeg,
                     gateEval = gateEval,
@@ -348,7 +457,6 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun loadProfile(profile: SavedProfile) {
-        // Auto-expand max caps if profile values exceed current slider caps
         val caps = _uiState.value.maxCaps.toMutableMap()
         var capsChanged = false
         for (spec in SliderCatalog.allSpecs) {

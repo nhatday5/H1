@@ -156,12 +156,14 @@ fun TuneScreen(
                                 active = cfg.fireZone.enabled
                             )
                             GateMiniBadge(
-                                text = if (cfg.gestureGate.enabled) {
+                                text = if (cfg.gestureGate.glooReversalEnabled) {
+                                    "Keo liên hoàn ${cfg.gestureGate.glooReversalPx.toInt()}px·${TouchCurveEngine.fmt(cfg.gestureGate.glooReversalMult)}x"
+                                } else if (cfg.gestureGate.enabled) {
                                     "2. Cử chỉ ≥${cfg.gestureGate.minVelocityPxS.toInt()}px/s"
                                 } else {
                                     "2. Cử chỉ: Tắt"
                                 },
-                                active = cfg.gestureGate.enabled
+                                active = cfg.gestureGate.enabled || cfg.gestureGate.glooReversalEnabled
                             )
                         }
                     }
@@ -276,12 +278,12 @@ fun TuneScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Module Tự Build (${cfg.activeModules.size}/7)",
+                            text = "Module Tự Build (${cfg.activeModules.size}/${CustomModuleId.entries.size})",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Khởi đầu giống Bản Chính · Thêm hoặc xóa từng cơ chế",
+                            text = "Gồm RawAccel Synchronous tanh & cơ chế ghìm đầu",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -522,6 +524,83 @@ private fun ActiveCustomModuleCard(
             }
 
             when (module) {
+                CustomModuleId.V8_SYNC_TANH -> {
+                    Text(
+                        text = "Công thức: g_mid × motivity^tanh(γ · ln(v / sync_speed))",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    TuningSliderCard(
+                        spec = SliderCatalog.syncSpeedSpec,
+                        value = cfg.syncSpeed,
+                        maxCap = uiState.maxCaps[SliderCatalog.syncSpeedSpec.key] ?: SliderCatalog.syncSpeedSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.syncSpeedSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.syncSpeedSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncSpeedSpec.key) }
+                    )
+                    TuningSliderCard(
+                        spec = SliderCatalog.syncMotivitySpec,
+                        value = cfg.syncMotivity,
+                        maxCap = uiState.maxCaps[SliderCatalog.syncMotivitySpec.key] ?: SliderCatalog.syncMotivitySpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.syncMotivitySpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.syncMotivitySpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncMotivitySpec.key) }
+                    )
+                    TuningSliderCard(
+                        spec = SliderCatalog.syncSmoothSpec,
+                        value = cfg.syncSmooth,
+                        maxCap = uiState.maxCaps[SliderCatalog.syncSmoothSpec.key] ?: SliderCatalog.syncSmoothSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.syncSmoothSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.syncSmoothSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncSmoothSpec.key) }
+                    )
+                }
+                CustomModuleId.V8_DECEL_BRAKE -> {
+                    TuningSliderCard(
+                        spec = SliderCatalog.decelBrakeSpec,
+                        value = cfg.decelBrakeStrength,
+                        maxCap = uiState.maxCaps[SliderCatalog.decelBrakeSpec.key] ?: SliderCatalog.decelBrakeSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.decelBrakeSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.decelBrakeSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.decelBrakeSpec.key) }
+                    )
+                }
+                CustomModuleId.V8_HEAD_VISCOUS -> {
+                    TuningSliderCard(
+                        spec = SliderCatalog.headViscousSpec,
+                        value = cfg.viscousHeadDamp,
+                        maxCap = uiState.maxCaps[SliderCatalog.headViscousSpec.key] ?: SliderCatalog.headViscousSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.headViscousSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.headViscousSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.headViscousSpec.key) }
+                    )
+                }
+                CustomModuleId.V8_EURO_FILTER -> {
+                    TuningSliderCard(
+                        spec = SliderCatalog.euroMinCutoffSpec,
+                        value = cfg.euroMinCutoff,
+                        maxCap = uiState.maxCaps[SliderCatalog.euroMinCutoffSpec.key] ?: SliderCatalog.euroMinCutoffSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.euroMinCutoffSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.euroMinCutoffSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.euroMinCutoffSpec.key) }
+                    )
+                    TuningSliderCard(
+                        spec = SliderCatalog.euroBetaSpec,
+                        value = cfg.euroBeta,
+                        maxCap = uiState.maxCaps[SliderCatalog.euroBetaSpec.key] ?: SliderCatalog.euroBetaSpec.defaultMax,
+                        compact = compact,
+                        onValueChange = { onSliderChange(SliderCatalog.euroBetaSpec.key, it) },
+                        onStepDelta = { onStepSlider(SliderCatalog.euroBetaSpec.key, it) },
+                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.euroBetaSpec.key) }
+                    )
+                }
                 CustomModuleId.V8_DRIVE_CAP -> {
                     TuningSliderCard(
                         spec = SliderCatalog.driveCapSpec,
