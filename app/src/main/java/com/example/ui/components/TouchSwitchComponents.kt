@@ -130,7 +130,7 @@ fun TacticalHeroHeader(
                             border = BorderStroke(1.dp, primary.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = "v4.5",
+                                text = "v5.0",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = primary,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

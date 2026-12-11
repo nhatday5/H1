@@ -352,11 +352,7 @@ fun ModulePickerDialog(
     onDismiss: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val grouped = remember {
-        com.example.model.ModuleCategory.entries.map { cat ->
-            cat to CustomModuleId.entries.filter { it.category == cat }
-        }
-    }
+    val allModules = remember { CustomModuleId.entries.toList() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -364,12 +360,12 @@ fun ModulePickerDialog(
         title = {
             Column {
                 Text(
-                    text = "Thêm tính năng Tự Build",
+                    text = "Thêm module Tự Build (5 gọn · 0 trùng)",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Gồm bộ công thức toán học ghìm đầu v4.5 & cơ chế kinh điển",
+                    text = "Đã gộp gọn các công thức trùng lặp v5.0 — giữ lại 5 cơ chế thực chiến mạnh nhất",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -382,103 +378,93 @@ fun ModulePickerDialog(
                     .heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                grouped.forEach { (category, mods) ->
-                    item(key = "cat_${category.name}") {
-                        Text(
-                            text = category.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = primary,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                items(items = allModules, key = { it.key }) { mod ->
+                    val alreadyAdded = mod in activeModules
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = !alreadyAdded) { onAddModule(mod) }
+                            .testTag("pick_module_${mod.key}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (alreadyAdded) {
+                            StatusPassGreen.copy(alpha = 0.10f)
+                        } else if (mod.isRecommended) {
+                            primary.copy(alpha = 0.10f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            when {
+                                alreadyAdded -> StatusPassGreen.copy(alpha = 0.55f)
+                                mod.isRecommended -> primary.copy(alpha = 0.6f)
+                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                            }
                         )
-                    }
-                    items(items = mods, key = { it.key }) { mod ->
-                        val alreadyAdded = mod in activeModules
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable(enabled = !alreadyAdded) { onAddModule(mod) }
-                                .testTag("pick_module_${mod.key}"),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (alreadyAdded) {
-                                StatusPassGreen.copy(alpha = 0.10f)
-                            } else if (mod.isRecommended) {
-                                primary.copy(alpha = 0.10f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    alreadyAdded -> StatusPassGreen.copy(alpha = 0.55f)
-                                    mod.isRecommended -> primary.copy(alpha = 0.6f)
-                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                                }
-                            )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.weight(1f),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = mod.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (alreadyAdded) StatusPassGreen else primary
-                                        )
-                                        if (mod.isRecommended && !alreadyAdded) {
-                                            Surface(
-                                                shape = RoundedCornerShape(4.dp),
-                                                color = primary.copy(alpha = 0.22f)
-                                            ) {
-                                                Text(
-                                                    text = "ĐỀ XUẤT",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = primary,
-                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                )
-                                            }
+                                    Text(
+                                        text = mod.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (alreadyAdded) StatusPassGreen else primary
+                                    )
+                                    if (mod.isRecommended && !alreadyAdded) {
+                                        Surface(
+                                            shape = RoundedCornerShape(4.dp),
+                                            color = primary.copy(alpha = 0.22f)
+                                        ) {
+                                            Text(
+                                                text = "ĐỀ XUẤT",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = primary,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
                                         }
                                     }
-                                    Text(
-                                        text = if (alreadyAdded) "ĐÃ THÊM" else "+ THÊM",
-                                        fontFamily = MonoFontFamily,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (alreadyAdded) StatusPassGreen else MaterialTheme.colorScheme.onSurface
-                                    )
                                 }
                                 Text(
-                                    text = mod.shortDesc,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (alreadyAdded) "ĐÃ THÊM" else "+ THÊM",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (alreadyAdded) StatusPassGreen else MaterialTheme.colorScheme.onSurface
                                 )
-                                if (mod.conflictHint != null) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Warning,
-                                            contentDescription = null,
-                                            tint = StatusWarnAmber,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = mod.conflictHint,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = StatusWarnAmber
-                                        )
-                                    }
+                            }
+                            Text(
+                                text = mod.shortDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (mod.conflictHint != null) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = StatusWarnAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = mod.conflictHint,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StatusWarnAmber
+                                    )
                                 }
                             }
                         }

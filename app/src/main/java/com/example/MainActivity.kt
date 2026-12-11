@@ -198,24 +198,37 @@ private fun TouchSwitchTabContent(
             onToggleEnabled = viewModel::toggleEngineEnabled,
             onOpenSettings = { viewModel.openSettings(true) },
             onSelectMode = viewModel::selectMode,
+            onSelectWeaponPreset = viewModel::selectWeaponPreset,
             onToggleStrafe = viewModel::toggleStrafeMode,
+            onToggleScopeMode = viewModel::toggleScopeModeEnabled,
+            onToggleScopeAutoOffGloo = viewModel::toggleScopeAutoOffOnGloo,
             onSliderChange = viewModel::updateSliderValue,
             onStepSlider = viewModel::stepSlider,
             onOpenMaxCap = { viewModel.openMaxCapEditor(it) },
             onOpenModulePicker = { viewModel.openModulePicker(true) },
             onRemoveModule = viewModel::removeCustomModule,
             onResetBaseline = viewModel::resetToDefaultBaseline,
-            onJumpToZoneTab = { viewModel.selectTab(MainTab.ZONE) }
+            onJumpToZoneTab = { viewModel.selectTab(MainTab.ZONE) },
+            onJumpToCalibrateScope = {
+                viewModel.selectTab(MainTab.ZONE)
+                viewModel.openFullScreenCalibrator(true, com.example.model.CalibrationTarget.SCOPE_BUTTON)
+            }
         )
 
         MainTab.ZONE -> FireZoneScreen(
             uiState = uiState,
             onUpdateFireZone = viewModel::updateFireZone,
-            onNudgeFireZone = viewModel::nudgeFireZone,
+            onSelectCalibrationTarget = viewModel::selectCalibrationTarget,
+            onMoveActiveCalibrationZone = viewModel::moveActiveCalibrationZone,
+            onResizeActiveCalibrationZone = viewModel::resizeActiveCalibrationZone,
+            onNudgeActiveCalibrationZone = viewModel::nudgeActiveCalibrationZone,
             onThreeTapComplete = viewModel::applyThreeTapCalibration,
             onOpenFullScreenCalibrator = viewModel::openFullScreenCalibrator,
             onApplyPreset = viewModel::applyFireZonePreset,
             onSetHudGuideUri = viewModel::setHudGuideUri,
+            onToggleShowDefaultHud = viewModel::toggleShowDefaultHudBackground,
+            onToggleSandboxScope = viewModel::toggleSandboxScopeActive,
+            onSandboxTap = viewModel::handleSandboxTap,
             onUpdateGestureGate = viewModel::updateGestureGate,
             onSliderChange = viewModel::updateSliderValue,
             onStepSlider = viewModel::stepSlider,

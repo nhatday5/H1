@@ -360,7 +360,7 @@ fun ExportScreen(
                             onClick = {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "touch_accel.conf — TouchSwitch v4.5")
+                                    putExtra(Intent.EXTRA_SUBJECT, "touch_accel.conf — TouchSwitch v5.0")
                                     putExtra(Intent.EXTRA_TEXT, confText)
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ touch_accel.conf"))

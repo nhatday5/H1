@@ -15,8 +15,10 @@ import com.example.model.EngineMode
 import com.example.model.FireZoneConfig
 import com.example.model.GestureGateConfig
 import com.example.model.SavedProfile
+import com.example.model.ScopeModeConfig
 import com.example.model.SliderCatalog
 import com.example.model.UiSettings
+import com.example.model.WeaponPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -36,54 +38,69 @@ data class PersistedAppState(
         fun defaultProfiles(): List<SavedProfile> = listOf(
             SavedProfile(
                 id = "preset_1357_core",
-                name = "Bản Chính 13:57 (Gốc)",
-                timestamp = "Mặc định",
+                name = "Bản Chính 13:57 + Keo Siêu Tốc",
+                timestamp = "Mặc định v5.0",
                 config = EngineConfig()
             ),
             SavedProfile(
-                id = "preset_sync_tanh_gloo",
-                name = "Tự Build · RawAccel tanh + Keo Nhanh",
-                timestamp = "v4.5 Đề xuất",
+                id = "preset_v5_pro_all",
+                name = "v5.0 Pro · Sync tanh + Ống Ngắm + J-Drag",
+                timestamp = "Đề xuất v5.0",
                 config = EngineConfig(
                     mode = EngineMode.CUSTOM,
+                    weaponPreset = WeaponPreset.AR,
                     activeModules = setOf(
-                        CustomModuleId.V8_SYNC_TANH,
-                        CustomModuleId.V8_DECEL_BRAKE
+                        CustomModuleId.SYNC_TANH,
+                        CustomModuleId.HEAD_BRAKE_PRO,
+                        CustomModuleId.JDRAG_BULLET_SYNC
                     ),
-                    syncSpeed = 760f,
-                    syncMotivity = 1.50f,
-                    syncSmooth = 0.50f,
-                    decelBrakeStrength = 0.22f,
-                    downBoostMax = 1.72f,
+                    downBoostMax = 2.35f,
                     gestureGate = GestureGateConfig(
-                        enabled = true,
                         glooReversalEnabled = true,
-                        glooReversalPx = 11f,
-                        glooReversalVelPxS = 130f,
-                        glooReversalMult = 1.45f
+                        glooReversalPx = 8f,
+                        glooReversalVelPxS = 85f,
+                        glooReversalMult = 2.00f
+                    ),
+                    scopeConfig = ScopeModeConfig(
+                        enabled = true,
+                        baseGain = 1.72f,
+                        breakBoost = 2.45f,
+                        headBrake = 0.54f,
+                        afterCap = 0.86f
                     )
                 )
             ),
             SavedProfile(
+                id = "preset_shotgun_jdrag",
+                name = "Shotgun M1887 · J-Drag One-Tap",
+                timestamp = "Gợi ý",
+                config = EngineConfig(
+                    mode = EngineMode.CUSTOM,
+                    weaponPreset = WeaponPreset.SHOTGUN,
+                    shotDelayMs = WeaponPreset.SHOTGUN.shotDelayMs,
+                    headHoldMs = WeaponPreset.SHOTGUN.headHoldMs,
+                    jdragValleyBoost = WeaponPreset.SHOTGUN.jdragValleyBoost,
+                    activeModules = setOf(
+                        CustomModuleId.SYNC_TANH,
+                        CustomModuleId.JDRAG_BULLET_SYNC
+                    ),
+                    breakBoost = 0.50f,
+                    downBoostMax = 2.40f
+                )
+            ),
+            SavedProfile(
                 id = "preset_strafe_mp40",
-                name = "Địch Chạy MP40 · Strafe",
+                name = "SMG MP40 · Địch Chạy Strafe",
                 timestamp = "Gợi ý",
                 config = EngineConfig(
                     mode = EngineMode.CORE,
+                    weaponPreset = WeaponPreset.SMG,
+                    shotDelayMs = WeaponPreset.SMG.shotDelayMs,
+                    headHoldMs = WeaponPreset.SMG.headHoldMs,
+                    jdragValleyBoost = WeaponPreset.SMG.jdragValleyBoost,
                     strafeMode = true,
                     strafeXBoost = 1.44f,
-                    breakBoost = 0.46f,
-                    gestureGate = GestureGateConfig(
-                        enabled = true,
-                        minVelocityPxS = 200f,
-                        minTravelPx = 16f,
-                        maxConeAngleDeg = 56f,
-                        glooDownBypass = true,
-                        glooReversalEnabled = true,
-                        glooReversalPx = 12f,
-                        glooReversalVelPxS = 140f,
-                        glooReversalMult = 1.38f
-                    )
+                    breakBoost = 0.46f
                 )
             )
         )
@@ -100,6 +117,7 @@ class TouchSwitchRepository(private val context: Context) {
         val BG_STYLE = stringPreferencesKey("bg_style")
         val COMPACT_SLIDERS = booleanPreferencesKey("compact_sliders")
         val SHOW_COMMAND_LOG = booleanPreferencesKey("show_command_log")
+        val SHOW_DEFAULT_HUD = booleanPreferencesKey("show_default_hud")
     }
 
     val persistedState: Flow<PersistedAppState> = context.touchSwitchDataStore.data.map { prefs ->
@@ -117,7 +135,8 @@ class TouchSwitchRepository(private val context: Context) {
             accentTheme = accent,
             backgroundStyle = bg,
             compactSliders = prefs[Keys.COMPACT_SLIDERS] ?: false,
-            showCommandLog = prefs[Keys.SHOW_COMMAND_LOG] ?: true
+            showCommandLog = prefs[Keys.SHOW_COMMAND_LOG] ?: true,
+            showDefaultHudBackground = prefs[Keys.SHOW_DEFAULT_HUD] ?: true
         )
 
         PersistedAppState(
@@ -148,6 +167,7 @@ class TouchSwitchRepository(private val context: Context) {
             prefs[Keys.BG_STYLE] = settings.backgroundStyle.key
             prefs[Keys.COMPACT_SLIDERS] = settings.compactSliders
             prefs[Keys.SHOW_COMMAND_LOG] = settings.showCommandLog
+            prefs[Keys.SHOW_DEFAULT_HUD] = settings.showDefaultHudBackground
         }
     }
 
@@ -169,6 +189,7 @@ class TouchSwitchRepository(private val context: Context) {
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
         put("enabled", c.enabled)
         put("mode", c.mode.key)
+        put("weaponPreset", c.weaponPreset.key)
         put("strafeMode", c.strafeMode)
         put("gMid", c.gMid.toDouble())
         put("breakBoost", c.breakBoost.toDouble())
@@ -180,14 +201,15 @@ class TouchSwitchRepository(private val context: Context) {
         put("syncSpeed", c.syncSpeed.toDouble())
         put("syncMotivity", c.syncMotivity.toDouble())
         put("syncSmooth", c.syncSmooth.toDouble())
-        put("decelBrakeStrength", c.decelBrakeStrength.toDouble())
-        put("viscousHeadDamp", c.viscousHeadDamp.toDouble())
+        put("headLockStrength", c.headLockStrength.toDouble())
+        put("headBandWidth", c.headBandWidth.toDouble())
+        put("shotDelayMs", c.shotDelayMs.toDouble())
+        put("headHoldMs", c.headHoldMs.toDouble())
+        put("jdragValleyBoost", c.jdragValleyBoost.toDouble())
+        put("driveCapMax", c.driveCapMax.toDouble())
+        put("corridorXDamp", c.corridorXDamp.toDouble())
         put("euroMinCutoff", c.euroMinCutoff.toDouble())
         put("euroBeta", c.euroBeta.toDouble())
-        put("driveCapMax", c.driveCapMax.toDouble())
-        put("leadGain", c.leadGain.toDouble())
-        put("headPxClose", c.headPxClose.toDouble())
-        put("sustainDelayS", c.sustainDelayS.toDouble())
         val mods = JSONArray()
         c.activeModules.forEach { mods.put(it.key) }
         put("activeModules", mods)
@@ -197,6 +219,18 @@ class TouchSwitchRepository(private val context: Context) {
             put("centerY", c.fireZone.centerY.toDouble())
             put("radius", c.fireZone.radius.toDouble())
             put("rotationDeg", c.fireZone.rotationDeg)
+        })
+        put("scopeConfig", JSONObject().apply {
+            put("enabled", c.scopeConfig.enabled)
+            put("zoneCenterX", c.scopeConfig.zoneCenterX.toDouble())
+            put("zoneCenterY", c.scopeConfig.zoneCenterY.toDouble())
+            put("zoneRadius", c.scopeConfig.zoneRadius.toDouble())
+            put("autoOffOnGloo", c.scopeConfig.autoOffOnGloo)
+            put("baseGain", c.scopeConfig.baseGain.toDouble())
+            put("breakBoost", c.scopeConfig.breakBoost.toDouble())
+            put("headBrake", c.scopeConfig.headBrake.toDouble())
+            put("afterCap", c.scopeConfig.afterCap.toDouble())
+            put("breakPx", c.scopeConfig.breakPx.toDouble())
         })
         put("gestureGate", JSONObject().apply {
             put("enabled", c.gestureGate.enabled)
@@ -220,12 +254,15 @@ class TouchSwitchRepository(private val context: Context) {
     private fun decodeConfigObj(obj: JSONObject): EngineConfig {
         val modeKey = obj.optString("mode", "core")
         val mode = EngineMode.entries.find { it.key == modeKey } ?: EngineMode.CORE
+        val weaponKey = obj.optString("weaponPreset", "ar")
+        val weapon = WeaponPreset.entries.find { it.key == weaponKey } ?: WeaponPreset.AR
+
         val mods = mutableSetOf<CustomModuleId>()
         val modArr = obj.optJSONArray("activeModules")
         if (modArr != null) {
             for (i in 0 until modArr.length()) {
                 val key = modArr.optString(i)
-                CustomModuleId.entries.find { it.key == key }?.let { mods += it }
+                CustomModuleId.fromLegacyKey(key)?.let { mods += it }
             }
         }
         val fzObj = obj.optJSONObject("fireZone")
@@ -239,45 +276,64 @@ class TouchSwitchRepository(private val context: Context) {
             )
         } else FireZoneConfig()
 
+        val scObj = obj.optJSONObject("scopeConfig")
+        val scopeConfig = if (scObj != null) {
+            ScopeModeConfig(
+                enabled = scObj.optBoolean("enabled", true),
+                zoneCenterX = scObj.optDouble("zoneCenterX", 0.245).toFloat(),
+                zoneCenterY = scObj.optDouble("zoneCenterY", 0.165).toFloat(),
+                zoneRadius = scObj.optDouble("zoneRadius", 0.135).toFloat(),
+                autoOffOnGloo = scObj.optBoolean("autoOffOnGloo", true),
+                baseGain = scObj.optDouble("baseGain", 1.65).toFloat(),
+                breakBoost = scObj.optDouble("breakBoost", 2.35).toFloat(),
+                headBrake = scObj.optDouble("headBrake", 0.56).toFloat(),
+                afterCap = scObj.optDouble("afterCap", 0.88).toFloat(),
+                breakPx = scObj.optDouble("breakPx", 26.0).toFloat()
+            )
+        } else ScopeModeConfig()
+
         val ggObj = obj.optJSONObject("gestureGate")
         val gestureGate = if (ggObj != null) {
             GestureGateConfig(
                 enabled = ggObj.optBoolean("enabled", true),
-                minVelocityPxS = ggObj.optDouble("minVelocityPxS", 220.0).toFloat(),
-                minTravelPx = ggObj.optDouble("minTravelPx", 18.0).toFloat(),
-                maxConeAngleDeg = ggObj.optDouble("maxConeAngleDeg", 48.0).toFloat(),
+                minVelocityPxS = ggObj.optDouble("minVelocityPxS", 210.0).toFloat(),
+                minTravelPx = ggObj.optDouble("minTravelPx", 16.0).toFloat(),
+                maxConeAngleDeg = ggObj.optDouble("maxConeAngleDeg", 52.0).toFloat(),
                 glooDownBypass = ggObj.optBoolean("glooDownBypass", true),
                 glooReversalEnabled = ggObj.optBoolean("glooReversalEnabled", true),
-                glooReversalPx = ggObj.optDouble("glooReversalPx", 12.0).toFloat(),
-                glooReversalVelPxS = ggObj.optDouble("glooReversalVelPxS", 140.0).toFloat(),
-                glooReversalMult = ggObj.optDouble("glooReversalMult", 1.35).toFloat()
+                glooReversalPx = ggObj.optDouble("glooReversalPx", 8.0).toFloat(),
+                glooReversalVelPxS = ggObj.optDouble("glooReversalVelPxS", 90.0).toFloat(),
+                glooReversalMult = ggObj.optDouble("glooReversalMult", 1.85).toFloat()
             )
         } else GestureGateConfig()
 
         return EngineConfig(
             enabled = obj.optBoolean("enabled", true),
             mode = mode,
+            weaponPreset = weapon,
             strafeMode = obj.optBoolean("strafeMode", false),
             gMid = obj.optDouble("gMid", 1.10).toFloat(),
             breakBoost = obj.optDouble("breakBoost", 0.42).toFloat(),
             brakeGain = obj.optDouble("brakeGain", 0.84).toFloat(),
             sustainUpGain = obj.optDouble("sustainUpGain", 1.56).toFloat(),
             camGainHigh = obj.optDouble("camGainHigh", 1.28).toFloat(),
-            downBoostMax = obj.optDouble("downBoostMax", 1.60).toFloat(),
+            downBoostMax = obj.optDouble("downBoostMax", 2.15).toFloat(),
             strafeXBoost = obj.optDouble("strafeXBoost", 1.38).toFloat(),
             activeModules = mods,
             syncSpeed = obj.optDouble("syncSpeed", 760.0).toFloat(),
             syncMotivity = obj.optDouble("syncMotivity", 1.48).toFloat(),
             syncSmooth = obj.optDouble("syncSmooth", 0.50).toFloat(),
-            decelBrakeStrength = obj.optDouble("decelBrakeStrength", 0.22).toFloat(),
-            viscousHeadDamp = obj.optDouble("viscousHeadDamp", 0.18).toFloat(),
+            headLockStrength = obj.optDouble("headLockStrength", 0.28).toFloat(),
+            headBandWidth = obj.optDouble("headBandWidth", 195.0).toFloat(),
+            shotDelayMs = obj.optDouble("shotDelayMs", weapon.shotDelayMs.toDouble()).toFloat(),
+            headHoldMs = obj.optDouble("headHoldMs", weapon.headHoldMs.toDouble()).toFloat(),
+            jdragValleyBoost = obj.optDouble("jdragValleyBoost", weapon.jdragValleyBoost.toDouble()).toFloat(),
+            driveCapMax = obj.optDouble("driveCapMax", 3.20).toFloat(),
+            corridorXDamp = obj.optDouble("corridorXDamp", 0.58).toFloat(),
             euroMinCutoff = obj.optDouble("euroMinCutoff", 5.5).toFloat(),
             euroBeta = obj.optDouble("euroBeta", 0.24).toFloat(),
-            driveCapMax = obj.optDouble("driveCapMax", 3.20).toFloat(),
-            leadGain = obj.optDouble("leadGain", 0.45).toFloat(),
-            headPxClose = obj.optDouble("headPxClose", 195.0).toFloat(),
-            sustainDelayS = obj.optDouble("sustainDelayS", 0.19).toFloat(),
             fireZone = fireZone,
+            scopeConfig = scopeConfig,
             gestureGate = gestureGate
         )
     }

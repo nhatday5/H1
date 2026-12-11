@@ -22,98 +22,109 @@ enum class BackgroundStyle(val key: String, val label: String) {
 
 enum class MainTab(val label: String) {
     TUNE("Tinh chỉnh"),
-    ZONE("Vùng bắn"),
+    ZONE("Vùng nút"),
     EXPORT("Xuất file")
 }
 
-enum class ModuleCategory(val title: String) {
-    MATH_HEADSHOT("Toán học ghìm đầu (Mới v4.5)"),
-    CLASSIC_V8("Cơ chế tinh chỉnh kinh điển")
+enum class CalibrationTarget(val label: String) {
+    FIRE_BUTTON("Nút Bắn"),
+    SCOPE_BUTTON("Nút Ngắm 2X")
 }
 
+enum class WeaponPreset(
+    val key: String,
+    val label: String,
+    val shortDesc: String,
+    val shotDelayMs: Float,
+    val headHoldMs: Float,
+    val jdragValleyBoost: Float
+) {
+    AR(
+        key = "ar",
+        label = "AR · Sấy/Tap",
+        shortDesc = "AK / SCAR / M4 · Cân bằng viên 1 lên đầu & ghìm sấy 2–4",
+        shotDelayMs = 65f,
+        headHoldMs = 150f,
+        jdragValleyBoost = 1.24f
+    ),
+    SMG(
+        key = "smg",
+        label = "SMG · MP40",
+        shortDesc = "MP40 / UMP · Mở lực sớm 48ms cho tốc độ bắn cao",
+        shotDelayMs = 48f,
+        headHoldMs = 135f,
+        jdragValleyBoost = 1.28f
+    ),
+    SHOTGUN(
+        key = "shotgun",
+        label = "Shotgun · M1887",
+        shortDesc = "M1887 / M1014 · Bật tốc tức thì đúng tick ra đạn viên duy nhất",
+        shotDelayMs = 55f,
+        headHoldMs = 90f,
+        jdragValleyBoost = 1.38f
+    ),
+    TAP(
+        key = "tap",
+        label = "Tap · Woodpecker",
+        shortDesc = "Woodpecker / Lục Bạc · Khớp nhịp one-tap không bay quá đầu",
+        shotDelayMs = 75f,
+        headHoldMs = 110f,
+        jdragValleyBoost = 1.30f
+    )
+}
+
+/**
+ * Consolidated 5 zero-overlap high-impact modules in Tự Build (v5.0).
+ * Removes all redundant/overlapping legacy v8 modules.
+ */
 enum class CustomModuleId(
     val key: String,
     val title: String,
     val shortDesc: String,
-    val category: ModuleCategory,
     val isRecommended: Boolean = false,
     val conflictHint: String? = null
 ) {
-    V8_SYNC_TANH(
+    SYNC_TANH(
         key = "opt_sync_tanh",
-        title = "Synchronous tanh (RawAccel)",
-        shortDesc = "Đường cong đối xứng logarit tanh(γ·ln(v/v_sync)) cho đạo hàm Gain mượt liên tục, chống giật bậc vọt đầu.",
-        category = ModuleCategory.MATH_HEADSHOT,
-        isRecommended = true,
-        conflictHint = "Chồng lấn với Vel Curve cũ — chỉ nên bật 1 trong 2."
-    ),
-    V8_DECEL_BRAKE(
-        key = "opt_decel_brake",
-        title = "Decel Brake (Phanh giảm tốc)",
-        shortDesc = "Phát hiện phản xạ ngón cái giảm tốc (dv/dt < 0) ở Pha 2 để tự hãm mềm thêm đúng nhịp chạm đầu.",
-        category = ModuleCategory.MATH_HEADSHOT,
+        title = "RawAccel Sync Curve (tanh)",
+        shortDesc = "Đường cong đối xứng logarit tanh(γ·ln(v/v_sync)) cho độ nhạy mượt liên tục C¹, chống giật bậc vọt đầu.",
         isRecommended = true
     ),
-    V8_HEAD_VISCOUS(
-        key = "opt_head_viscous",
-        title = "Head Viscous (Dải Gaussian)",
-        shortDesc = "Tạo dải giảm chấn chuông Gaussian trên trục Y quanh cao độ đầu, giữ trục X thoáng khi kéo chéo.",
-        category = ModuleCategory.MATH_HEADSHOT,
-        conflictHint = "Tránh kết hợp với brake_gain quá thấp (< 0.65x) để khỏi nặng tâm."
+    HEAD_BRAKE_PRO(
+        key = "opt_head_brake_pro",
+        title = "Head-Lock Brake Pro",
+        shortDesc = "Hợp nhất Soft Brake + Phanh giảm tốc tự nhiên (dv/dt < 0) + Dải nhớt Gaussian trục Y chống vọt qua đầu.",
+        isRecommended = true,
+        conflictHint = "Không đặt brake_gain quá thấp (< 0.65x) để tránh nặng ngực."
     ),
-    V8_EURO_FILTER(
+    JDRAG_BULLET_SYNC(
+        key = "opt_jdrag_sync",
+        title = "J-Drag & Bullet Sync",
+        shortDesc = "Dời mốc kéo về đáy chữ J khi kéo xuống/chéo lấy đà rồi móc lên, canh đúng nhịp ra đạn viên đầu.",
+        isRecommended = true
+    ),
+    CAP_CORRIDOR(
+        key = "opt_cap_corridor",
+        title = "Drive Cap & Corridor",
+        shortDesc = "Hợp nhất trần lực tối đa chống vọt trời và hành lang giữ trục X (tự nới lỏng khi bật Strafe Lead).",
+        conflictHint = "Tránh đặt drive_cap_max dưới 2.2x khi break_boost cao."
+    ),
+    EURO_FILTER(
         key = "opt_euro_tune",
-        title = "1€ Adaptive Filter (Khử rung)",
-        shortDesc = "Tần số cắt thích nghi fc = f_min + β|v|: lọc rung đầu ngón cái khi ghìm chậm, 0ms trễ khi vuốt nhanh.",
-        category = ModuleCategory.MATH_HEADSHOT
-    ),
-    V8_DRIVE_CAP(
-        key = "opt_drive_cap",
-        title = "Drive Cap (Trần lực kéo)",
-        shortDesc = "Khống chế độ lợi tối đa để kéo mạnh tay không bị vọt qua đầu.",
-        category = ModuleCategory.CLASSIC_V8,
-        conflictHint = "Tránh đặt trần quá thấp (< 2.2x) khi break_boost cao."
-    ),
-    V8_SOFT_BRAKE(
-        key = "opt_soft_brake",
-        title = "Soft Brake (Hãm mượt)",
-        shortDesc = "Chuyển tiếp êm từ giai đoạn bật tâm sang vùng giữ đầu thay vì phanh gắt.",
-        category = ModuleCategory.CLASSIC_V8,
-        conflictHint = "Chồng nhẹ nếu brake_gain đã vượt trên 1.05x."
-    ),
-    V8_VEL_CURVE(
-        key = "opt_vel_curve",
-        title = "Vel Curve (Cong tốc độ cũ)",
-        shortDesc = "Làm mềm độ dốc phản hồi vận tốc thấp giúp ghìm tâm tầm xa ổn định hơn.",
-        category = ModuleCategory.CLASSIC_V8,
-        conflictHint = "Không cần bật nếu đã dùng Synchronous tanh (RawAccel)."
-    ),
-    V8_VEL_CORRIDOR(
-        key = "opt_vel_corridor",
-        title = "Vel Corridor (Giữ trục X)",
-        shortDesc = "Hạn chế rung lắc ngang khi kéo thẳng đứng 0°–16°.",
-        category = ModuleCategory.CLASSIC_V8,
-        conflictHint = "Tự động nới lỏng trên góc > 16° khi bật Strafe Lead."
-    ),
-    V8_LEAD_BOOST(
-        key = "opt_lead_boost",
-        title = "Lead Boost (Mở lực sớm)",
-        shortDesc = "Tăng độ nhạy trong 18ms đầu cú vuốt giúp tâm thoát thân nhanh hơn.",
-        category = ModuleCategory.CLASSIC_V8
-    ),
-    V8_TILT_COMP(
-        key = "auto_tilt",
-        title = "Auto Tilt (Bù nghiêng tay)",
-        shortDesc = "Tự xoay trục kéo nếu ngón cái có thói quen vuốt hơi nghiêng cố định.",
-        category = ModuleCategory.CLASSIC_V8,
-        conflictHint = "Xung đột trực tiếp với Kéo Chéo Địch Chạy (Strafe Lead)."
-    ),
-    V8_P3_TUNE(
-        key = "opt_p3_tune",
-        title = "P3 Tune (Tinh chỉnh Pha 3)",
-        shortDesc = "Mở tùy chỉnh ngưỡng gần (head_px_close) và độ trễ vào Pha 3 (sustain_delay_s).",
-        category = ModuleCategory.CLASSIC_V8
-    )
+        title = "1€ Adaptive Filter",
+        shortDesc = "Lọc rung đầu ngón cái thích nghi CHI 2012 (fc = f_min + β|v|): ghìm chậm cực đầm, vuốt nhanh 0ms trễ."
+    );
+
+    companion object {
+        fun fromLegacyKey(rawKey: String): CustomModuleId? = when (rawKey) {
+            "opt_sync_tanh", "opt_vel_curve" -> SYNC_TANH
+            "opt_head_brake_pro", "opt_soft_brake", "opt_decel_brake", "opt_head_viscous" -> HEAD_BRAKE_PRO
+            "opt_jdrag_sync", "opt_lead_boost", "opt_p3_tune" -> JDRAG_BULLET_SYNC
+            "opt_cap_corridor", "opt_drive_cap", "opt_vel_corridor" -> CAP_CORRIDOR
+            "opt_euro_tune" -> EURO_FILTER
+            else -> entries.find { it.key == rawKey }
+        }
+    }
 }
 
 data class SliderSpec(
@@ -184,19 +195,19 @@ object SliderCatalog {
         SliderSpec(
             key = "down_boost_max",
             label = "Kéo xuống đặt keo (down_boost_max)",
-            description = "Độ nhạy nền khi kéo ngược xuống nhanh để đặt bom keo.",
-            defaultValue = 1.60f,
-            minValue = 0.80f,
-            defaultMax = 2.40f,
-            hardMax = 4.00f,
-            step = 0.02f
+            description = "Lực nền kéo ngược xuống đặt bom keo (đã mở mạnh hơn ở v5.0).",
+            defaultValue = 2.15f,
+            minValue = 1.00f,
+            defaultMax = 3.50f,
+            hardMax = 6.00f,
+            step = 0.05f
         )
     )
 
     val strafeSpec = SliderSpec(
         key = "strafe_x_boost",
         label = "Bù kéo ngang X (strafe_x_boost)",
-        description = "Tăng độ bám ngang theo hướng chạy khi kéo chéo địch đang di chuyển.",
+        description = "Tăng độ bám ngang theo hướng chạy khi kéo chéo địch di chuyển.",
         defaultValue = 1.38f,
         minValue = 1.00f,
         defaultMax = 2.20f,
@@ -204,18 +215,77 @@ object SliderCatalog {
         step = 0.02f
     )
 
+    // Turbo Gloo Reversal multiplier (zero-lag full torque)
     val glooReversalMultSpec = SliderSpec(
         key = "gloo_reversal_mult",
-        label = "Lực boost đảo chiều kéo keo (gloo_reversal_mult)",
-        description = "Nhân thêm tốc độ kéo xuống tức thì khi vừa bắn xong chưa nhả tay.",
-        defaultValue = 1.35f,
+        label = "Hệ số bứt tốc keo (gloo_reversal_mult)",
+        description = "Nhân tức thì ngay mẫu đảo chiều đầu tiên khi vừa bắn xong chưa nhả tay.",
+        defaultValue = 1.85f,
         minValue = 1.00f,
-        defaultMax = 2.20f,
-        hardMax = 3.00f,
+        defaultMax = 3.50f,
+        hardMax = 5.00f,
         step = 0.05f
     )
 
-    // Synchronous tanh (RawAccel) specs
+    // Scope Headshot 2-Stage Specs
+    val scopeBaseGainSpec = SliderSpec(
+        key = "scope_base_gain",
+        label = "Độ nhạy nền ống ngắm (scope_base_gain)",
+        description = "Bù độ nặng cố hữu khi bật ống ngắm 2X/4X.",
+        defaultValue = 1.65f,
+        minValue = 1.00f,
+        defaultMax = 2.80f,
+        hardMax = 4.50f,
+        step = 0.05f
+    )
+
+    val scopeBreakBoostSpec = SliderSpec(
+        key = "scope_break_boost",
+        label = "Nhịp 1 · Bung lực thoát ngực (scope_break_boost)",
+        description = "Xung lực mạnh phá dính ngực của ống ngắm để viên đầu lên thẳng đầu.",
+        defaultValue = 2.35f,
+        minValue = 1.20f,
+        defaultMax = 3.80f,
+        hardMax = 5.50f,
+        step = 0.05f
+    )
+
+    val scopeHeadBrakeSpec = SliderSpec(
+        key = "scope_head_brake",
+        label = "Nhịp 2 · Dính đầu viên sau (scope_head_brake)",
+        description = "Hãm dứt khoát ngay sau khi qua ngực để viên 2, 3, 4 ghìm cứng ở đầu.",
+        defaultValue = 0.56f,
+        minValue = 0.25f,
+        defaultMax = 0.95f,
+        hardMax = 1.40f,
+        step = 0.02f
+    )
+
+    val scopeAfterCapSpec = SliderSpec(
+        key = "scope_after_cap",
+        label = "Trần chống vọt viên sau (scope_after_cap)",
+        description = "Khóa trần Gain sau viên đầu để sấy ống ngắm không bao giờ bay quá đầu.",
+        defaultValue = 0.88f,
+        minValue = 0.40f,
+        defaultMax = 1.40f,
+        hardMax = 2.20f,
+        step = 0.02f
+    )
+
+    val scopeBreakPxSpec = SliderSpec(
+        key = "scope_break_px",
+        label = "Quãng bung lực thoát ngực (scope_break_px)",
+        description = "Quãng kéo đầu tiên áp dụng lực bung trước khi chuyển sang khóa đầu.",
+        unit = "px",
+        defaultValue = 26f,
+        minValue = 12f,
+        defaultMax = 55f,
+        hardMax = 90f,
+        step = 1f,
+        decimals = 0
+    )
+
+    // Consolidated 5 Module Specs
     val syncSpeedSpec = SliderSpec(
         key = "sync_speed",
         label = "Tốc độ đồng bộ (sync_speed)",
@@ -243,7 +313,7 @@ object SliderCatalog {
     val syncSmoothSpec = SliderSpec(
         key = "sync_smooth",
         label = "Độ mượt đuôi tanh (sync_smooth)",
-        description = "0.50 là chuẩn tanh RawAccel; giá trị lớn hơn làm đường chuyển êm hơn.",
+        description = "0.50 là chuẩn tanh RawAccel; cao hơn giúp đường chuyển êm hơn.",
         unit = "",
         defaultValue = 0.50f,
         minValue = 0.15f,
@@ -252,27 +322,74 @@ object SliderCatalog {
         step = 0.02f
     )
 
-    val decelBrakeSpec = SliderSpec(
-        key = "decel_brake_strength",
-        label = "Lực phanh giảm tốc (decel_brake_strength)",
-        description = "Mức hãm bổ sung khi ngón cái giảm tốc độ tự nhiên ở vùng đầu.",
+    val headLockStrengthSpec = SliderSpec(
+        key = "head_lock_strength",
+        label = "Cường độ khóa đầu (head_lock_strength)",
+        description = "Hợp nhất lực phanh giảm tốc (dv/dt<0) + dải nhớt Gaussian trục Y.",
         unit = "",
-        defaultValue = 0.22f,
+        defaultValue = 0.28f,
         minValue = 0.05f,
-        defaultMax = 0.45f,
-        hardMax = 0.70f,
+        defaultMax = 0.55f,
+        hardMax = 0.75f,
         step = 0.02f
     )
 
-    val headViscousSpec = SliderSpec(
-        key = "viscous_head_damp",
-        label = "Độ nhớt dải Gaussian (viscous_head_damp)",
-        description = "Độ đầm bổ sung trục Y quanh cao độ đầu, giữ nguyên trục X.",
-        unit = "",
-        defaultValue = 0.18f,
-        minValue = 0.05f,
-        defaultMax = 0.40f,
-        hardMax = 0.65f,
+    val headBandWidthSpec = SliderSpec(
+        key = "head_band_width",
+        label = "Độ rộng vùng giữ đầu (head_band_width)",
+        description = "Bề rộng dải giảm chấn vùng đầu quy chiếu theo quãng kéo gần.",
+        unit = "px",
+        defaultValue = 195f,
+        minValue = 90f,
+        defaultMax = 300f,
+        hardMax = 480f,
+        step = 5f,
+        decimals = 0
+    )
+
+    val shotDelayMsSpec = SliderSpec(
+        key = "shot_delay_ms",
+        label = "Cửa sổ ra đạn viên 1 (shot_delay_ms)",
+        description = "Thời gian tung xung bật tâm đầu khớp lúc viên 1 rời nòng.",
+        unit = "ms",
+        defaultValue = 65f,
+        minValue = 25f,
+        defaultMax = 130f,
+        hardMax = 200f,
+        step = 5f,
+        decimals = 0
+    )
+
+    val jdragValleyBoostSpec = SliderSpec(
+        key = "jdrag_valley_boost",
+        label = "Lực móc từ đáy chữ J (jdrag_valley_boost)",
+        description = "Tăng lực bật khi kéo xuống/chéo lấy đà rồi móc ngược lên đầu.",
+        defaultValue = 1.24f,
+        minValue = 1.00f,
+        defaultMax = 1.85f,
+        hardMax = 2.60f,
+        step = 0.02f
+    )
+
+    val driveCapSpec = SliderSpec(
+        key = "drive_cap_max",
+        label = "Trần lực tối đa (drive_cap_max)",
+        description = "Khống chế trần Gain tối đa chống vọt qua đầu khi vuốt gắt.",
+        defaultValue = 3.20f,
+        minValue = 1.60f,
+        defaultMax = 4.20f,
+        hardMax = 5.80f,
+        step = 0.05f
+    )
+
+    val corridorXDampSpec = SliderSpec(
+        key = "corridor_x_damp",
+        label = "Độ giữ trục thẳng X (corridor_x_damp)",
+        description = "Giảm lệch ngang trong góc thẳng 0°–16° (tự nới khi Strafe bật).",
+        defaultValue = 0.58f,
+        minValue = 0.30f,
+        defaultMax = 0.95f,
+        hardMax = 1.00f,
         step = 0.02f
     )
 
@@ -301,67 +418,28 @@ object SliderCatalog {
         step = 0.02f
     )
 
-    val driveCapSpec = SliderSpec(
-        key = "drive_cap_max",
-        label = "Trần lực tối đa (drive_cap_max)",
-        description = "Giới hạn trần Gain tối đa khi bật module Drive Cap.",
-        defaultValue = 3.20f,
-        minValue = 1.60f,
-        defaultMax = 4.00f,
-        hardMax = 5.50f,
-        step = 0.05f
+    val scopeSpecs: List<SliderSpec> = listOf(
+        scopeBaseGainSpec,
+        scopeBreakBoostSpec,
+        scopeHeadBrakeSpec,
+        scopeAfterCapSpec,
+        scopeBreakPxSpec
     )
 
-    val leadGainSpec = SliderSpec(
-        key = "lead_gain",
-        label = "Lực mở đầu (lead_gain)",
-        description = "Cường độ tăng tốc tức thì trong nhịp vuốt đầu tiên.",
-        defaultValue = 0.45f,
-        minValue = 0.10f,
-        defaultMax = 1.00f,
-        hardMax = 1.80f,
-        step = 0.02f
-    )
-
-    val headPxCloseSpec = SliderSpec(
-        key = "head_px_close",
-        label = "Quãng kéo tầm gần (head_px_close)",
-        description = "Độ dài quãng vuốt quy chiếu cho giao tranh tầm gần.",
-        unit = "px",
-        defaultValue = 195f,
-        minValue = 80f,
-        defaultMax = 300f,
-        hardMax = 500f,
-        step = 5f,
-        decimals = 0
-    )
-
-    val sustainDelaySpec = SliderSpec(
-        key = "sustain_delay_s",
-        label = "Độ trễ Pha 3 (sustain_delay_s)",
-        description = "Thời gian chuyển từ vùng hãm sang lực kéo Pha 3.",
-        unit = "s",
-        defaultValue = 0.19f,
-        minValue = 0.08f,
-        defaultMax = 0.35f,
-        hardMax = 0.60f,
-        step = 0.01f
-    )
-
-    val allSpecs: List<SliderSpec> = coreSpecs + listOf(
+    val allSpecs: List<SliderSpec> = coreSpecs + scopeSpecs + listOf(
         strafeSpec,
         glooReversalMultSpec,
         syncSpeedSpec,
         syncMotivitySpec,
         syncSmoothSpec,
-        decelBrakeSpec,
-        headViscousSpec,
-        euroMinCutoffSpec,
-        euroBetaSpec,
+        headLockStrengthSpec,
+        headBandWidthSpec,
+        shotDelayMsSpec,
+        jdragValleyBoostSpec,
         driveCapSpec,
-        leadGainSpec,
-        headPxCloseSpec,
-        sustainDelaySpec
+        corridorXDampSpec,
+        euroMinCutoffSpec,
+        euroBetaSpec
     )
 
     fun byKey(key: String): SliderSpec? = allSpecs.find { it.key == key }
@@ -375,42 +453,62 @@ data class FireZoneConfig(
     val rotationDeg: Int = 90
 )
 
+/**
+ * Scope Headshot Mode: activated by tapping Scope Zone (2X button at 24.5%, 16.5% in user's HUD),
+ * deactivated by tapping Scope Zone again OR performing a fast gloo-wall pull-down.
+ */
+data class ScopeModeConfig(
+    val enabled: Boolean = true,
+    val zoneCenterX: Float = 0.245f,
+    val zoneCenterY: Float = 0.165f,
+    val zoneRadius: Float = 0.135f,
+    val autoOffOnGloo: Boolean = true,
+    val baseGain: Float = 1.65f,
+    val breakBoost: Float = 2.35f,
+    val headBrake: Float = 0.56f,
+    val afterCap: Float = 0.88f,
+    val breakPx: Float = 26f
+)
+
 data class GestureGateConfig(
     val enabled: Boolean = true,
-    val minVelocityPxS: Float = 220f,
-    val minTravelPx: Float = 18f,
-    val maxConeAngleDeg: Float = 48f,
+    val minVelocityPxS: Float = 210f,
+    val minTravelPx: Float = 16f,
+    val maxConeAngleDeg: Float = 52f,
     val glooDownBypass: Boolean = true,
     val glooReversalEnabled: Boolean = true,
-    val glooReversalPx: Float = 12f,
-    val glooReversalVelPxS: Float = 140f,
-    val glooReversalMult: Float = 1.35f
+    val glooReversalPx: Float = 8f,
+    val glooReversalVelPxS: Float = 90f,
+    val glooReversalMult: Float = 1.85f
 )
 
 data class EngineConfig(
     val enabled: Boolean = true,
     val mode: EngineMode = EngineMode.CORE,
+    val weaponPreset: WeaponPreset = WeaponPreset.AR,
     val strafeMode: Boolean = false,
     val gMid: Float = 1.10f,
     val breakBoost: Float = 0.42f,
     val brakeGain: Float = 0.84f,
     val sustainUpGain: Float = 1.56f,
     val camGainHigh: Float = 1.28f,
-    val downBoostMax: Float = 1.60f,
+    val downBoostMax: Float = 2.15f,
     val strafeXBoost: Float = 1.38f,
     val activeModules: Set<CustomModuleId> = emptySet(),
     val syncSpeed: Float = 760f,
     val syncMotivity: Float = 1.48f,
     val syncSmooth: Float = 0.50f,
-    val decelBrakeStrength: Float = 0.22f,
-    val viscousHeadDamp: Float = 0.18f,
+    val headLockStrength: Float = 0.28f,
+    val headBandWidth: Float = 195f,
+    val shotDelayMs: Float = 65f,
+    val headHoldMs: Float = 150f,
+    val jdragValleyBoost: Float = 1.24f,
+    val driveCapMax: Float = 3.20f,
+    val corridorXDamp: Float = 0.58f,
     val euroMinCutoff: Float = 5.5f,
     val euroBeta: Float = 0.24f,
-    val driveCapMax: Float = 3.20f,
-    val leadGain: Float = 0.45f,
-    val headPxClose: Float = 195f,
-    val sustainDelayS: Float = 0.19f,
     val fireZone: FireZoneConfig = FireZoneConfig(),
+    val scopeConfig: ScopeModeConfig = ScopeModeConfig(),
     val gestureGate: GestureGateConfig = GestureGateConfig()
 ) {
     fun valueFor(key: String): Float = when (key) {
@@ -422,17 +520,22 @@ data class EngineConfig(
         "down_boost_max" -> downBoostMax
         "strafe_x_boost" -> strafeXBoost
         "gloo_reversal_mult" -> gestureGate.glooReversalMult
+        "scope_base_gain" -> scopeConfig.baseGain
+        "scope_break_boost" -> scopeConfig.breakBoost
+        "scope_head_brake" -> scopeConfig.headBrake
+        "scope_after_cap" -> scopeConfig.afterCap
+        "scope_break_px" -> scopeConfig.breakPx
         "sync_speed" -> syncSpeed
         "sync_motivity" -> syncMotivity
         "sync_smooth" -> syncSmooth
-        "decel_brake_strength" -> decelBrakeStrength
-        "viscous_head_damp" -> viscousHeadDamp
+        "head_lock_strength" -> headLockStrength
+        "head_band_width" -> headBandWidth
+        "shot_delay_ms" -> shotDelayMs
+        "jdrag_valley_boost" -> jdragValleyBoost
+        "drive_cap_max" -> driveCapMax
+        "corridor_x_damp" -> corridorXDamp
         "euro_min_cutoff" -> euroMinCutoff
         "euro_beta" -> euroBeta
-        "drive_cap_max" -> driveCapMax
-        "lead_gain" -> leadGain
-        "head_px_close" -> headPxClose
-        "sustain_delay_s" -> sustainDelayS
         else -> SliderCatalog.byKey(key)?.defaultValue ?: 1.0f
     }
 
@@ -445,17 +548,22 @@ data class EngineConfig(
         "down_boost_max" -> copy(downBoostMax = value)
         "strafe_x_boost" -> copy(strafeXBoost = value)
         "gloo_reversal_mult" -> copy(gestureGate = gestureGate.copy(glooReversalMult = value))
+        "scope_base_gain" -> copy(scopeConfig = scopeConfig.copy(baseGain = value))
+        "scope_break_boost" -> copy(scopeConfig = scopeConfig.copy(breakBoost = value))
+        "scope_head_brake" -> copy(scopeConfig = scopeConfig.copy(headBrake = value))
+        "scope_after_cap" -> copy(scopeConfig = scopeConfig.copy(afterCap = value))
+        "scope_break_px" -> copy(scopeConfig = scopeConfig.copy(breakPx = value))
         "sync_speed" -> copy(syncSpeed = value)
         "sync_motivity" -> copy(syncMotivity = value)
         "sync_smooth" -> copy(syncSmooth = value)
-        "decel_brake_strength" -> copy(decelBrakeStrength = value)
-        "viscous_head_damp" -> copy(viscousHeadDamp = value)
+        "head_lock_strength" -> copy(headLockStrength = value)
+        "head_band_width" -> copy(headBandWidth = value)
+        "shot_delay_ms" -> copy(shotDelayMs = value)
+        "jdrag_valley_boost" -> copy(jdragValleyBoost = value)
+        "drive_cap_max" -> copy(driveCapMax = value)
+        "corridor_x_damp" -> copy(corridorXDamp = value)
         "euro_min_cutoff" -> copy(euroMinCutoff = value)
         "euro_beta" -> copy(euroBeta = value)
-        "drive_cap_max" -> copy(driveCapMax = value)
-        "lead_gain" -> copy(leadGain = value)
-        "head_px_close" -> copy(headPxClose = value)
-        "sustain_delay_s" -> copy(sustainDelayS = value)
         else -> this
     }
 }
@@ -464,7 +572,8 @@ data class UiSettings(
     val accentTheme: AccentTheme = AccentTheme.AMBER,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NAVY,
     val compactSliders: Boolean = false,
-    val showCommandLog: Boolean = true
+    val showCommandLog: Boolean = true,
+    val showDefaultHudBackground: Boolean = true
 )
 
 enum class ConflictSeverity {
@@ -492,6 +601,8 @@ data class DualGateEvaluation(
     val dualGateActive: Boolean,
     val isGlooDownBypass: Boolean,
     val isContinuousGlooReversal: Boolean = false,
+    val isJDragHook: Boolean = false,
+    val isScopeShotActive: Boolean = false,
     val statusLabel: String,
     val effectiveConeDeg: Float
 )
@@ -514,6 +625,7 @@ data class SandboxTelemetry(
     val startY: Float = 0.915f,
     val path: List<SandboxPoint> = emptyList(),
     val peakIndex: Int = -1,
+    val valleyIndex: Int = -1,
     val velocityPxS: Float = 0f,
     val reversalVelPxS: Float = 0f,
     val dropFromPeakPx: Float = 0f,
@@ -525,8 +637,10 @@ data class SandboxTelemetry(
         dualGateActive = false,
         isGlooDownBypass = false,
         isContinuousGlooReversal = false,
-        statusLabel = "Vuốt từ Vùng Bắn lên (đầu) rồi không nhả tay kéo ngược xuống (đặt keo)",
-        effectiveConeDeg = 48f
+        isJDragHook = false,
+        isScopeShotActive = false,
+        statusLabel = "Chạm nút 2X (Tím) để bật Ngắm · Vuốt J-Drag hoặc Kéo lên→Xuống (Keo)",
+        effectiveConeDeg = 52f
     ),
     val gainSample: GainSample = GainSample(1.0f, 1.0f, "Chờ thao tác")
 )

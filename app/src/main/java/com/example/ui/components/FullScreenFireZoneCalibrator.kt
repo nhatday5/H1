@@ -24,15 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -61,29 +64,45 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.engine.TouchCurveEngine
+import com.example.model.CalibrationTarget
 import com.example.model.FireZoneConfig
+import com.example.model.ScopeModeConfig
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.TelemetryCyan
 
+val ScopeAccentPurple = Color(0xFFC084FC)
+
 @Composable
 fun FullScreenFireZoneCalibratorDialog(
     fireZone: FireZoneConfig,
+    scopeConfig: ScopeModeConfig,
+    activeTarget: CalibrationTarget,
+    showDefaultHudBackground: Boolean,
     hudGuideBitmap: ImageBitmap?,
+    onSelectTarget: (CalibrationTarget) -> Unit,
     onMoveCenter: (Float, Float) -> Unit,
     onChangeRadius: (Float) -> Unit,
     onNudge: (Float, Float) -> Unit,
     onThreeTapComplete: (List<Pair<Float, Float>>, Float) -> Unit,
     onApplyPreset: (String, Float, Float, Float) -> Unit,
+    onToggleDefaultHud: (Boolean) -> Unit,
     onPickHudImage: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
+    val activeColor = if (activeTarget == CalibrationTarget.FIRE_BUTTON) primary else ScopeAccentPurple
+    val activeCx = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.centerX else scopeConfig.zoneCenterX
+    val activeCy = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.centerY else scopeConfig.zoneCenterY
+    val activeRadius = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.radius else scopeConfig.zoneRadius
+
     val aspectRatio = 2.05f
     var threeTapMode by remember { mutableStateOf(false) }
     var fineStep by remember { mutableStateOf(true) }
@@ -108,7 +127,7 @@ fun FullScreenFireZoneCalibratorDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Header bar
                 Row(
@@ -132,17 +151,17 @@ fun FullScreenFireZoneCalibratorDialog(
                         }
                         Column {
                             Text(
-                                text = "Căn Vùng Nút Bắn · Khóa cuộn",
+                                text = "Căn ${activeTarget.label} · Khóa cuộn",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
-                            val pxX = (fireZone.centerX * TouchCurveEngine.REF_LANDSCAPE_W).toInt()
-                            val pxY = (fireZone.centerY * TouchCurveEngine.REF_LANDSCAPE_H).toInt()
+                            val pxX = (activeCx * TouchCurveEngine.REF_LANDSCAPE_W).toInt()
+                            val pxY = (activeCy * TouchCurveEngine.REF_LANDSCAPE_H).toInt()
                             Text(
-                                text = "X=${TouchCurveEngine.fmt(fireZone.centerX * 100f, 1)}% · Y=${TouchCurveEngine.fmt(fireZone.centerY * 100f, 1)}% ($pxX, $pxY)",
+                                text = "X=${TouchCurveEngine.fmt(activeCx * 100f, 1)}% · Y=${TouchCurveEngine.fmt(activeCy * 100f, 1)}% ($pxX, $pxY)",
                                 fontFamily = MonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = primary
+                                color = activeColor
                             )
                         }
                     }
@@ -153,7 +172,7 @@ fun FullScreenFireZoneCalibratorDialog(
                             .height(48.dp)
                             .testTag("done_fullscreen_calibrator"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = primary)
+                        colors = ButtonDefaults.buttonColors(containerColor = activeColor)
                     ) {
                         Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -161,10 +180,54 @@ fun FullScreenFireZoneCalibratorDialog(
                     }
                 }
 
-                // Mode pills: Free Drag vs 3-Tap Auto-Learn + HUD Photo button
+                // Target selector: Nút Bắn (Vàng) vs Nút Ngắm 2X (Tím)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CalibrationTarget.entries.forEach { target ->
+                        val selected = target == activeTarget
+                        val chipColor = if (target == CalibrationTarget.FIRE_BUTTON) primary else ScopeAccentPurple
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    tapSamples.clear()
+                                    onSelectTarget(target)
+                                }
+                                .testTag("cal_target_${target.name.lowercase()}"),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) chipColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.2.dp, if (selected) chipColor else MaterialTheme.colorScheme.outline)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (target == CalibrationTarget.FIRE_BUTTON) Icons.Default.MyLocation else Icons.Default.CenterFocusStrong,
+                                    contentDescription = null,
+                                    tint = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = target.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Mode pills: Free Drag vs 3-Tap Auto-Learn + HUD Visibility/Picker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
@@ -173,14 +236,11 @@ fun FullScreenFireZoneCalibratorDialog(
                             threeTapMode = false
                             tapSamples.clear()
                         },
-                        leadingIcon = {
-                            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("Kéo & Chạm trực tiếp", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text("Kéo tự do", style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.testTag("cal_mode_drag"),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = primary.copy(alpha = 0.22f),
-                            selectedLabelColor = primary
+                            selectedContainerColor = activeColor.copy(alpha = 0.22f),
+                            selectedLabelColor = activeColor
                         )
                     )
                     FilterChip(
@@ -190,11 +250,11 @@ fun FullScreenFireZoneCalibratorDialog(
                             tapSamples.clear()
                         },
                         leadingIcon = {
-                            Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.TouchApp, contentDescription = null, modifier = Modifier.size(15.dp))
                         },
                         label = {
                             Text(
-                                if (threeTapMode) "Tự học 3 chạm (${tapSamples.size}/3)" else "Tự học 3 chạm",
+                                if (threeTapMode) "3 chạm (${tapSamples.size}/3)" else "Tự học 3 chạm",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         },
@@ -206,19 +266,34 @@ fun FullScreenFireZoneCalibratorDialog(
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     IconButton(
+                        onClick = { onToggleDefaultHud(!showDefaultHudBackground) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                            .testTag("fullscreen_toggle_hud_bg")
+                    ) {
+                        Icon(
+                            imageVector = if (showDefaultHudBackground) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = "Bật hoặc ẩn ảnh HUD mẫu",
+                            tint = activeColor
+                        )
+                    }
+                    IconButton(
                         onClick = onPickHudImage,
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .border(1.dp, activeColor.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                             .testTag("fullscreen_pick_hud")
                     ) {
-                        Icon(Icons.Default.Image, contentDescription = "Chọn ảnh HUD mẫu", tint = primary)
+                        Icon(Icons.Default.Image, contentDescription = "Đổi ảnh HUD khác", tint = activeColor)
                     }
                 }
 
-                // Scroll-locked large interactive viewport
+                // Scroll-locked large Dual-Zone interactive viewport
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -233,11 +308,11 @@ fun FullScreenFireZoneCalibratorDialog(
                             .background(Color(0xFF060A13))
                             .border(
                                 1.5.dp,
-                                if (threeTapMode) StatusPassGreen else primary,
+                                if (threeTapMode) StatusPassGreen else activeColor,
                                 RoundedCornerShape(16.dp)
                             )
                             .testTag("fullscreen_calibrator_canvas")
-                            .pointerInput(threeTapMode) {
+                            .pointerInput(threeTapMode, activeTarget) {
                                 detectTapGestures { pos ->
                                     val nx = (pos.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
                                     val ny = (pos.y / size.height.toFloat()).coerceIn(0.06f, 0.96f)
@@ -257,7 +332,7 @@ fun FullScreenFireZoneCalibratorDialog(
                                     }
                                 }
                             }
-                            .pointerInput(threeTapMode) {
+                            .pointerInput(threeTapMode, activeTarget) {
                                 if (!threeTapMode) {
                                     detectDragGestures { change, _ ->
                                         change.consume()
@@ -268,13 +343,22 @@ fun FullScreenFireZoneCalibratorDialog(
                                 }
                             }
                     ) {
+                        // Show custom picked HUD image OR user's bundled default HUD screenshot
                         if (hudGuideBitmap != null) {
                             Image(
                                 bitmap = hudGuideBitmap,
-                                contentDescription = "Ảnh HUD mẫu",
+                                contentDescription = "Ảnh HUD tùy chỉnh",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
-                                alpha = 0.55f
+                                alpha = 0.62f
+                            )
+                        } else if (showDefaultHudBackground) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_hud_default),
+                                contentDescription = "Ảnh HUD mặc định của bạn",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                alpha = 0.62f
                             )
                         }
 
@@ -282,7 +366,6 @@ fun FullScreenFireZoneCalibratorDialog(
                             val w = size.width
                             val h = size.height
 
-                            // Fine technical coordinate grid
                             val gridColor = Color.White.copy(alpha = 0.10f)
                             for (i in 1..9) {
                                 drawLine(gridColor, Offset(w * i / 10f, 0f), Offset(w * i / 10f, h), 1f)
@@ -291,43 +374,28 @@ fun FullScreenFireZoneCalibratorDialog(
                                 drawLine(gridColor, Offset(0f, h * j / 5f), Offset(w, h * j / 5f), 1f)
                             }
 
+                            val guideDash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+
+                            // Draw Scope 2X Zone (Purple)
+                            val scCenter = Offset(scopeConfig.zoneCenterX * w, scopeConfig.zoneCenterY * h)
+                            val scRadiusPx = scopeConfig.zoneRadius * h
+                            val scActive = activeTarget == CalibrationTarget.SCOPE_BUTTON
+                            drawCircle(ScopeAccentPurple.copy(alpha = if (scActive) 0.25f else 0.12f), scRadiusPx, scCenter)
+                            drawCircle(ScopeAccentPurple.copy(alpha = if (scActive) 1f else 0.55f), scRadiusPx, scCenter, style = Stroke(if (scActive) 3.5f else 2f))
+                            drawCircle(Color.White.copy(alpha = if (scActive) 1f else 0.5f), 4.5f, scCenter)
+
+                            // Draw Fire Zone (Primary / Gold)
                             val fzCenter = Offset(fireZone.centerX * w, fireZone.centerY * h)
                             val fzRadiusPx = fireZone.radius * h
+                            val fzActive = activeTarget == CalibrationTarget.FIRE_BUTTON
+                            drawCircle(primary.copy(alpha = if (fzActive) 0.25f else 0.12f), fzRadiusPx, fzCenter)
+                            drawCircle(primary.copy(alpha = if (fzActive) 1f else 0.55f), fzRadiusPx, fzCenter, style = Stroke(if (fzActive) 3.5f else 2f))
+                            drawCircle(Color.White.copy(alpha = if (fzActive) 1f else 0.5f), 4.5f, fzCenter)
 
-                            // Full-span alignment crosshairs passing through Fire Zone center
-                            val guideDash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                            drawLine(
-                                color = primary.copy(alpha = 0.55f),
-                                start = Offset(0f, fzCenter.y),
-                                end = Offset(w, fzCenter.y),
-                                strokeWidth = 1.5f,
-                                pathEffect = guideDash
-                            )
-                            drawLine(
-                                color = primary.copy(alpha = 0.55f),
-                                start = Offset(fzCenter.x, 0f),
-                                end = Offset(fzCenter.x, h),
-                                strokeWidth = 1.5f,
-                                pathEffect = guideDash
-                            )
-
-                            // Fire Zone glowing target circle
-                            drawCircle(
-                                color = primary.copy(alpha = 0.22f),
-                                radius = fzRadiusPx,
-                                center = fzCenter
-                            )
-                            drawCircle(
-                                color = primary,
-                                radius = fzRadiusPx,
-                                center = fzCenter,
-                                style = Stroke(width = 3.5f)
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 5f,
-                                center = fzCenter
-                            )
+                            // Full-span alignment crosshairs on whichever zone is currently selected
+                            val targetCenter = if (fzActive) fzCenter else scCenter
+                            drawLine(activeColor.copy(alpha = 0.65f), Offset(0f, targetCenter.y), Offset(w, targetCenter.y), 1.5f, pathEffect = guideDash)
+                            drawLine(activeColor.copy(alpha = 0.65f), Offset(targetCenter.x, 0f), Offset(targetCenter.x, h), 1.5f, pathEffect = guideDash)
 
                             // Draw 3-Tap recorded markers
                             tapSamples.forEach { (tx, ty) ->
@@ -337,7 +405,6 @@ fun FullScreenFireZoneCalibratorDialog(
                             }
                         }
 
-                        // Floating status hint
                         Surface(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
@@ -347,9 +414,9 @@ fun FullScreenFireZoneCalibratorDialog(
                         ) {
                             Text(
                                 text = if (threeTapMode) {
-                                    "Chạm đúng vị trí nút bắn (${tapSamples.size}/3 lần)"
+                                    "Chạm 3 lần lên ${activeTarget.label} (${tapSamples.size}/3)"
                                 } else {
-                                    "Chạm hoặc kéo tự do · Khóa cuộn hoàn toàn"
+                                    "Đang căn: ${activeTarget.label} · Kéo hoặc dùng D-Pad"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (threeTapMode) StatusPassGreen else Color.White,
@@ -368,14 +435,13 @@ fun FullScreenFireZoneCalibratorDialog(
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // Tactile D-Pad cluster
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -388,7 +454,7 @@ fun FullScreenFireZoneCalibratorDialog(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     DPadKey(
-                                        icon = Icons.Default.KeyboardArrowLeft,
+                                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                         desc = "Dịch trái",
                                         tag = "dpad_left",
                                         onClick = { onNudge(-stepDelta, 0f) }
@@ -397,7 +463,7 @@ fun FullScreenFireZoneCalibratorDialog(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(primary.copy(alpha = 0.16f))
+                                            .background(activeColor.copy(alpha = 0.18f))
                                             .clickable { fineStep = !fineStep }
                                             .testTag("dpad_step_toggle"),
                                         contentAlignment = Alignment.Center
@@ -407,11 +473,11 @@ fun FullScreenFireZoneCalibratorDialog(
                                             fontFamily = MonoFontFamily,
                                             fontWeight = FontWeight.Bold,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = primary
+                                            color = activeColor
                                         )
                                     }
                                     DPadKey(
-                                        icon = Icons.Default.KeyboardArrowRight,
+                                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         desc = "Dịch phải",
                                         tag = "dpad_right",
                                         onClick = { onNudge(stepDelta, 0f) }
@@ -425,70 +491,90 @@ fun FullScreenFireZoneCalibratorDialog(
                                 )
                             }
 
-                            // Direct X / Y / Radius sliders
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 CompactCoordSlider(
-                                    label = "Ngang X",
-                                    valueText = "${TouchCurveEngine.fmt(fireZone.centerX * 100f, 1)}%",
-                                    value = fireZone.centerX,
+                                    label = "Ngang X (${activeTarget.label})",
+                                    valueText = "${TouchCurveEngine.fmt(activeCx * 100f, 1)}%",
+                                    value = activeCx,
                                     range = 0.04f..0.96f,
-                                    accent = primary,
-                                    onChange = { onMoveCenter(it, fireZone.centerY) }
+                                    accent = activeColor,
+                                    onChange = { onMoveCenter(it, activeCy) }
                                 )
                                 CompactCoordSlider(
-                                    label = "Dọc Y",
-                                    valueText = "${TouchCurveEngine.fmt(fireZone.centerY * 100f, 1)}%",
-                                    value = fireZone.centerY,
+                                    label = "Dọc Y (${activeTarget.label})",
+                                    valueText = "${TouchCurveEngine.fmt(activeCy * 100f, 1)}%",
+                                    value = activeCy,
                                     range = 0.06f..0.96f,
-                                    accent = primary,
-                                    onChange = { onMoveCenter(fireZone.centerX, it) }
+                                    accent = activeColor,
+                                    onChange = { onMoveCenter(activeCx, it) }
                                 )
                                 CompactCoordSlider(
                                     label = "Bán kính R",
-                                    valueText = "${TouchCurveEngine.fmt(fireZone.radius * 100f, 1)}%",
-                                    value = fireZone.radius,
-                                    range = 0.05f..0.22f,
+                                    valueText = "${TouchCurveEngine.fmt(activeRadius * 100f, 1)}%",
+                                    value = activeRadius,
+                                    range = 0.05f..0.24f,
                                     accent = TelemetryCyan,
                                     onChange = onChangeRadius
                                 )
                             }
                         }
 
-                        // Quick presets strip
+                        // Target-aware quick presets
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
-                                selected = fireZone.centerX in 0.80f..0.83f && fireZone.centerY in 0.89f..0.94f,
-                                onClick = { onApplyPreset("HUD dưới phải", 0.815f, 0.915f, 0.115f) },
-                                label = { Text("HUD dưới phải", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primary.copy(alpha = 0.2f),
-                                    selectedLabelColor = primary
+                            if (activeTarget == CalibrationTarget.FIRE_BUTTON) {
+                                FilterChip(
+                                    selected = fireZone.centerX in 0.80f..0.83f && fireZone.centerY in 0.89f..0.94f,
+                                    onClick = { onApplyPreset("Nút Bắn HUD của bạn", 0.815f, 0.915f, 0.115f) },
+                                    label = { Text("HUD của bạn", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primary.copy(alpha = 0.2f),
+                                        selectedLabelColor = primary
+                                    )
                                 )
-                            )
-                            FilterChip(
-                                selected = fireZone.centerX in 0.82f..0.86f && fireZone.centerY in 0.71f..0.77f,
-                                onClick = { onApplyPreset("Chuẩn phải", 0.840f, 0.740f, 0.110f) },
-                                label = { Text("Chuẩn phải", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primary.copy(alpha = 0.2f),
-                                    selectedLabelColor = primary
+                                FilterChip(
+                                    selected = fireZone.centerX in 0.82f..0.86f && fireZone.centerY in 0.71f..0.77f,
+                                    onClick = { onApplyPreset("Chuẩn phải", 0.840f, 0.740f, 0.110f) },
+                                    label = { Text("Chuẩn phải", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primary.copy(alpha = 0.2f),
+                                        selectedLabelColor = primary
+                                    )
                                 )
-                            )
-                            FilterChip(
-                                selected = fireZone.centerX in 0.31f..0.37f && fireZone.centerY in 0.84f..0.92f,
-                                onClick = { onApplyPreset("Nút phụ trái", 0.340f, 0.880f, 0.100f) },
-                                label = { Text("Nút trái", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = primary.copy(alpha = 0.2f),
-                                    selectedLabelColor = primary
+                                FilterChip(
+                                    selected = fireZone.centerX in 0.31f..0.37f && fireZone.centerY in 0.84f..0.92f,
+                                    onClick = { onApplyPreset("Nút phụ trái", 0.340f, 0.880f, 0.100f) },
+                                    label = { Text("Nút trái", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = primary.copy(alpha = 0.2f),
+                                        selectedLabelColor = primary
+                                    )
                                 )
-                            )
+                            } else {
+                                FilterChip(
+                                    selected = scopeConfig.zoneCenterX in 0.22f..0.27f && scopeConfig.zoneCenterY in 0.14f..0.20f,
+                                    onClick = { onApplyPreset("Nút 2X HUD của bạn", 0.245f, 0.165f, 0.135f) },
+                                    label = { Text("Nút 2X HUD của bạn", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
+                                        selectedLabelColor = ScopeAccentPurple
+                                    )
+                                )
+                                FilterChip(
+                                    selected = scopeConfig.zoneCenterX in 0.86f..0.95f && scopeConfig.zoneCenterY in 0.36f..0.48f,
+                                    onClick = { onApplyPreset("Ngắm phải chuẩn", 0.910f, 0.420f, 0.110f) },
+                                    label = { Text("Ngắm phải mặc định", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
+                                        selectedLabelColor = ScopeAccentPurple
+                                    )
+                                )
+                            }
                         }
                     }
                 }

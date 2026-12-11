@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,19 +26,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -77,15 +75,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.engine.TouchCurveEngine
-import com.example.model.CustomModuleId
-import com.example.model.EngineConfig
-import com.example.model.EngineMode
+import com.example.model.CalibrationTarget
 import com.example.model.SandboxPoint
 import com.example.model.SliderCatalog
 import com.example.ui.components.FullScreenFireZoneCalibratorDialog
+import com.example.ui.components.ScopeAccentPurple
+import com.example.ui.components.TouchCurveGraphCard
 import com.example.ui.components.TuningSliderCard
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusFailRed
@@ -98,20 +98,23 @@ import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
-private enum class PadMode(val label: String) {
-    SANDBOX("Vuốt Test (Đầu → Keo)"),
-    CALIBRATE("Xem Vùng Bắn")
-}
+private val JDragDipOrange = Color(0xFFFB923C)
 
 @Composable
 fun FireZoneScreen(
     uiState: TouchSwitchUiState,
     onUpdateFireZone: (enabled: Boolean, cx: Float, cy: Float, r: Float, rot: Int) -> Unit,
-    onNudgeFireZone: (dx: Float, dy: Float) -> Unit,
+    onSelectCalibrationTarget: (CalibrationTarget) -> Unit,
+    onMoveActiveCalibrationZone: (Float, Float) -> Unit,
+    onResizeActiveCalibrationZone: (Float) -> Unit,
+    onNudgeActiveCalibrationZone: (Float, Float) -> Unit,
     onThreeTapComplete: (List<Pair<Float, Float>>, Float) -> Unit,
-    onOpenFullScreenCalibrator: (Boolean) -> Unit,
+    onOpenFullScreenCalibrator: (Boolean, CalibrationTarget) -> Unit,
     onApplyPreset: (name: String, cx: Float, cy: Float, r: Float) -> Unit,
     onSetHudGuideUri: (Uri?) -> Unit,
+    onToggleShowDefaultHud: (Boolean) -> Unit,
+    onToggleSandboxScope: () -> Unit,
+    onSandboxTap: (Float, Float, Float) -> Unit,
     onUpdateGestureGate: (
         enabled: Boolean,
         minVel: Float,
@@ -140,11 +143,10 @@ fun FireZoneScreen(
 ) {
     val cfg = uiState.config
     val fz = cfg.fireZone
+    val sc = cfg.scopeConfig
     val gg = cfg.gestureGate
     val primary = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
-
-    var padMode by remember { mutableStateOf(PadMode.SANDBOX) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -175,18 +177,23 @@ fun FireZoneScreen(
     if (uiState.showFullScreenCalibrator) {
         FullScreenFireZoneCalibratorDialog(
             fireZone = fz,
+            scopeConfig = sc,
+            activeTarget = uiState.calibrationTarget,
+            showDefaultHudBackground = uiState.uiSettings.showDefaultHudBackground,
             hudGuideBitmap = hudGuideBitmap,
-            onMoveCenter = { nx, ny -> onUpdateFireZone(fz.enabled, nx, ny, fz.radius, fz.rotationDeg) },
-            onChangeRadius = { r -> onUpdateFireZone(fz.enabled, fz.centerX, fz.centerY, r, fz.rotationDeg) },
-            onNudge = onNudgeFireZone,
+            onSelectTarget = onSelectCalibrationTarget,
+            onMoveCenter = onMoveActiveCalibrationZone,
+            onChangeRadius = onResizeActiveCalibrationZone,
+            onNudge = onNudgeActiveCalibrationZone,
             onThreeTapComplete = onThreeTapComplete,
             onApplyPreset = onApplyPreset,
+            onToggleDefaultHud = onToggleShowDefaultHud,
             onPickHudImage = {
                 photoPickerLauncher.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
-            onDismiss = { onOpenFullScreenCalibrator(false) }
+            onDismiss = { onOpenFullScreenCalibrator(false, uiState.calibrationTarget) }
         )
     }
 
@@ -195,109 +202,105 @@ fun FireZoneScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Section Header + Full-Screen Calibrator CTA
+        // Header + Dual-Zone Full-Screen Calibrator CTA + Live Scope 2X Toggle
         item(key = "zone_header") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Vùng Bắn & Keo Liên Hoàn",
+                    text = "Vùng Bắn, Ống Ngắm 2X & Keo Turbo",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Căn nút bắn toàn màn hình khóa cuộn · Test kéo lên rồi không nhả tay kéo xuống đặt keo",
+                    text = "Đã gắn sẵn ảnh HUD của bạn · Chạm nút 2X (Tím) để thử chế độ bắn ngắm, vuốt J-Drag hoặc kéo lên→xuống đặt keo",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Button(
-                    onClick = { onOpenFullScreenCalibrator(true) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("open_fullscreen_calibrator_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = primary)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Fullscreen,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Mở căn Toàn Màn Hình (Khóa cuộn · 3-Tap · D-Pad)",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-
-                // Switch between Live 2-Phase Test Sandbox and Quick Preview
-                Surface(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
+                    Button(
+                        onClick = { onOpenFullScreenCalibrator(true, CalibrationTarget.FIRE_BUTTON) },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .weight(1.35f)
+                            .height(50.dp)
+                            .testTag("open_fullscreen_calibrator_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = primary)
                     ) {
-                        PadMode.entries.forEach { mode ->
-                            val selected = padMode == mode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (selected) primary else Color.Transparent)
-                                    .clickable { padMode = mode }
-                                    .testTag("pad_mode_${mode.name.lowercase()}"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (mode == PadMode.CALIBRATE) Icons.Default.MyLocation else Icons.Default.TouchApp,
-                                        contentDescription = null,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = mode.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
+                        Icon(
+                            imageVector = Icons.Default.Fullscreen,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Căn 2 Vùng (Full)",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onToggleSandboxScope)
+                            .testTag("sandbox_scope_toggle_chip"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (uiState.sandboxScopeActive) ScopeAccentPurple.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.2.dp,
+                            if (uiState.sandboxScopeActive) ScopeAccentPurple else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CenterFocusStrong,
+                                contentDescription = "Bật hoặc tắt ống ngắm test",
+                                tint = if (uiState.sandboxScopeActive) ScopeAccentPurple else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = if (uiState.sandboxScopeActive) "2X: BẬT" else "2X: TẮT",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (uiState.sandboxScopeActive) ScopeAccentPurple else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Interactive Landscape Viewport (2-Phase Peak-Reversal Sandbox / Quick Preview)
+        // Interactive Combat Sandbox Viewport with Bundled HUD, Fire Zone, Scope 2X Zone & 4-State Trails
         item(key = "interactive_viewport") {
-            InteractiveLandscapeViewport(
-                padMode = padMode,
+            InteractiveCombatSandboxViewport(
                 uiState = uiState,
                 hudGuideBitmap = hudGuideBitmap,
-                onMoveFireZone = { nx, ny ->
-                    onUpdateFireZone(fz.enabled, nx, ny, fz.radius, fz.rotationDeg)
-                },
+                onSandboxTap = onSandboxTap,
                 onRecordSwipe = onRecordSandboxSwipe
             )
         }
 
-        // Live Dual-Gate + Continuous Peak-Reversal Telemetry Strip
+        // Live Real-Combat Telemetry Strip
         item(key = "sandbox_telemetry") {
             val sb = uiState.sandbox
             val eval = sb.gateEval
             val bannerColor = when {
                 !sb.hasData -> MaterialTheme.colorScheme.outline
                 eval.isContinuousGlooReversal -> TelemetryCyan
+                eval.isScopeShotActive -> ScopeAccentPurple
+                eval.isJDragHook -> JDragDipOrange
                 eval.dualGateActive -> StatusPassGreen
                 eval.isGlooDownBypass -> TelemetryCyan
                 else -> StatusWarnAmber
@@ -308,7 +311,7 @@ fun FireZoneScreen(
                     .testTag("dual_gate_telemetry_card"),
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.7f))
+                border = BorderStroke(1.2.dp, bannerColor.copy(alpha = 0.75f))
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -319,16 +322,25 @@ fun FireZoneScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ConditionStatusChip(
-                            title = "ĐK1 · Vùng Bắn",
+                            title = if (eval.isScopeShotActive) "ỐNG NGẮM 2X" else "ĐK1 · Vùng Bắn",
                             passed = sb.hasData && eval.condition1FireZone,
                             waiting = !sb.hasData,
+                            overrideAccent = if (eval.isScopeShotActive) ScopeAccentPurple else null,
                             modifier = Modifier.weight(1f)
                         )
                         ConditionStatusChip(
-                            title = if (eval.isContinuousGlooReversal) "KEO LIÊN HOÀN" else "ĐK2 · Cử Chỉ",
+                            title = when {
+                                eval.isContinuousGlooReversal -> "TURBO KEO"
+                                eval.isJDragHook -> "J-DRAG ĐÁY J"
+                                else -> "ĐK2 · Cử Chỉ"
+                            },
                             passed = sb.hasData && (eval.condition2GestureGate || eval.isContinuousGlooReversal),
                             waiting = !sb.hasData,
-                            overrideAccent = if (eval.isContinuousGlooReversal) TelemetryCyan else null,
+                            overrideAccent = when {
+                                eval.isContinuousGlooReversal -> TelemetryCyan
+                                eval.isJDragHook -> JDragDipOrange
+                                else -> null
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -344,25 +356,25 @@ fun FireZoneScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         MetricBox(
-                            label = if (eval.isContinuousGlooReversal) "Tốc đảo chiều" else "Vận tốc",
+                            label = if (eval.isContinuousGlooReversal) "Tốc giật keo" else "Vận tốc",
                             value = "${(if (eval.isContinuousGlooReversal) sb.reversalVelPxS else sb.velocityPxS).toInt()} px/s",
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(
-                            label = if (eval.isContinuousGlooReversal) "Tụt đỉnh" else "Góc vuốt",
-                            value = if (eval.isContinuousGlooReversal) "${sb.dropFromPeakPx.toInt()} px" else "${sb.angleDeg.toInt()}°",
+                            label = if (eval.isContinuousGlooReversal) "Tụt đỉnh" else "Quãng kéo",
+                            value = if (eval.isContinuousGlooReversal) "${sb.dropFromPeakPx.toInt()} px" else "${sb.travelPx.toInt()} px",
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(
                             label = "Gain Y",
                             value = "${TouchCurveEngine.fmt(sb.gainSample.gainY)}x",
-                            accent = if (eval.isContinuousGlooReversal) TelemetryCyan else primary,
+                            accent = bannerColor,
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(
-                            label = "Pha",
-                            value = sb.gainSample.phaseLabel.take(10),
-                            accent = StatusPassGreen,
+                            label = "Nhịp",
+                            value = sb.gainSample.phaseLabel.take(12),
+                            accent = if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -370,16 +382,16 @@ fun FireZoneScreen(
             }
         }
 
-        // NEW v4.5: Continuous Peak-Reversal Gloo Wall Tuning Card
+        // Turbo Gloo Reversal Card (0-lag Full Torque)
         item(key = "gloo_reversal_card") {
-            val peakGlooGain = (cfg.downBoostMax * gg.glooReversalMult).coerceAtMost(5.50f)
+            val peakGlooGain = (cfg.downBoostMax * gg.glooReversalMult).coerceAtMost(8.00f)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
-                    1.dp,
-                    if (gg.glooReversalEnabled) TelemetryCyan.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                    1.2.dp,
+                    if (gg.glooReversalEnabled) TelemetryCyan.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
                 )
             ) {
                 Column(
@@ -398,27 +410,28 @@ fun FireZoneScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(38.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(TelemetryCyan.copy(alpha = 0.16f)),
+                                    .background(TelemetryCyan.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Bolt,
                                     contentDescription = null,
                                     tint = TelemetryCyan,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Column {
                                 Text(
-                                    text = "Kéo Keo Liên Hoàn (Không Nhả Tay)",
+                                    text = "Turbo Kéo Keo (0-Lag Không Nhả Tay)",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Vừa vuốt đầu xong đảo chiều xuống từ đỉnh → kích hoạt ngay · Đỉnh lực ${TouchCurveEngine.fmt(peakGlooGain)}x",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "Bung 100% lực ngay mẫu đảo chiều đầu tiên · Đỉnh ${TouchCurveEngine.fmt(peakGlooGain)}x",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = TelemetryCyan
                                 )
                             }
@@ -441,10 +454,10 @@ fun FireZoneScreen(
 
                     if (gg.glooReversalEnabled) {
                         GateSliderRow(
-                            label = "Ngưỡng tụt từ đỉnh để kích hoạt (gloo_reversal_px)",
+                            label = "Ngưỡng tụt đỉnh kích hoạt siêu nhạy (gloo_reversal_px)",
                             valueText = "${gg.glooReversalPx.toInt()} px",
                             value = gg.glooReversalPx,
-                            range = 6f..36f,
+                            range = 5f..30f,
                             accent = TelemetryCyan,
                             tag = "slider_gloo_reversal_px",
                             onChange = {
@@ -456,10 +469,10 @@ fun FireZoneScreen(
                         )
 
                         GateSliderRow(
-                            label = "Tốc độ giật xuống tức thời (gloo_reversal_vel)",
+                            label = "Tốc độ đảo chiều tối thiểu (gloo_reversal_vel)",
                             valueText = "${gg.glooReversalVelPxS.toInt()} px/s",
                             value = gg.glooReversalVelPxS,
-                            range = 60f..360f,
+                            range = 40f..280f,
                             accent = TelemetryCyan,
                             tag = "slider_gloo_reversal_vel",
                             onChange = {
@@ -485,12 +498,8 @@ fun FireZoneScreen(
             }
         }
 
-        // Fire Zone Controls & Presets (Condition 1)
+        // Dual Zone Coordinates (Fire Zone + Scope 2X Zone) & HUD Background Controls
         item(key = "fire_zone_controls") {
-            val pxX = (fz.centerX * TouchCurveEngine.REF_LANDSCAPE_W).toInt()
-            val pxY = (fz.centerY * TouchCurveEngine.REF_LANDSCAPE_H).toInt()
-            val pxR = (fz.radius * TouchCurveEngine.REF_LANDSCAPE_H).toInt()
-
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -508,12 +517,12 @@ fun FireZoneScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Điều kiện 1 · Vùng Nút Bắn",
+                                text = "Tọa độ Vùng Nút Bắn & Nút Ngắm 2X",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "nx=${TouchCurveEngine.fmt(fz.centerX, 3)}  ny=${TouchCurveEngine.fmt(fz.centerY, 3)}  r=${TouchCurveEngine.fmt(fz.radius, 3)} ($pxX, $pxY · R=${pxR}px)",
+                                text = "Bắn: (${TouchCurveEngine.fmt(fz.centerX * 100f, 1)}%, ${TouchCurveEngine.fmt(fz.centerY * 100f, 1)}%) · 2X: (${TouchCurveEngine.fmt(sc.zoneCenterX * 100f, 1)}%, ${TouchCurveEngine.fmt(sc.zoneCenterY * 100f, 1)}%)",
                                 fontFamily = MonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = primary
@@ -534,38 +543,30 @@ fun FireZoneScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        FilterChip(
-                            selected = fz.centerX in 0.80f..0.83f && fz.centerY in 0.89f..0.94f,
-                            onClick = { onApplyPreset("HUD góc dưới phải", 0.815f, 0.915f, 0.115f) },
-                            label = { Text("HUD dưới phải", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("preset_hud_bottom_right"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primary.copy(alpha = 0.2f),
-                                selectedLabelColor = primary
-                            )
-                        )
-                        FilterChip(
-                            selected = fz.centerX in 0.82f..0.86f && fz.centerY in 0.71f..0.77f,
-                            onClick = { onApplyPreset("HUD phải tiêu chuẩn", 0.840f, 0.740f, 0.110f) },
-                            label = { Text("Chuẩn phải", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("preset_hud_standard"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primary.copy(alpha = 0.2f),
-                                selectedLabelColor = primary
-                            )
-                        )
-                        FilterChip(
-                            selected = fz.centerX in 0.31f..0.37f && fz.centerY in 0.84f..0.92f,
-                            onClick = { onApplyPreset("Nút bắn phụ trái", 0.340f, 0.880f, 0.100f) },
-                            label = { Text("Nút phụ trái", style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.testTag("preset_hud_left"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primary.copy(alpha = 0.2f),
-                                selectedLabelColor = primary
-                            )
-                        )
+                        OutlinedButton(
+                            onClick = { onOpenFullScreenCalibrator(true, CalibrationTarget.FIRE_BUTTON) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("calibrate_fire_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.6f))
+                        ) {
+                            Text("Căn Nút Bắn", color = primary, style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenFullScreenCalibrator(true, CalibrationTarget.SCOPE_BUTTON) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("calibrate_scope_btn"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.65f))
+                        ) {
+                            Text("Căn Nút 2X", color = ScopeAccentPurple, style = MaterialTheme.typography.labelLarge)
+                        }
                     }
 
                     Row(
@@ -584,7 +585,7 @@ fun FireZoneScreen(
                                 .height(48.dp)
                                 .testTag("pick_hud_screenshot_button"),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, primary.copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Image,
@@ -594,9 +595,23 @@ fun FireZoneScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (uiState.hudGuideUri == null) "Tải ảnh HUD làm nền căn" else "Đổi ảnh HUD mẫu",
+                                text = if (uiState.hudGuideUri == null) "Đổi ảnh HUD khác" else "Đổi ảnh HUD",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = primary
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        IconButton(
+                            onClick = { onToggleShowDefaultHud(!uiState.uiSettings.showDefaultHudBackground) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .testTag("toggle_default_hud_bg_button")
+                        ) {
+                            Icon(
+                                imageVector = if (uiState.uiSettings.showDefaultHudBackground) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = "Ẩn hoặc hiện ảnh HUD mặc định",
+                                tint = primary
                             )
                         }
                         if (uiState.hudGuideUri != null) {
@@ -610,7 +625,7 @@ fun FireZoneScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "Gỡ ảnh HUD mẫu",
+                                    contentDescription = "Về ảnh HUD mặc định",
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -675,12 +690,12 @@ fun FireZoneScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Điều kiện 2 · Lọc Cử Chỉ Vuốt",
+                                    text = "Điều kiện 2 · Lọc Cử Chỉ & J-Drag",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Chỉ kích hoạt khi vuốt lên/chéo đủ lực, lọc chạm giữ & đặt keo",
+                                    text = "Hỗ trợ kéo thẳng, kéo chéo và J-Drag kéo xuống lấy đà → móc lên",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -734,7 +749,7 @@ fun FireZoneScreen(
 
                     GateSliderRow(
                         label = if (cfg.strafeMode) {
-                            "Góc hình nón (tự nới ≥58° do Strafe Lead)"
+                            "Góc hình nón (tự nới ≥60° khi Strafe/J-Drag)"
                         } else {
                             "Góc hình nón cho phép (gate_max_cone_deg)"
                         },
@@ -763,7 +778,7 @@ fun FireZoneScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Vuốt thẳng xuống ≥ 180 px/s luôn bỏ qua nhẹ tâm",
+                                text = "Vuốt thẳng xuống ≥ 135 px/s mở lực xuống tức thì (tự tắt Ngắm)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -787,9 +802,12 @@ fun FireZoneScreen(
             }
         }
 
-        // Real-time Velocity -> Gain Curve Chart
+        // 2-Tab Interactive Curve Graph (Hipfire Velocity->Gain & Scope 2-Stage 0..100px)
         item(key = "curve_chart") {
-            TouchCurveGraphCard(config = cfg)
+            TouchCurveGraphCard(
+                config = cfg,
+                scopeActiveHint = uiState.sandboxScopeActive
+            )
         }
 
         item(key = "bottom_spacer_zone") {
@@ -799,11 +817,10 @@ fun FireZoneScreen(
 }
 
 @Composable
-private fun InteractiveLandscapeViewport(
-    padMode: PadMode,
+private fun InteractiveCombatSandboxViewport(
     uiState: TouchSwitchUiState,
     hudGuideBitmap: ImageBitmap?,
-    onMoveFireZone: (Float, Float) -> Unit,
+    onSandboxTap: (Float, Float, Float) -> Unit,
     onRecordSwipe: (
         startNormX: Float,
         startNormY: Float,
@@ -817,6 +834,7 @@ private fun InteractiveLandscapeViewport(
 ) {
     val cfg = uiState.config
     val fz = cfg.fireZone
+    val sc = cfg.scopeConfig
     val primary = MaterialTheme.colorScheme.primary
     val aspectRatio = 2.05f
 
@@ -832,7 +850,7 @@ private fun InteractiveLandscapeViewport(
         color = Color(0xFF070B14),
         border = BorderStroke(
             width = 1.5.dp,
-            color = if (padMode == PadMode.SANDBOX) TelemetryCyan.copy(alpha = 0.7f) else primary.copy(alpha = 0.7f)
+            color = if (uiState.sandboxScopeActive) ScopeAccentPurple else TelemetryCyan.copy(alpha = 0.7f)
         )
     ) {
         Box(
@@ -841,64 +859,51 @@ private fun InteractiveLandscapeViewport(
                 .aspectRatio(aspectRatio)
                 .clip(RoundedCornerShape(16.dp))
                 .testTag("landscape_viewport_canvas")
-                .pointerInput(padMode, fz.enabled) {
-                    if (padMode == PadMode.CALIBRATE) {
-                        detectTapGestures { pos ->
-                            val nx = (pos.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
-                            val ny = (pos.y / size.height.toFloat()).coerceIn(0.06f, 0.96f)
-                            onMoveFireZone(nx, ny)
-                        }
+                .pointerInput(sc.enabled, sc.zoneCenterX, sc.zoneCenterY, sc.zoneRadius) {
+                    detectTapGestures { pos ->
+                        val nx = (pos.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        val ny = (pos.y / size.height.toFloat()).coerceIn(0f, 1f)
+                        val ar = size.width.toFloat() / size.height.toFloat().coerceAtLeast(1f)
+                        onSandboxTap(nx, ny, ar)
                     }
                 }
-                .pointerInput(padMode, cfg) {
+                .pointerInput(cfg, uiState.sandboxScopeActive) {
                     detectDragGestures(
                         onDragStart = { offset ->
-                            if (padMode == PadMode.CALIBRATE) {
-                                val nx = (offset.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
-                                val ny = (offset.y / size.height.toFloat()).coerceIn(0.06f, 0.96f)
-                                onMoveFireZone(nx, ny)
-                            } else {
-                                val now = System.currentTimeMillis()
-                                isSwipingNow = true
-                                dragStartOffset = offset
-                                dragCurrentOffset = offset
-                                dragStartTime = now
-                                livePoints.clear()
-                                livePoints.add(
-                                    SandboxPoint(
-                                        (offset.x / size.width.toFloat()).coerceIn(0f, 1f),
-                                        (offset.y / size.height.toFloat()).coerceIn(0f, 1f),
-                                        now
-                                    )
+                            val now = System.currentTimeMillis()
+                            isSwipingNow = true
+                            dragStartOffset = offset
+                            dragCurrentOffset = offset
+                            dragStartTime = now
+                            livePoints.clear()
+                            livePoints.add(
+                                SandboxPoint(
+                                    (offset.x / size.width.toFloat()).coerceIn(0f, 1f),
+                                    (offset.y / size.height.toFloat()).coerceIn(0f, 1f),
+                                    now
                                 )
-                            }
+                            )
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            if (padMode == PadMode.CALIBRATE) {
-                                val nx = (change.position.x / size.width.toFloat()).coerceIn(0.04f, 0.96f)
-                                val ny = (change.position.y / size.height.toFloat()).coerceIn(0.06f, 0.96f)
-                                onMoveFireZone(nx, ny)
-                            } else {
-                                val now = System.currentTimeMillis()
-                                dragCurrentOffset += dragAmount
-                                val nx = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                val ny = (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
-                                livePoints.add(SandboxPoint(nx, ny, now))
-                                val dx = dragCurrentOffset.x - dragStartOffset.x
-                                val dy = dragCurrentOffset.y - dragStartOffset.y
-                                val dt = (now - dragStartTime).coerceAtLeast(16L)
-                                onRecordSwipe(
-                                    (dragStartOffset.x / size.width.toFloat()).coerceIn(0f, 1f),
-                                    (dragStartOffset.y / size.height.toFloat()).coerceIn(0f, 1f),
-                                    livePoints.toList(),
-                                    size.width.toFloat(),
-                                    size.height.toFloat(),
-                                    dx,
-                                    dy,
-                                    dt
-                                )
-                            }
+                            val now = System.currentTimeMillis()
+                            dragCurrentOffset += dragAmount
+                            val nx = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            val ny = (change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
+                            livePoints.add(SandboxPoint(nx, ny, now))
+                            val dx = dragCurrentOffset.x - dragStartOffset.x
+                            val dy = dragCurrentOffset.y - dragStartOffset.y
+                            val dt = (now - dragStartTime).coerceAtLeast(16L)
+                            onRecordSwipe(
+                                (dragStartOffset.x / size.width.toFloat()).coerceIn(0f, 1f),
+                                (dragStartOffset.y / size.height.toFloat()).coerceIn(0f, 1f),
+                                livePoints.toList(),
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                dx,
+                                dy,
+                                dt
+                            )
                         },
                         onDragEnd = { isSwipingNow = false },
                         onDragCancel = { isSwipingNow = false }
@@ -908,10 +913,18 @@ private fun InteractiveLandscapeViewport(
             if (hudGuideBitmap != null) {
                 Image(
                     bitmap = hudGuideBitmap,
-                    contentDescription = "Ảnh nền HUD mẫu để căn vùng nút bắn",
+                    contentDescription = "Ảnh nền HUD tùy chỉnh",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
-                    alpha = 0.48f
+                    alpha = 0.56f
+                )
+            } else if (uiState.uiSettings.showDefaultHudBackground) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_hud_default),
+                    contentDescription = "Ảnh nền HUD mặc định của bạn",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    alpha = 0.56f
                 )
             }
 
@@ -919,6 +932,7 @@ private fun InteractiveLandscapeViewport(
                 val w = size.width
                 val h = size.height
 
+                // Tactical grid
                 val gridColor = Color.White.copy(alpha = 0.08f)
                 for (i in 1..7) {
                     drawLine(gridColor, Offset(w * i / 8f, 0f), Offset(w * i / 8f, h), strokeWidth = 1f)
@@ -927,90 +941,114 @@ private fun InteractiveLandscapeViewport(
                     drawLine(gridColor, Offset(0f, h * j / 4f), Offset(w, h * j / 4f), strokeWidth = 1f)
                 }
 
-                // Center static reference reticle
-                val cxCenter = w * 0.5f
-                val cyCenter = h * 0.5f
-                drawCircle(Color.White.copy(alpha = 0.22f), radius = 12f, center = Offset(cxCenter, cyCenter), style = Stroke(1.5f))
-                drawLine(Color.White.copy(alpha = 0.25f), Offset(cxCenter - 18f, cyCenter), Offset(cxCenter + 18f, cyCenter), 1f)
-                drawLine(Color.White.copy(alpha = 0.25f), Offset(cxCenter, cyCenter - 18f), Offset(cxCenter, cyCenter + 18f), 1f)
+                // Draw Scope 2X Zone (Purple) — tap inside to toggle Scope Headshot Mode!
+                if (sc.enabled) {
+                    val scCenter = Offset(sc.zoneCenterX * w, sc.zoneCenterY * h)
+                    val scRadiusPx = sc.zoneRadius * h
+                    val isLit = uiState.sandboxScopeActive
+                    drawCircle(
+                        color = ScopeAccentPurple.copy(alpha = if (isLit) 0.34f else 0.14f),
+                        radius = scRadiusPx,
+                        center = scCenter
+                    )
+                    drawCircle(
+                        color = if (isLit) ScopeAccentPurple else ScopeAccentPurple.copy(alpha = 0.7f),
+                        radius = scRadiusPx,
+                        center = scCenter,
+                        style = Stroke(if (isLit) 4f else 2.2f)
+                    )
+                    drawLine(ScopeAccentPurple, Offset(scCenter.x - 10f, scCenter.y), Offset(scCenter.x + 10f, scCenter.y), 2f)
+                    drawLine(ScopeAccentPurple, Offset(scCenter.x, scCenter.y - 10f), Offset(scCenter.x, scCenter.y + 10f), 2f)
+                }
 
+                // Draw Fire Zone (Gold) + Gesture Cone
                 val fzCenter = Offset(fz.centerX * w, fz.centerY * h)
                 val fzRadiusPx = fz.radius * h
-
                 if (cfg.gestureGate.enabled) {
-                    val coneDeg = if (cfg.strafeMode) maxOf(cfg.gestureGate.maxConeAngleDeg, 58f) else cfg.gestureGate.maxConeAngleDeg
-                    val coneLen = h * 0.44f
+                    val coneDeg = if (cfg.strafeMode) maxOf(cfg.gestureGate.maxConeAngleDeg, 60f) else cfg.gestureGate.maxConeAngleDeg
+                    val coneLen = h * 0.42f
                     val leftRad = Math.toRadians(-90.0 - coneDeg)
                     val rightRad = Math.toRadians(-90.0 + coneDeg)
-                    val leftTip = Offset(
-                        fzCenter.x + (cos(leftRad) * coneLen).toFloat(),
-                        fzCenter.y + (sin(leftRad) * coneLen).toFloat()
-                    )
-                    val rightTip = Offset(
-                        fzCenter.x + (cos(rightRad) * coneLen).toFloat(),
-                        fzCenter.y + (sin(rightRad) * coneLen).toFloat()
-                    )
+                    val leftTip = Offset(fzCenter.x + (cos(leftRad) * coneLen).toFloat(), fzCenter.y + (sin(leftRad) * coneLen).toFloat())
+                    val rightTip = Offset(fzCenter.x + (cos(rightRad) * coneLen).toFloat(), fzCenter.y + (sin(rightRad) * coneLen).toFloat())
                     val conePath = Path().apply {
                         moveTo(fzCenter.x, fzCenter.y)
                         lineTo(leftTip.x, leftTip.y)
                         lineTo(rightTip.x, rightTip.y)
                         close()
                     }
-                    drawPath(conePath, color = TelemetryCyan.copy(alpha = 0.09f))
+                    drawPath(conePath, color = TelemetryCyan.copy(alpha = 0.08f))
                     val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-                    drawLine(TelemetryCyan.copy(alpha = 0.55f), fzCenter, leftTip, strokeWidth = 2f, pathEffect = dash)
-                    drawLine(TelemetryCyan.copy(alpha = 0.55f), fzCenter, rightTip, strokeWidth = 2f, pathEffect = dash)
+                    drawLine(TelemetryCyan.copy(alpha = 0.5f), fzCenter, leftTip, strokeWidth = 1.8f, pathEffect = dash)
+                    drawLine(TelemetryCyan.copy(alpha = 0.5f), fzCenter, rightTip, strokeWidth = 1.8f, pathEffect = dash)
                 }
 
                 val zoneColor = if (fz.enabled) primary else Color.Gray
-                drawCircle(zoneColor.copy(alpha = 0.20f), radius = fzRadiusPx, center = fzCenter)
-                drawCircle(zoneColor, radius = fzRadiusPx, center = fzCenter, style = Stroke(3f))
+                drawCircle(zoneColor.copy(alpha = 0.22f), radius = fzRadiusPx, center = fzCenter)
+                drawCircle(zoneColor, radius = fzRadiusPx, center = fzCenter, style = Stroke(3.2f))
                 drawCircle(zoneColor, radius = 5f, center = fzCenter)
 
-                // Draw 2-color Peak-Reversal swipe trajectory
+                // Draw 4-State Real-Combat Swipe Trajectory
                 val pathToDraw = if (isSwipingNow && livePoints.size >= 2) livePoints.toList() else uiState.sandbox.path
+                val eval = uiState.sandbox.gateEval
                 val peakIdx = uiState.sandbox.peakIndex
+                val valleyIdx = uiState.sandbox.valleyIndex
+
                 if (pathToDraw.size >= 2) {
-                    if (uiState.sandbox.gateEval.isContinuousGlooReversal && peakIdx in 1 until pathToDraw.size - 1) {
-                        // Segment 1: Upward Headshot Drag (Green)
-                        val upPath = Path().apply {
-                            moveTo(pathToDraw[0].normX * w, pathToDraw[0].normY * h)
-                            for (i in 1..peakIdx) {
-                                lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
+                    val mainUpColor = if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen
+                    when {
+                        eval.isContinuousGlooReversal && peakIdx in 1 until pathToDraw.size - 1 -> {
+                            val upPath = Path().apply {
+                                moveTo(pathToDraw[0].normX * w, pathToDraw[0].normY * h)
+                                for (i in 1..peakIdx) lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
                             }
-                        }
-                        drawPath(upPath, StatusPassGreen, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(upPath, mainUpColor, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-                        // Segment 2: Continuous Downward Gloo Reversal (Electric Cyan)
-                        val downPath = Path().apply {
-                            moveTo(pathToDraw[peakIdx].normX * w, pathToDraw[peakIdx].normY * h)
-                            for (i in (peakIdx + 1) until pathToDraw.size) {
-                                lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
+                            val downPath = Path().apply {
+                                moveTo(pathToDraw[peakIdx].normX * w, pathToDraw[peakIdx].normY * h)
+                                for (i in (peakIdx + 1) until pathToDraw.size) lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
                             }
-                        }
-                        drawPath(downPath, TelemetryCyan, style = Stroke(7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(downPath, TelemetryCyan, style = Stroke(7.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-                        // Peak reversal pivot marker
-                        val peakPt = Offset(pathToDraw[peakIdx].normX * w, pathToDraw[peakIdx].normY * h)
-                        drawCircle(StatusWarnAmber.copy(alpha = 0.35f), radius = 16f, center = peakPt)
-                        drawCircle(StatusWarnAmber, radius = 7f, center = peakPt)
-                    } else {
-                        val trailColor = when {
-                            uiState.sandbox.gateEval.dualGateActive -> StatusPassGreen
-                            uiState.sandbox.gateEval.isGlooDownBypass -> TelemetryCyan
-                            else -> StatusWarnAmber
+                            val peakPt = Offset(pathToDraw[peakIdx].normX * w, pathToDraw[peakIdx].normY * h)
+                            drawCircle(StatusWarnAmber.copy(alpha = 0.35f), radius = 16f, center = peakPt)
+                            drawCircle(StatusWarnAmber, radius = 7f, center = peakPt)
                         }
-                        val trailPath = Path().apply {
-                            moveTo(pathToDraw.first().normX * w, pathToDraw.first().normY * h)
-                            for (i in 1 until pathToDraw.size) {
-                                lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
+                        eval.isJDragHook && valleyIdx in 1 until pathToDraw.size - 1 -> {
+                            // Orange initial dip to valley pivot -> Green/Purple upward hook
+                            val dipPath = Path().apply {
+                                moveTo(pathToDraw[0].normX * w, pathToDraw[0].normY * h)
+                                for (i in 1..valleyIdx) lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
                             }
+                            drawPath(dipPath, JDragDipOrange, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                            val hookPath = Path().apply {
+                                moveTo(pathToDraw[valleyIdx].normX * w, pathToDraw[valleyIdx].normY * h)
+                                for (i in (valleyIdx + 1) until pathToDraw.size) lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
+                            }
+                            drawPath(hookPath, mainUpColor, style = Stroke(7f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+                            val valleyPt = Offset(pathToDraw[valleyIdx].normX * w, pathToDraw[valleyIdx].normY * h)
+                            drawCircle(JDragDipOrange.copy(alpha = 0.38f), radius = 16f, center = valleyPt)
+                            drawCircle(Color.White, radius = 6f, center = valleyPt)
                         }
-                        drawPath(trailPath, trailColor, style = Stroke(6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        else -> {
+                            val trailColor = when {
+                                eval.isScopeShotActive -> ScopeAccentPurple
+                                eval.dualGateActive -> StatusPassGreen
+                                eval.isGlooDownBypass -> TelemetryCyan
+                                else -> StatusWarnAmber
+                            }
+                            val trailPath = Path().apply {
+                                moveTo(pathToDraw.first().normX * w, pathToDraw.first().normY * h)
+                                for (i in 1 until pathToDraw.size) lineTo(pathToDraw[i].normX * w, pathToDraw[i].normY * h)
+                            }
+                            drawPath(trailPath, trailColor, style = Stroke(6.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
                     }
                     drawCircle(
-                        color = StatusPassGreen,
-                        radius = 8f,
+                        color = Color.White,
+                        radius = 6f,
                         center = Offset(pathToDraw.first().normX * w, pathToDraw.first().normY * h)
                     )
                 }
@@ -1021,32 +1059,16 @@ private fun InteractiveLandscapeViewport(
                     .align(Alignment.TopStart)
                     .padding(8.dp),
                 shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.68f)
+                color = Color.Black.copy(alpha = 0.72f)
             ) {
                 Text(
-                    text = if (padMode == PadMode.CALIBRATE) {
-                        "Chế độ xem nhanh · Dùng Toàn Màn Hình để căn chuẩn"
+                    text = if (uiState.sandboxScopeActive) {
+                        "ỐNG NGẮM 2X BẬT · Vuốt Nút Bắn (Tím) · Chạm 2X / Kéo keo để tắt"
                     } else {
-                        "Vuốt lên (Xanh lá) → Giật xuống không nhả tay (Cyan)"
+                        "Chạm 2X (Tím) bật ngắm · Vuốt J-Drag (Cam→Xanh) hoặc Lên→Keo (Cyan)"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(8.dp),
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.68f)
-            ) {
-                Text(
-                    text = "2712×1220 · rot=${fz.rotationDeg}°",
-                    fontFamily = MonoFontFamily,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TelemetryCyan,
+                    color = if (uiState.sandboxScopeActive) ScopeAccentPurple else Color.White,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
@@ -1175,147 +1197,6 @@ private fun GateSliderRow(
                 thumbColor = accent,
                 activeTrackColor = accent
             )
-        )
-    }
-}
-
-@Composable
-private fun TouchCurveGraphCard(config: EngineConfig) {
-    val primary = MaterialTheme.colorScheme.primary
-    val straightPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 0f) }
-    val diagPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 35f) }
-    val hasDriveCap = config.mode == EngineMode.CUSTOM && CustomModuleId.V8_DRIVE_CAP in config.activeModules
-    val hasSyncTanh = config.mode == EngineMode.CUSTOM && CustomModuleId.V8_SYNC_TANH in config.activeModules
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ShowChart,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = if (hasSyncTanh) "Đồ thị RawAccel Synchronous tanh" else "Đồ thị Vận tốc → Gain",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Text(
-                    text = if (config.strafeMode) "Strafe BẬT" else "Strafe TẮT",
-                    fontFamily = MonoFontFamily,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (config.strafeMode) TelemetryCyan else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF070B14))
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                    .padding(10.dp)
-            ) {
-                val w = size.width
-                val h = size.height
-                val maxGain = 3.8f
-                val minGain = 0.4f
-
-                fun mapY(g: Float): Float {
-                    val norm = ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f)
-                    return h * (1f - norm)
-                }
-
-                fun mapX(v: Float): Float = ((v - 100f) / 1900f).coerceIn(0f, 1f) * w
-
-                listOf(1.0f, 2.0f, 3.0f).forEach { gLine ->
-                    val y = mapY(gLine)
-                    drawLine(Color.White.copy(alpha = 0.12f), Offset(0f, y), Offset(w, y), 1f)
-                }
-
-                if (hasDriveCap) {
-                    val capY = mapY(config.driveCapMax)
-                    drawLine(
-                        color = StatusWarnAmber.copy(alpha = 0.7f),
-                        start = Offset(0f, capY),
-                        end = Offset(w, capY),
-                        strokeWidth = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                    )
-                }
-
-                val diagPath = Path().apply {
-                    diagPts.forEachIndexed { idx, (v, g) ->
-                        val x = mapX(v)
-                        val y = mapY(g)
-                        if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                }
-                drawPath(
-                    path = diagPath,
-                    color = TelemetryCyan,
-                    style = Stroke(3.5f, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f))
-                )
-
-                val straightPath = Path().apply {
-                    straightPts.forEachIndexed { idx, (v, g) ->
-                        val x = mapX(v)
-                        val y = mapY(g)
-                        if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                }
-                drawPath(straightPath, primary, style = Stroke(4.5f, cap = StrokeCap.Round))
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                LegendDot(color = primary, text = if (hasSyncTanh) "Sync tanh 0°" else "Kéo thẳng 0°")
-                LegendDot(color = TelemetryCyan, text = "Kéo chéo 35°")
-                if (hasDriveCap) {
-                    LegendDot(color = StatusWarnAmber, text = "Trần Drive Cap")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, text: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

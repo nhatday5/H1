@@ -19,20 +19,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,9 +50,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,14 +66,16 @@ import com.example.R
 import com.example.engine.TouchCurveEngine
 import com.example.model.CustomModuleId
 import com.example.model.EngineMode
-import com.example.model.MainTab
 import com.example.model.SliderCatalog
+import com.example.model.WeaponPreset
 import com.example.ui.components.ConflictGuardBanner
 import com.example.ui.components.ModeSegmentBar
+import com.example.ui.components.ScopeAccentPurple
 import com.example.ui.components.TacticalHeroHeader
 import com.example.ui.components.TuningSliderCard
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
+import com.example.ui.theme.TelemetryCyan
 import com.example.viewmodel.TouchSwitchUiState
 
 @Composable
@@ -69,7 +84,10 @@ fun TuneScreen(
     onToggleEnabled: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectMode: (EngineMode) -> Unit,
+    onSelectWeaponPreset: (WeaponPreset) -> Unit,
     onToggleStrafe: (Boolean) -> Unit,
+    onToggleScopeMode: (Boolean) -> Unit,
+    onToggleScopeAutoOffGloo: (Boolean) -> Unit,
     onSliderChange: (String, Float) -> Unit,
     onStepSlider: (String, Int) -> Unit,
     onOpenMaxCap: (String) -> Unit,
@@ -77,11 +95,13 @@ fun TuneScreen(
     onRemoveModule: (CustomModuleId) -> Unit,
     onResetBaseline: () -> Unit,
     onJumpToZoneTab: () -> Unit,
+    onJumpToCalibrateScope: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cfg = uiState.config
     val primary = MaterialTheme.colorScheme.primary
     val compact = uiState.uiSettings.compactSliders
+    var scopeExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -104,8 +124,82 @@ fun TuneScreen(
             )
         }
 
-        // Dual Condition Safe Gate summary banner
+        // 1-tap Weapon Bullet-Timing Presets (AR / SMG / Shotgun / Tap)
+        item(key = "weapon_preset_bar") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Speed,
+                                contentDescription = null,
+                                tint = TelemetryCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Nhịp ra đạn theo súng (Bullet Timing)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "${cfg.shotDelayMs.toInt()}ms · J ${TouchCurveEngine.fmt(cfg.jdragValleyBoost)}x",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TelemetryCyan
+                        )
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items = WeaponPreset.entries, key = { it.key }) { preset ->
+                            val selected = cfg.weaponPreset == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectWeaponPreset(preset) },
+                                label = {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                },
+                                modifier = Modifier.testTag("weapon_preset_${preset.key}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
+                                    selectedLabelColor = TelemetryCyan
+                                )
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = cfg.weaponPreset.shortDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // Dual Condition Safe Gate + Turbo Gloo summary banner
         item(key = "dual_gate_summary") {
+            val peakGloo = (cfg.downBoostMax * cfg.gestureGate.glooReversalMult).coerceAtMost(8.0f)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -148,31 +242,197 @@ fun TuneScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             GateMiniBadge(
-                                text = if (cfg.fireZone.enabled) {
-                                    "1. Vùng bắn (${(cfg.fireZone.centerX * 100).toInt()}%, ${(cfg.fireZone.centerY * 100).toInt()}%)"
-                                } else {
-                                    "1. Vùng bắn: Tắt"
-                                },
+                                text = "Bắn (${(cfg.fireZone.centerX * 100).toInt()}%, ${(cfg.fireZone.centerY * 100).toInt()}%)",
                                 active = cfg.fireZone.enabled
                             )
                             GateMiniBadge(
-                                text = if (cfg.gestureGate.glooReversalEnabled) {
-                                    "Keo liên hoàn ${cfg.gestureGate.glooReversalPx.toInt()}px·${TouchCurveEngine.fmt(cfg.gestureGate.glooReversalMult)}x"
-                                } else if (cfg.gestureGate.enabled) {
-                                    "2. Cử chỉ ≥${cfg.gestureGate.minVelocityPxS.toInt()}px/s"
-                                } else {
-                                    "2. Cử chỉ: Tắt"
-                                },
-                                active = cfg.gestureGate.enabled || cfg.gestureGate.glooReversalEnabled
+                                text = "Turbo Keo ${TouchCurveEngine.fmt(peakGloo)}x",
+                                active = cfg.gestureGate.glooReversalEnabled,
+                                accentColor = TelemetryCyan
                             )
                         }
                     }
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Mở căn chỉnh vùng bắn",
+                        contentDescription = "Mở căn chỉnh vùng bắn và ống ngắm",
                         tint = primary,
                         modifier = Modifier.size(20.dp)
                     )
+                }
+            }
+        }
+
+        // Dedicated Scope Headshot Mode (2-Stage: Chest-Break -> Head-Clamp)
+        item(key = "scope_headshot_card") {
+            val sc = cfg.scopeConfig
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.2.dp,
+                    if (sc.enabled) ScopeAccentPurple.copy(alpha = 0.72f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ScopeAccentPurple.copy(alpha = if (sc.enabled) 0.22f else 0.10f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CenterFocusStrong,
+                                    contentDescription = null,
+                                    tint = ScopeAccentPurple,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Chế độ Bắn Ống Ngắm 2X/4X",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (sc.enabled) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Nhịp 1 Bung lực ${TouchCurveEngine.fmt(sc.baseGain * sc.breakBoost)}x → Nhịp 2 Khóa đầu ≤${TouchCurveEngine.fmt(sc.afterCap)}x",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = sc.enabled,
+                            onCheckedChange = onToggleScopeMode,
+                            modifier = Modifier.testTag("scope_mode_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = ScopeAccentPurple
+                            )
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = sc.enabled,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Chạm vùng nút 2X (${(sc.zoneCenterX * 100).toInt()}%, ${(sc.zoneCenterY * 100).toInt()}%) để kích hoạt · Chỉ tắt khi bấm lại nút ngắm hoặc kéo keo nhanh.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Tự tắt Ngắm khi kéo keo nhanh",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Switch(
+                                    checked = sc.autoOffOnGloo,
+                                    onCheckedChange = onToggleScopeAutoOffGloo,
+                                    modifier = Modifier.testTag("scope_auto_off_gloo_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = ScopeAccentPurple
+                                    )
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onJumpToCalibrateScope,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("jump_calibrate_scope_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.65f))
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CenterFocusStrong,
+                                        contentDescription = null,
+                                        tint = ScopeAccentPurple,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Căn nút 2X",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = ScopeAccentPurple
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { scopeExpanded = !scopeExpanded },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("toggle_scope_sliders_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Icon(
+                                        imageVector = if (scopeExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (scopeExpanded) "Thu gọn lực" else "Chỉnh lực ngắm",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = scopeExpanded,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SliderCatalog.scopeSpecs.forEach { spec ->
+                                        TuningSliderCard(
+                                            spec = spec,
+                                            value = cfg.valueFor(spec.key),
+                                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                                            compact = compact,
+                                            onValueChange = { onSliderChange(spec.key, it) },
+                                            onStepDelta = { onStepSlider(spec.key, it) },
+                                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -212,7 +472,7 @@ fun TuneScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.TrendingUp,
+                                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                     contentDescription = null,
                                     tint = primary,
                                     modifier = Modifier.size(20.dp)
@@ -268,7 +528,7 @@ fun TuneScreen(
             }
         }
 
-        // Custom build module bar when in Tự Build mode
+        // Custom build module bar when in Tự Build mode (5 Consolidated Zero-Overlap Modules)
         if (cfg.mode == EngineMode.CUSTOM) {
             item(key = "custom_header") {
                 Row(
@@ -283,7 +543,7 @@ fun TuneScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Gồm RawAccel Synchronous tanh & cơ chế ghìm đầu",
+                            text = "5 module gọn không trùng · RawAccel tanh, J-Drag & Brake Pro",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -326,7 +586,7 @@ fun TuneScreen(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Chưa lắp module phụ nào — đang chạy y hệt Bản Chính. Bấm \"+ Thêm\" để ghép các cơ chế từ bộ Tự Build.",
+                                text = "Chưa lắp module phụ nào — đang chạy y hệt Bản Chính. Bấm \"+ Thêm\" để chọn trong 5 module cốt lõi v5.0.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -451,8 +711,12 @@ fun TuneScreen(
 }
 
 @Composable
-private fun GateMiniBadge(text: String, active: Boolean) {
-    val color = if (active) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant
+private fun GateMiniBadge(
+    text: String,
+    active: Boolean,
+    accentColor: Color = StatusPassGreen
+) {
+    val color = if (active) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = color.copy(alpha = 0.14f)
@@ -524,132 +788,110 @@ private fun ActiveCustomModuleCard(
             }
 
             when (module) {
-                CustomModuleId.V8_SYNC_TANH -> {
+                CustomModuleId.SYNC_TANH -> {
                     Text(
                         text = "Công thức: g_mid × motivity^tanh(γ · ln(v / sync_speed))",
                         fontFamily = MonoFontFamily,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
-                    TuningSliderCard(
-                        spec = SliderCatalog.syncSpeedSpec,
-                        value = cfg.syncSpeed,
-                        maxCap = uiState.maxCaps[SliderCatalog.syncSpeedSpec.key] ?: SliderCatalog.syncSpeedSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.syncSpeedSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.syncSpeedSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncSpeedSpec.key) }
-                    )
-                    TuningSliderCard(
-                        spec = SliderCatalog.syncMotivitySpec,
-                        value = cfg.syncMotivity,
-                        maxCap = uiState.maxCaps[SliderCatalog.syncMotivitySpec.key] ?: SliderCatalog.syncMotivitySpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.syncMotivitySpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.syncMotivitySpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncMotivitySpec.key) }
-                    )
-                    TuningSliderCard(
-                        spec = SliderCatalog.syncSmoothSpec,
-                        value = cfg.syncSmooth,
-                        maxCap = uiState.maxCaps[SliderCatalog.syncSmoothSpec.key] ?: SliderCatalog.syncSmoothSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.syncSmoothSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.syncSmoothSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.syncSmoothSpec.key) }
-                    )
+                    listOf(
+                        SliderCatalog.syncSpeedSpec,
+                        SliderCatalog.syncMotivitySpec,
+                        SliderCatalog.syncSmoothSpec
+                    ).forEach { spec ->
+                        TuningSliderCard(
+                            spec = spec,
+                            value = cfg.valueFor(spec.key),
+                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                            compact = compact,
+                            onValueChange = { onSliderChange(spec.key, it) },
+                            onStepDelta = { onStepSlider(spec.key, it) },
+                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                        )
+                    }
                 }
-                CustomModuleId.V8_DECEL_BRAKE -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.decelBrakeSpec,
-                        value = cfg.decelBrakeStrength,
-                        maxCap = uiState.maxCaps[SliderCatalog.decelBrakeSpec.key] ?: SliderCatalog.decelBrakeSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.decelBrakeSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.decelBrakeSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.decelBrakeSpec.key) }
-                    )
-                }
-                CustomModuleId.V8_HEAD_VISCOUS -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.headViscousSpec,
-                        value = cfg.viscousHeadDamp,
-                        maxCap = uiState.maxCaps[SliderCatalog.headViscousSpec.key] ?: SliderCatalog.headViscousSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.headViscousSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.headViscousSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.headViscousSpec.key) }
-                    )
-                }
-                CustomModuleId.V8_EURO_FILTER -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.euroMinCutoffSpec,
-                        value = cfg.euroMinCutoff,
-                        maxCap = uiState.maxCaps[SliderCatalog.euroMinCutoffSpec.key] ?: SliderCatalog.euroMinCutoffSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.euroMinCutoffSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.euroMinCutoffSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.euroMinCutoffSpec.key) }
-                    )
-                    TuningSliderCard(
-                        spec = SliderCatalog.euroBetaSpec,
-                        value = cfg.euroBeta,
-                        maxCap = uiState.maxCaps[SliderCatalog.euroBetaSpec.key] ?: SliderCatalog.euroBetaSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.euroBetaSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.euroBetaSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.euroBetaSpec.key) }
-                    )
-                }
-                CustomModuleId.V8_DRIVE_CAP -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.driveCapSpec,
-                        value = cfg.driveCapMax,
-                        maxCap = uiState.maxCaps[SliderCatalog.driveCapSpec.key] ?: SliderCatalog.driveCapSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.driveCapSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.driveCapSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.driveCapSpec.key) }
-                    )
-                }
-                CustomModuleId.V8_LEAD_BOOST -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.leadGainSpec,
-                        value = cfg.leadGain,
-                        maxCap = uiState.maxCaps[SliderCatalog.leadGainSpec.key] ?: SliderCatalog.leadGainSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.leadGainSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.leadGainSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.leadGainSpec.key) }
-                    )
-                }
-                CustomModuleId.V8_P3_TUNE -> {
-                    TuningSliderCard(
-                        spec = SliderCatalog.headPxCloseSpec,
-                        value = cfg.headPxClose,
-                        maxCap = uiState.maxCaps[SliderCatalog.headPxCloseSpec.key] ?: SliderCatalog.headPxCloseSpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.headPxCloseSpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.headPxCloseSpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.headPxCloseSpec.key) }
-                    )
-                    TuningSliderCard(
-                        spec = SliderCatalog.sustainDelaySpec,
-                        value = cfg.sustainDelayS,
-                        maxCap = uiState.maxCaps[SliderCatalog.sustainDelaySpec.key] ?: SliderCatalog.sustainDelaySpec.defaultMax,
-                        compact = compact,
-                        onValueChange = { onSliderChange(SliderCatalog.sustainDelaySpec.key, it) },
-                        onStepDelta = { onStepSlider(SliderCatalog.sustainDelaySpec.key, it) },
-                        onOpenMaxCap = { onOpenMaxCap(SliderCatalog.sustainDelaySpec.key) }
-                    )
-                }
-                else -> {
+                CustomModuleId.HEAD_BRAKE_PRO -> {
                     Text(
-                        text = "Khóa xuất: ${module.key}=1",
+                        text = "Gộp Soft Brake + Phanh giảm tốc (dv/dt<0) + Dải nhớt Gaussian",
                         fontFamily = MonoFontFamily,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
+                    listOf(
+                        SliderCatalog.headLockStrengthSpec,
+                        SliderCatalog.headBandWidthSpec
+                    ).forEach { spec ->
+                        TuningSliderCard(
+                            spec = spec,
+                            value = cfg.valueFor(spec.key),
+                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                            compact = compact,
+                            onValueChange = { onSliderChange(spec.key, it) },
+                            onStepDelta = { onStepSlider(spec.key, it) },
+                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                        )
+                    }
+                }
+                CustomModuleId.JDRAG_BULLET_SYNC -> {
+                    Text(
+                        text = "Dời mốc kéo về đáy chữ J & đồng bộ cửa sổ viên đạn đầu",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    listOf(
+                        SliderCatalog.shotDelayMsSpec,
+                        SliderCatalog.jdragValleyBoostSpec
+                    ).forEach { spec ->
+                        TuningSliderCard(
+                            spec = spec,
+                            value = cfg.valueFor(spec.key),
+                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                            compact = compact,
+                            onValueChange = { onSliderChange(spec.key, it) },
+                            onStepDelta = { onStepSlider(spec.key, it) },
+                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                        )
+                    }
+                }
+                CustomModuleId.CAP_CORRIDOR -> {
+                    Text(
+                        text = "Khống chế trần lực + giữ trục thẳng X (tự nới khi Strafe bật)",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    listOf(
+                        SliderCatalog.driveCapSpec,
+                        SliderCatalog.corridorXDampSpec
+                    ).forEach { spec ->
+                        TuningSliderCard(
+                            spec = spec,
+                            value = cfg.valueFor(spec.key),
+                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                            compact = compact,
+                            onValueChange = { onSliderChange(spec.key, it) },
+                            onStepDelta = { onStepSlider(spec.key, it) },
+                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                        )
+                    }
+                }
+                CustomModuleId.EURO_FILTER -> {
+                    listOf(
+                        SliderCatalog.euroMinCutoffSpec,
+                        SliderCatalog.euroBetaSpec
+                    ).forEach { spec ->
+                        TuningSliderCard(
+                            spec = spec,
+                            value = cfg.valueFor(spec.key),
+                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                            compact = compact,
+                            onValueChange = { onSliderChange(spec.key, it) },
+                            onStepDelta = { onStepSlider(spec.key, it) },
+                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                        )
+                    }
                 }
             }
         }
