@@ -66,6 +66,7 @@ import com.example.R
 import com.example.engine.TouchCurveEngine
 import com.example.model.CustomModuleId
 import com.example.model.EngineMode
+import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
 import com.example.model.WeaponPreset
 import com.example.ui.components.ConflictGuardBanner
@@ -87,6 +88,8 @@ fun TuneScreen(
     onSelectWeaponPreset: (WeaponPreset) -> Unit,
     onToggleStrafe: (Boolean) -> Unit,
     onToggleScopeMode: (Boolean) -> Unit,
+    onSelectScopeRange: (ScopeRangePreset) -> Unit,
+    onToggleScopeZeroGate: (Boolean) -> Unit,
     onToggleScopeAutoOffGloo: (Boolean) -> Unit,
     onSliderChange: (String, Float) -> Unit,
     onStepSlider: (String, Int) -> Unit,
@@ -306,13 +309,13 @@ fun TuneScreen(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Chế độ Bắn Ống Ngắm 2X/4X",
+                                    text = "Chế độ Bắn Ống Ngắm · Phá Ma Sát F1",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (sc.enabled) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Nhịp 1 Bung lực ${TouchCurveEngine.fmt(sc.baseGain * sc.breakBoost)}x → Nhịp 2 Khóa đầu ≤${TouchCurveEngine.fmt(sc.afterCap)}x",
+                                    text = "Kick +${sc.stictionKickPx.toInt()}px · p=${TouchCurveEngine.fmt(sc.subLinearExp)} · Ngân sách ${sc.headBudgetPx.toInt()}px → ≤${TouchCurveEngine.fmt(sc.afterCap)}x",
                                     fontFamily = MonoFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -336,11 +339,67 @@ fun TuneScreen(
                         exit = fadeOut() + shrinkVertically()
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // 3-Range Scope Presets (Gần / Trung / Xa)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ScopeRangePreset.entries.forEach { rangePreset ->
+                                    val selected = sc.rangePreset == rangePreset
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onSelectScopeRange(rangePreset) },
+                                        label = {
+                                            Text(
+                                                text = rangePreset.label,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("scope_range_${rangePreset.key}"),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.24f),
+                                            selectedLabelColor = ScopeAccentPurple
+                                        )
+                                    )
+                                }
+                            }
+
                             Text(
-                                text = "Chạm vùng nút 2X (${(sc.zoneCenterX * 100).toInt()}%, ${(sc.zoneCenterY * 100).toInt()}%) để kích hoạt · Chỉ tắt khi bấm lại nút ngắm hoặc kéo keo nhanh.",
+                                text = sc.rangePreset.shortDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Cổng Ngắm 0-Lag (Bung ngay từ 1.5px)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Bỏ ngưỡng chờ 16px & tạm tắt lọc 1€ 35ms đầu cho viên 1",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = sc.zeroGateTrigger,
+                                    onCheckedChange = onToggleScopeZeroGate,
+                                    modifier = Modifier.testTag("scope_zero_gate_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = ScopeAccentPurple
+                                    )
+                                )
+                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

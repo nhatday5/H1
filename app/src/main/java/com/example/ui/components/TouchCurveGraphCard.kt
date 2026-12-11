@@ -110,7 +110,7 @@ fun TouchCurveGraphCard(
                 }
                 Text(
                     text = if (activeTab == CurveChartTab.SCOPE) {
-                        "Trần ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x"
+                        "Kick +${config.scopeConfig.stictionKickPx.toInt()}px · ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x"
                     } else if (config.strafeMode) {
                         "Strafe BẬT"
                     } else {
@@ -213,21 +213,22 @@ fun TouchCurveGraphCard(
                     }
                     drawPath(straightPath, primary, style = Stroke(4.5f, cap = StrokeCap.Round))
                 } else {
-                    // Scope 2-Stage Curve across 0..100px drag travel
+                    // Scope Frame-1 Stiction-Break -> Head-Budget Clamp across 0..100px drag travel
                     val sc = config.scopeConfig
-                    val maxGain = maxOf(5.0f, sc.baseGain * sc.breakBoost * 1.1f)
+                    val peakVal = scopePts.maxOfOrNull { it.second } ?: 5.0f
+                    val maxGain = maxOf(6.0f, peakVal * 1.12f)
                     val minGain = 0.2f
                     fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
                     fun mapX(px: Float): Float = (px / 100f).coerceIn(0f, 1f) * w
 
-                    listOf(1.0f, 2.0f, 3.0f, 4.0f).forEach { gLine ->
+                    listOf(1.0f, 2.0f, 4.0f, 6.0f, 8.0f).forEach { gLine ->
                         if (gLine <= maxGain) {
                             val y = mapY(gLine)
                             drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, y), Offset(w, y), 1f)
                         }
                     }
 
-                    // Vertical boundary at scope_break_px (Stage 1 -> Stage 2 transition)
+                    // Vertical boundary at scope_break_px
                     val breakX = mapX(sc.breakPx)
                     drawLine(
                         color = StatusWarnAmber.copy(alpha = 0.7f),
@@ -269,9 +270,9 @@ fun TouchCurveGraphCard(
                         ChartLegendDot(color = StatusWarnAmber, text = "Trần Drive Cap")
                     }
                 } else {
-                    ChartLegendDot(color = ScopeAccentPurple, text = "Lực 2 nhịp ống ngắm")
-                    ChartLegendDot(color = StatusWarnAmber, text = "Ngưỡng ${config.scopeConfig.breakPx.toInt()}px")
-                    ChartLegendDot(color = StatusPassGreen, text = "Khóa trần đầu")
+                    ChartLegendDot(color = ScopeAccentPurple, text = "Phá ngực F1")
+                    ChartLegendDot(color = StatusWarnAmber, text = "Ngân sách ${config.scopeConfig.headBudgetPx.toInt()}px")
+                    ChartLegendDot(color = StatusPassGreen, text = "Khóa ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x")
                 }
             }
         }

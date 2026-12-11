@@ -119,38 +119,78 @@ class TouchCurveEngineTest {
     }
 
     @Test
-    fun scopeHeadshotTwoStageBreaksChestThenHardClampsSubsequentBullets() {
+    fun scopeZeroGateTriggersOnMicroFlickWhileHipfireRejects() {
         val cfg = EngineConfig()
 
-        // Stage 1: First bullet breaking heavy scoped chest-lock (travelPx = 18 <= 26px, elapsedMs = 40ms)
-        val stage1 = TouchCurveEngine.sampleGainCurve(
+        // Tiny 3px micro-flick at 95 px/s on Frame 1: Hipfire rejects (< 16px, < 210 px/s)
+        val hipEval = TouchCurveEngine.evaluateDualGate(
+            startNormX = 0.815f,
+            startNormY = 0.915f,
+            dxPx = 0.5f,
+            dyPx = -3.0f,
+            velocityPxS = 95f,
+            aspectRatio = 2.05f,
             config = cfg,
-            velocityPxS = 680f,
-            angleDeg = 5f,
-            travelPx = 18f,
-            elapsedMs = 40L,
-            isScopeShot = true
+            scopeActive = false
         )
-        assertTrue("Stage 1 must deliver high chest-break torque", stage1.gainY > 2.8f)
+        assertFalse("Hipfire must wait for GestureGate thresholds", hipEval.dualGateActive)
 
-        // Stage 2: Subsequent bullets #2-#4 (travelPx = 55px, elapsedMs = 140ms) must clamp <= scope_after_cap
-        val stage2 = TouchCurveEngine.sampleGainCurve(
+        // Same tiny 3px micro-flick with Scope 2X active & Zero-Gate ON: activates IMMEDIATELY!
+        val scopeEval = TouchCurveEngine.evaluateDualGate(
+            startNormX = 0.815f,
+            startNormY = 0.915f,
+            dxPx = 0.5f,
+            dyPx = -3.0f,
+            velocityPxS = 95f,
+            aspectRatio = 2.05f,
             config = cfg,
-            velocityPxS = 680f,
-            angleDeg = 5f,
-            travelPx = 55f,
-            elapsedMs = 140L,
-            isScopeShot = true
+            scopeActive = true
         )
-        assertTrue(
-            "Stage 2 must stay clamped at or below scope_after_cap (${cfg.scopeConfig.afterCap})",
-            stage2.gainY <= cfg.scopeConfig.afterCap + 0.001f
-        )
-        assertTrue(stage2.gainY < stage1.gainY * 0.4f)
+        assertTrue("Zero-Gate Scope must activate immediately on >= 1.5px micro-drag", scopeEval.dualGateActive)
+        assertTrue(scopeEval.isScopeShotActive)
     }
 
     @Test
-    fun consolidatedFiveModulesAreMonotonicAndSerializeCleanly() {
+    fun scopeFrame1StictionBreakKicksHardThenHeadBudgetHardClamps() {
+        val cfg = EngineConfig()
+
+        // Frame 1 (2px micro-drag at 10ms, 0 cumulative out): Sub-linear + Additive Kick + Derivative Kick
+        val frame1 = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 260f,
+            angleDeg = 4f,
+            travelPx = 2f,
+            elapsedMs = 10L,
+            isScopeShot = true,
+            deltaUpPx = 2.0f,
+            prevDeltaUpPx = 0f,
+            cumulativeOutUpPx = 0f
+        )
+        assertTrue("Frame 1 must deliver explosive breakout gain > 5.0x", frame1.gainY > 5.0f)
+        assertTrue("Frame 1 must emit positive additive stiction kick", frame1.additiveKickPx > 12f)
+
+        // Once Head-Budget is exhausted (cumulativeOutUpPx >= 54px), hard clamp <= scope_after_cap
+        val locked = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 750f,
+            angleDeg = 4f,
+            travelPx = 18f,
+            elapsedMs = 35L,
+            isScopeShot = true,
+            deltaUpPx = 4.0f,
+            prevDeltaUpPx = 3.5f,
+            cumulativeOutUpPx = cfg.scopeConfig.headBudgetPx + 2f
+        )
+        assertTrue(
+            "Head-Budget exhaustion must clamp <= scope_after_cap (${cfg.scopeConfig.afterCap})",
+            locked.gainY <= cfg.scopeConfig.afterCap + 0.001f
+        )
+        assertEquals(0f, locked.additiveKickPx, 0.001f)
+        assertEquals(1f, locked.scopeBudgetProgress, 0.001f)
+    }
+
+    @Test
+    fun consolidatedFiveModulesAndScopeStictionSerializeCleanly() {
         val cfg = EngineConfig(
             mode = EngineMode.CUSTOM,
             activeModules = setOf(
@@ -173,6 +213,11 @@ class TouchCurveEngineTest {
         assertTrue(conf.contains("opt_head_brake_pro=1"))
         assertTrue(conf.contains("opt_jdrag_sync=1"))
         assertTrue(conf.contains("scope_zone_nx=0.245"))
+        assertTrue(conf.contains("scope_zero_gate=1"))
+        assertTrue(conf.contains("scope_stiction_kick=18"))
+        assertTrue(conf.contains("scope_sublinear_exp=0.65"))
+        assertTrue(conf.contains("scope_head_budget_px=54"))
+        assertTrue(conf.contains("scope_bypass_euro_ms=35"))
         assertTrue(conf.contains("scope_auto_off_on_gloo=1"))
         assertTrue(conf.contains("gloo_reversal_mult=1.85"))
     }

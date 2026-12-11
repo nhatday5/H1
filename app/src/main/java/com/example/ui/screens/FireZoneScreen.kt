@@ -356,13 +356,31 @@ fun FireZoneScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         MetricBox(
-                            label = if (eval.isContinuousGlooReversal) "Tốc giật keo" else "Vận tốc",
-                            value = "${(if (eval.isContinuousGlooReversal) sb.reversalVelPxS else sb.velocityPxS).toInt()} px/s",
+                            label = when {
+                                eval.isContinuousGlooReversal -> "Tốc giật keo"
+                                eval.isScopeShotActive -> "Xung F1"
+                                else -> "Vận tốc"
+                            },
+                            value = when {
+                                eval.isContinuousGlooReversal -> "${sb.reversalVelPxS.toInt()} px/s"
+                                eval.isScopeShotActive -> "+${sb.gainSample.additiveKickPx.toInt()} px"
+                                else -> "${sb.velocityPxS.toInt()} px/s"
+                            },
+                            accent = if (eval.isScopeShotActive && sb.gainSample.additiveKickPx > 0.5f) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(
-                            label = if (eval.isContinuousGlooReversal) "Tụt đỉnh" else "Quãng kéo",
-                            value = if (eval.isContinuousGlooReversal) "${sb.dropFromPeakPx.toInt()} px" else "${sb.travelPx.toInt()} px",
+                            label = when {
+                                eval.isContinuousGlooReversal -> "Tụt đỉnh"
+                                eval.isScopeShotActive -> "Ngân sách"
+                                else -> "Quãng kéo"
+                            },
+                            value = when {
+                                eval.isContinuousGlooReversal -> "${sb.dropFromPeakPx.toInt()} px"
+                                eval.isScopeShotActive -> "${(sb.gainSample.scopeBudgetProgress * 100f).toInt()}%"
+                                else -> "${sb.travelPx.toInt()} px"
+                            },
+                            accent = if (eval.isScopeShotActive && sb.gainSample.scopeBudgetProgress >= 0.99f) StatusPassGreen else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(

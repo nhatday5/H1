@@ -73,6 +73,64 @@ enum class WeaponPreset(
     )
 }
 
+enum class ScopeRangePreset(
+    val key: String,
+    val label: String,
+    val shortDesc: String,
+    val stictionKickPx: Float,
+    val subLinearExp: Float,
+    val derivKick: Float,
+    val headBudgetPx: Float,
+    val baseGain: Float,
+    val breakBoost: Float,
+    val headBrake: Float,
+    val afterCap: Float,
+    val breakPx: Float
+) {
+    CLOSE(
+        key = "close",
+        label = "Tầm Gần",
+        shortDesc = "Hút ngực cực nặng → Xung phá +24px · p=0.62 · Ngân sách 68px",
+        stictionKickPx = 24f,
+        subLinearExp = 0.62f,
+        derivKick = 0.65f,
+        headBudgetPx = 68f,
+        baseGain = 1.80f,
+        breakBoost = 2.65f,
+        headBrake = 0.50f,
+        afterCap = 0.82f,
+        breakPx = 28f
+    ),
+    MID(
+        key = "mid",
+        label = "Tầm Trung",
+        shortDesc = "Cân bằng viên 1 bứt ngực +18px → Khóa ngân sách 54px chống bay đầu",
+        stictionKickPx = 18f,
+        subLinearExp = 0.65f,
+        derivKick = 0.55f,
+        headBudgetPx = 54f,
+        baseGain = 1.65f,
+        breakBoost = 2.35f,
+        headBrake = 0.54f,
+        afterCap = 0.85f,
+        breakPx = 24f
+    ),
+    FAR(
+        key = "far",
+        label = "Tầm Xa",
+        shortDesc = "Đầu địch nhỏ → Xung gọn +12px · Ngân sách chặt 38px · Trần ≤0.72x",
+        stictionKickPx = 12f,
+        subLinearExp = 0.70f,
+        derivKick = 0.40f,
+        headBudgetPx = 38f,
+        baseGain = 1.50f,
+        breakBoost = 2.05f,
+        headBrake = 0.45f,
+        afterCap = 0.72f,
+        breakPx = 20f
+    )
+}
+
 /**
  * Consolidated 5 zero-overlap high-impact modules in Tự Build (v5.0).
  * Removes all redundant/overlapping legacy v8 modules.
@@ -277,11 +335,61 @@ object SliderCatalog {
         label = "Quãng bung lực thoát ngực (scope_break_px)",
         description = "Quãng kéo đầu tiên áp dụng lực bung trước khi chuyển sang khóa đầu.",
         unit = "px",
-        defaultValue = 26f,
-        minValue = 12f,
+        defaultValue = 24f,
+        minValue = 10f,
         defaultMax = 55f,
         hardMax = 90f,
         step = 1f,
+        decimals = 0
+    )
+
+    val scopeStictionKickSpec = SliderSpec(
+        key = "scope_stiction_kick",
+        label = "Xung cộng phá ma sát ngực F1 (scope_stiction_kick)",
+        description = "Bơm xung đẩy cộng thẳng K_kick·e^(-s/λ) ở 2–3 frame đầu giúp viên 1 bứt khỏi ngực tức thì.",
+        unit = "px",
+        defaultValue = 18f,
+        minValue = 0f,
+        defaultMax = 40f,
+        hardMax = 65f,
+        step = 1f,
+        decimals = 0
+    )
+
+    val scopeSubLinearExpSpec = SliderSpec(
+        key = "scope_sublinear_exp",
+        label = "Lũy thừa nhạy vi chạm |Δy|^p (scope_sublinear_exp)",
+        description = "p < 1 (chuẩn 0.65) khuếch đại cực mạnh cú nhích 1–4px đầu mà không vọt khi kéo dài.",
+        unit = "",
+        defaultValue = 0.65f,
+        minValue = 0.45f,
+        defaultMax = 1.00f,
+        hardMax = 1.00f,
+        step = 0.01f
+    )
+
+    val scopeDerivKickSpec = SliderSpec(
+        key = "scope_deriv_kick",
+        label = "Bù pha gia tốc 35ms đầu (scope_deriv_kick)",
+        description = "Cộng đạo hàm gia tốc K_d·(Δy[k]-Δy[k-1]) và tạm tắt lọc 1€ trong 35ms đầu thắng độ nặng ngắm.",
+        unit = "",
+        defaultValue = 0.55f,
+        minValue = 0.00f,
+        defaultMax = 1.20f,
+        hardMax = 2.00f,
+        step = 0.05f
+    )
+
+    val scopeHeadBudgetSpec = SliderSpec(
+        key = "scope_head_budget_px",
+        label = "Ngân sách quãng đường đầu (scope_head_budget_px)",
+        description = "Khóa cứng Gain về trần viên sau ngay khi tổng quãng đẩy lên đạt ngưỡng ngực → đầu.",
+        unit = "px",
+        defaultValue = 54f,
+        minValue = 24f,
+        defaultMax = 95f,
+        hardMax = 140f,
+        step = 2f,
         decimals = 0
     )
 
@@ -419,6 +527,10 @@ object SliderCatalog {
     )
 
     val scopeSpecs: List<SliderSpec> = listOf(
+        scopeStictionKickSpec,
+        scopeHeadBudgetSpec,
+        scopeSubLinearExpSpec,
+        scopeDerivKickSpec,
         scopeBaseGainSpec,
         scopeBreakBoostSpec,
         scopeHeadBrakeSpec,
@@ -459,15 +571,21 @@ data class FireZoneConfig(
  */
 data class ScopeModeConfig(
     val enabled: Boolean = true,
+    val rangePreset: ScopeRangePreset = ScopeRangePreset.MID,
+    val zeroGateTrigger: Boolean = true,
     val zoneCenterX: Float = 0.245f,
     val zoneCenterY: Float = 0.165f,
     val zoneRadius: Float = 0.135f,
     val autoOffOnGloo: Boolean = true,
+    val stictionKickPx: Float = 18f,
+    val subLinearExp: Float = 0.65f,
+    val derivKick: Float = 0.55f,
+    val headBudgetPx: Float = 54f,
     val baseGain: Float = 1.65f,
     val breakBoost: Float = 2.35f,
-    val headBrake: Float = 0.56f,
-    val afterCap: Float = 0.88f,
-    val breakPx: Float = 26f
+    val headBrake: Float = 0.54f,
+    val afterCap: Float = 0.85f,
+    val breakPx: Float = 24f
 )
 
 data class GestureGateConfig(
@@ -525,6 +643,10 @@ data class EngineConfig(
         "scope_head_brake" -> scopeConfig.headBrake
         "scope_after_cap" -> scopeConfig.afterCap
         "scope_break_px" -> scopeConfig.breakPx
+        "scope_stiction_kick" -> scopeConfig.stictionKickPx
+        "scope_sublinear_exp" -> scopeConfig.subLinearExp
+        "scope_deriv_kick" -> scopeConfig.derivKick
+        "scope_head_budget_px" -> scopeConfig.headBudgetPx
         "sync_speed" -> syncSpeed
         "sync_motivity" -> syncMotivity
         "sync_smooth" -> syncSmooth
@@ -553,6 +675,10 @@ data class EngineConfig(
         "scope_head_brake" -> copy(scopeConfig = scopeConfig.copy(headBrake = value))
         "scope_after_cap" -> copy(scopeConfig = scopeConfig.copy(afterCap = value))
         "scope_break_px" -> copy(scopeConfig = scopeConfig.copy(breakPx = value))
+        "scope_stiction_kick" -> copy(scopeConfig = scopeConfig.copy(stictionKickPx = value))
+        "scope_sublinear_exp" -> copy(scopeConfig = scopeConfig.copy(subLinearExp = value))
+        "scope_deriv_kick" -> copy(scopeConfig = scopeConfig.copy(derivKick = value))
+        "scope_head_budget_px" -> copy(scopeConfig = scopeConfig.copy(headBudgetPx = value))
         "sync_speed" -> copy(syncSpeed = value)
         "sync_motivity" -> copy(syncMotivity = value)
         "sync_smooth" -> copy(syncSmooth = value)
@@ -610,7 +736,9 @@ data class DualGateEvaluation(
 data class GainSample(
     val gainY: Float,
     val gainX: Float,
-    val phaseLabel: String
+    val phaseLabel: String,
+    val additiveKickPx: Float = 0f,
+    val scopeBudgetProgress: Float = 0f
 )
 
 data class SandboxPoint(

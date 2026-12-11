@@ -16,6 +16,7 @@ import com.example.model.FireZoneConfig
 import com.example.model.GestureGateConfig
 import com.example.model.SavedProfile
 import com.example.model.ScopeModeConfig
+import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
 import com.example.model.UiSettings
 import com.example.model.WeaponPreset
@@ -222,10 +223,16 @@ class TouchSwitchRepository(private val context: Context) {
         })
         put("scopeConfig", JSONObject().apply {
             put("enabled", c.scopeConfig.enabled)
+            put("rangePreset", c.scopeConfig.rangePreset.key)
+            put("zeroGateTrigger", c.scopeConfig.zeroGateTrigger)
             put("zoneCenterX", c.scopeConfig.zoneCenterX.toDouble())
             put("zoneCenterY", c.scopeConfig.zoneCenterY.toDouble())
             put("zoneRadius", c.scopeConfig.zoneRadius.toDouble())
             put("autoOffOnGloo", c.scopeConfig.autoOffOnGloo)
+            put("stictionKickPx", c.scopeConfig.stictionKickPx.toDouble())
+            put("subLinearExp", c.scopeConfig.subLinearExp.toDouble())
+            put("derivKick", c.scopeConfig.derivKick.toDouble())
+            put("headBudgetPx", c.scopeConfig.headBudgetPx.toDouble())
             put("baseGain", c.scopeConfig.baseGain.toDouble())
             put("breakBoost", c.scopeConfig.breakBoost.toDouble())
             put("headBrake", c.scopeConfig.headBrake.toDouble())
@@ -278,17 +285,25 @@ class TouchSwitchRepository(private val context: Context) {
 
         val scObj = obj.optJSONObject("scopeConfig")
         val scopeConfig = if (scObj != null) {
+            val rangeKey = scObj.optString("rangePreset", "mid")
+            val rangePreset = ScopeRangePreset.entries.find { it.key == rangeKey } ?: ScopeRangePreset.MID
             ScopeModeConfig(
                 enabled = scObj.optBoolean("enabled", true),
+                rangePreset = rangePreset,
+                zeroGateTrigger = scObj.optBoolean("zeroGateTrigger", true),
                 zoneCenterX = scObj.optDouble("zoneCenterX", 0.245).toFloat(),
                 zoneCenterY = scObj.optDouble("zoneCenterY", 0.165).toFloat(),
                 zoneRadius = scObj.optDouble("zoneRadius", 0.135).toFloat(),
                 autoOffOnGloo = scObj.optBoolean("autoOffOnGloo", true),
-                baseGain = scObj.optDouble("baseGain", 1.65).toFloat(),
-                breakBoost = scObj.optDouble("breakBoost", 2.35).toFloat(),
-                headBrake = scObj.optDouble("headBrake", 0.56).toFloat(),
-                afterCap = scObj.optDouble("afterCap", 0.88).toFloat(),
-                breakPx = scObj.optDouble("breakPx", 26.0).toFloat()
+                stictionKickPx = scObj.optDouble("stictionKickPx", rangePreset.stictionKickPx.toDouble()).toFloat(),
+                subLinearExp = scObj.optDouble("subLinearExp", rangePreset.subLinearExp.toDouble()).toFloat(),
+                derivKick = scObj.optDouble("derivKick", rangePreset.derivKick.toDouble()).toFloat(),
+                headBudgetPx = scObj.optDouble("headBudgetPx", rangePreset.headBudgetPx.toDouble()).toFloat(),
+                baseGain = scObj.optDouble("baseGain", rangePreset.baseGain.toDouble()).toFloat(),
+                breakBoost = scObj.optDouble("breakBoost", rangePreset.breakBoost.toDouble()).toFloat(),
+                headBrake = scObj.optDouble("headBrake", rangePreset.headBrake.toDouble()).toFloat(),
+                afterCap = scObj.optDouble("afterCap", rangePreset.afterCap.toDouble()).toFloat(),
+                breakPx = scObj.optDouble("breakPx", rangePreset.breakPx.toDouble()).toFloat()
             )
         } else ScopeModeConfig()
 

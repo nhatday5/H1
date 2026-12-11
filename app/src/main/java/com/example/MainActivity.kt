@@ -201,6 +201,8 @@ private fun TouchSwitchTabContent(
             onSelectWeaponPreset = viewModel::selectWeaponPreset,
             onToggleStrafe = viewModel::toggleStrafeMode,
             onToggleScopeMode = viewModel::toggleScopeModeEnabled,
+            onSelectScopeRange = viewModel::selectScopeRangePreset,
+            onToggleScopeZeroGate = viewModel::toggleScopeZeroGate,
             onToggleScopeAutoOffGloo = viewModel::toggleScopeAutoOffOnGloo,
             onSliderChange = viewModel::updateSliderValue,
             onStepSlider = viewModel::stepSlider,

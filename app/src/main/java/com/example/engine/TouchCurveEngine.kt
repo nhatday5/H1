@@ -169,11 +169,17 @@ object TouchCurveEngine {
             gg.maxConeAngleDeg
         }
 
-        val gesturePassed = if (!gg.enabled) {
-            !isGlooDown
-        } else {
-            !isGlooDown &&
-                effTravel >= gg.minTravelPx &&
+        val isZeroGateScope = config.enabled &&
+            config.scopeConfig.enabled &&
+            scopeActive &&
+            config.scopeConfig.zeroGateTrigger
+
+        val gesturePassed = when {
+            isGlooDown -> false
+            !gg.enabled -> true
+            // Zero-Gate 1px Scope Trigger: bypass 16px/210px/s delay so Bullet #1 breaks chest immediately!
+            isZeroGateScope -> effUp >= 1.5f && angleFromUpDeg <= max(effectiveCone, 64f)
+            else -> effTravel >= gg.minTravelPx &&
                 velocityPxS >= gg.minVelocityPxS &&
                 effUp > 0f &&
                 angleFromUpDeg <= effectiveCone
@@ -187,11 +193,13 @@ object TouchCurveEngine {
             isContinuousReversal -> "TURBO KEO LIÊN HOÀN · Tụt ${dropFromPeakPx.toInt()}px (${instDownVelPxS.toInt()} px/s)"
             isDirectGlooDown -> "KÉO KEO XUỐNG SIÊU TỐC · Bỏ qua nhẹ tâm"
             !inFireZone -> "Trượt ĐK1: Chạm ngoài Vùng Nút Bắn (Xoay cam thường)"
+            isZeroGateScope && !gesturePassed -> "ỐNG NGẮM 0-LAG: Chỉ cần nhích lên ≥1.5px là xả xung phá ngực!"
             !gesturePassed && effTravel < gg.minTravelPx -> "Trượt ĐK2: Quãng vuốt ngắn hơn ${gg.minTravelPx.toInt()}px"
             !gesturePassed && velocityPxS < gg.minVelocityPxS -> "Trượt ĐK2: Tốc độ chưa đạt ${gg.minVelocityPxS.toInt()} px/s"
             !gesturePassed -> "Trượt ĐK2: Góc kéo (${angleFromUpDeg.toInt()}°) ngoài hình nón ${effectiveCone.toInt()}°"
-            isScopeShot && isJDragHook -> "ỐNG NGẮM + J-DRAG · Bung lực thoát ngực → Khóa đầu"
-            isScopeShot -> "CHẾ ĐỘ BẮN ỐNG NGẮM · Bung lực viên 1 → Khóa đầu viên sau"
+            isScopeShot && isZeroGateScope -> "NGẮM 0-LAG (${config.scopeConfig.rangePreset.label}) · Xả xung phá ma sát ngực F1!"
+            isScopeShot && isJDragHook -> "ỐNG NGẮM + J-DRAG · Phá ma sát ngực → Khóa ngân sách đầu"
+            isScopeShot -> "CHẾ ĐỘ BẮN ỐNG NGẮM · Phá ngực F1 → Khóa ngân sách đầu"
             isJDragHook -> "J-DRAG THỰC CHIẾN · Dời gốc đáy chữ J (${valleyDownPx.toInt()}px) → Móc đầu"
             else -> "KÍCH HOẠT NHẸ TÂM (Đạt cả 2 điều kiện)"
         }
@@ -238,7 +246,10 @@ object TouchCurveEngine {
         isContinuousReversal: Boolean = false,
         isJDragHook: Boolean = false,
         isScopeShot: Boolean = false,
-        isDecelerating: Boolean = false
+        isDecelerating: Boolean = false,
+        deltaUpPx: Float = 3.0f,
+        prevDeltaUpPx: Float = 0f,
+        cumulativeOutUpPx: Float = -1f
     ): GainSample {
         if (!config.enabled) {
             return GainSample(1.0f, 1.0f, "Tắt")
@@ -267,36 +278,77 @@ object TouchCurveEngine {
         val conePower = if (config.strafeMode || isJDragHook) 0.72f else 1.55f
         val coneFactor = cos(rad).toFloat().coerceAtLeast(0.25f).pow(conePower)
 
-        // 2. DEDICATED 2-STAGE SCOPE HEADSHOT FORMULA (Chest-Break -> Head-Stick Clamp)
+        // 2. FRAME-1 STICTION-BREAK + SUB-LINEAR ROOT + DERIVATIVE KICK + HEAD-BUDGET CLAMP (SCOPE MODE)
         if (isScopeShot) {
             val sc = config.scopeConfig
             val jBoost = if (isJDragHook) (1f + (config.jdragValleyBoost - 1f) * 0.65f) else 1f
-            val stage1Torque = sc.baseGain * sc.breakBoost * jBoost * coneFactor
-            val stage2Target = min(sc.baseGain * sc.headBrake, sc.afterCap)
+            val safeDeltaIn = deltaUpPx.coerceAtLeast(1.0f)
+            val expP = sc.subLinearExp.coerceIn(0.45f, 1.00f)
 
-            val gainY: Float
-            val phaseLabel: String
-            if (travelPx <= sc.breakPx && elapsedMs <= config.shotDelayMs.toLong() + 20L) {
-                // Stage 1: Break heavy scoped chest-lock so bullet #1 snaps to head
-                phaseLabel = "Ngắm · Nhịp 1 Bung ngực"
-                gainY = stage1Torque.coerceIn(1.20f, 7.50f)
+            // Sub-linear root amplification: |Δy|^p / Δy boosts tiny 1..4px frame-1 micro-drags dramatically
+            val subLinearRatio = (safeDeltaIn / 4.0f).pow(expP - 1f).coerceIn(0.75f, 2.50f)
+
+            // Exponential additive stiction-break impulse: K_kick * exp(-s / lambda)
+            val lambdaPx = (sc.breakPx * 0.50f).coerceAtLeast(8f)
+            val rawAdditiveKick = sc.stictionKickPx * exp((-travelPx / lambdaPx).toDouble()).toFloat()
+
+            // Derivative phase-lead kick in first 35ms (bypassing 1€ filter lag)
+            val accelJump = (safeDeltaIn - prevDeltaUpPx.coerceAtLeast(0f)).coerceAtLeast(0f)
+            val derivFactor = if (elapsedMs <= 35L) {
+                sc.derivKick * (accelJump / 3.5f).coerceIn(0f, 1.8f)
+            } else 0f
+
+            // Estimate cumulative output displacement if caller didn't integrate frame-by-frame
+            val estOutUpPx = if (cumulativeOutUpPx >= 0f) {
+                cumulativeOutUpPx
             } else {
-                // Stage 2: Steep smooth clamp onto head so bullets #2, #3, #4 never fly over
+                val integratedKick = sc.stictionKickPx * (1f - exp((-travelPx / lambdaPx).toDouble()).toFloat())
+                val linearPart = travelPx * sc.baseGain * sc.breakBoost * 0.72f
+                integratedKick + linearPart
+            }
+
+            val budgetPx = sc.headBudgetPx.coerceAtLeast(20f)
+            val budgetProgress = (estOutUpPx / budgetPx).coerceIn(0f, 1f)
+            val budgetExhausted = estOutUpPx >= budgetPx
+
+            val stage2Target = min(sc.baseGain * sc.headBrake, sc.afterCap)
+            val gainY: Float
+            val effectiveKickPx: Float
+            val phaseLabel: String
+
+            if (!budgetExhausted && travelPx <= sc.breakPx && elapsedMs <= config.shotDelayMs.toLong() + 20L) {
+                // Stage 1: Frame-1 Stiction Breakout (Additive Kick + Sub-linear Power + Derivative Lead)
+                val kickEquivalentGain = (rawAdditiveKick / (safeDeltaIn * 1.45f)).coerceAtMost(4.2f)
+                val baseTorque = sc.baseGain * sc.breakBoost * subLinearRatio
+                val combined = (baseTorque + kickEquivalentGain + derivFactor) * jBoost * coneFactor
+                gainY = combined.coerceIn(1.50f, 9.50f)
+                effectiveKickPx = rawAdditiveKick
+                phaseLabel = "Ngắm · Phá ngực F1"
+            } else {
+                // Stage 2: Head-Budget Dead-Stop Clamp -> bullets #2-#4 stay locked on head!
                 val overPx = (travelPx - sc.breakPx).coerceAtLeast(0f)
-                val decay = exp((-overPx / 12f).toDouble()).toFloat()
-                var clamped = stage2Target + (stage1Torque * 0.25f) * decay
+                val decay = if (budgetExhausted) 0f else exp((-overPx / 10f).toDouble()).toFloat()
+                var clamped = stage2Target + (sc.afterCap * 0.18f) * decay
                 if (hasHeadBrakePro && isDecelerating) {
                     clamped *= (1f - config.headLockStrength * 0.45f)
                 }
-                gainY = min(clamped, sc.afterCap).coerceIn(0.30f, 2.50f)
-                phaseLabel = "Ngắm · Nhịp 2 Khóa đầu"
+                gainY = min(clamped, sc.afterCap).coerceIn(0.30f, 2.20f)
+                effectiveKickPx = 0f
+                phaseLabel = if (budgetExhausted) "Ngắm · Khóa ngân sách" else "Ngắm · Nhịp 2 Khóa đầu"
             }
+
             val scopeGainX = if (config.strafeMode && absAngle >= 16f) {
                 (sc.baseGain * 0.85f * config.strafeXBoost).coerceAtMost(3.2f)
             } else {
                 (sc.baseGain * 0.72f).coerceIn(0.6f, 2.2f)
             }
-            return GainSample(gainY = gainY, gainX = scopeGainX, phaseLabel = phaseLabel)
+            return GainSample(
+                gainY = gainY,
+                gainX = scopeGainX,
+                phaseLabel = phaseLabel,
+                additiveKickPx = effectiveKickPx,
+                scopeBudgetProgress = budgetProgress
+            )
         }
 
         // 3. HIPFIRE / STANDARD CURVE + 5 CONSOLIDATED MODULES
@@ -397,23 +449,32 @@ object TouchCurveEngine {
     }
 
     /**
-     * Plots Scope Headshot 2-Stage Gain across drag travel distance (0..100px):
-     * visibly shows Stage 1 Chest-Break high torque dropping cleanly onto Stage 2 Head-Clamp ceiling.
+     * Plots Scope Headshot Frame-1 Stiction-Break -> Head-Budget Clamp across drag travel (0..100px):
+     * integrates cumulative output displacement step-by-step to show the exact budget cutoff point.
      */
-    fun generateScopeTravelCurve(config: EngineConfig, steps: Int = 28): List<Pair<Float, Float>> {
+    fun generateScopeTravelCurve(config: EngineConfig, steps: Int = 32): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()
+        var cumOutPx = 0f
+        var prevStepPx = 0f
+        val dPx = 100f / steps
         for (i in 0..steps) {
-            val px = (i.toFloat() / steps) * 100f
-            val ms = (px * 2.2f).toLong().coerceAtLeast(16L)
+            val px = i * dPx
+            val ms = (px * 1.9f).toLong().coerceAtLeast(8L)
+            val deltaIn = if (i == 0) 2.0f else dPx
             val sample = sampleGainCurve(
                 config = config,
                 velocityPxS = 680f,
                 angleDeg = 0f,
                 travelPx = px,
                 elapsedMs = ms,
-                isScopeShot = true
+                isScopeShot = true,
+                deltaUpPx = deltaIn,
+                prevDeltaUpPx = prevStepPx,
+                cumulativeOutUpPx = cumOutPx
             )
             list += px to sample.gainY
+            cumOutPx += dPx * sample.gainY
+            prevStepPx = deltaIn
         }
         return list
     }
@@ -455,12 +516,19 @@ object TouchCurveEngine {
         sb.appendLine("gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}")
         sb.appendLine("gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}")
         sb.appendLine()
-        sb.appendLine("# --- Scope Headshot Mode (2-Stage: Chest-Break -> Head-Clamp) ---")
+        sb.appendLine("# --- Scope Headshot Mode (Frame-1 Stiction-Break -> Head-Budget Clamp) ---")
         sb.appendLine("scope_mode_enabled=${if (config.scopeConfig.enabled) 1 else 0}")
+        sb.appendLine("scope_range_preset=${config.scopeConfig.rangePreset.key}")
+        sb.appendLine("scope_zero_gate=${if (config.scopeConfig.zeroGateTrigger) 1 else 0}")
+        sb.appendLine("scope_bypass_euro_ms=35")
         sb.appendLine("scope_zone_nx=${fmt(config.scopeConfig.zoneCenterX, 3)}")
         sb.appendLine("scope_zone_ny=${fmt(config.scopeConfig.zoneCenterY, 3)}")
         sb.appendLine("scope_zone_radius=${fmt(config.scopeConfig.zoneRadius, 3)}")
         sb.appendLine("scope_auto_off_on_gloo=${if (config.scopeConfig.autoOffOnGloo) 1 else 0}")
+        sb.appendLine("scope_stiction_kick=${config.scopeConfig.stictionKickPx.toInt()}")
+        sb.appendLine("scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}")
+        sb.appendLine("scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}")
+        sb.appendLine("scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}")
         sb.appendLine("scope_base_gain=${fmt(config.scopeConfig.baseGain)}")
         sb.appendLine("scope_break_boost=${fmt(config.scopeConfig.breakBoost)}")
         sb.appendLine("scope_break_px=${config.scopeConfig.breakPx.toInt()}")
@@ -522,10 +590,17 @@ object TouchCurveEngine {
             "gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}",
             "gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}",
             "scope_mode_enabled=${if (config.scopeConfig.enabled) 1 else 0}",
+            "scope_range_preset=${config.scopeConfig.rangePreset.key}",
+            "scope_zero_gate=${if (config.scopeConfig.zeroGateTrigger) 1 else 0}",
+            "scope_bypass_euro_ms=35",
             "scope_zone_nx=${fmt(config.scopeConfig.zoneCenterX, 3)}",
             "scope_zone_ny=${fmt(config.scopeConfig.zoneCenterY, 3)}",
             "scope_zone_radius=${fmt(config.scopeConfig.zoneRadius, 3)}",
             "scope_auto_off_on_gloo=${if (config.scopeConfig.autoOffOnGloo) 1 else 0}",
+            "scope_stiction_kick=${config.scopeConfig.stictionKickPx.toInt()}",
+            "scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}",
+            "scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}",
+            "scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}",
             "scope_base_gain=${fmt(config.scopeConfig.baseGain)}",
             "scope_break_boost=${fmt(config.scopeConfig.breakBoost)}",
             "scope_break_px=${config.scopeConfig.breakPx.toInt()}",

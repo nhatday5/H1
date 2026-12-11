@@ -19,6 +19,7 @@ import com.example.model.MainTab
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
+import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
 import com.example.model.UiSettings
 import com.example.model.WeaponPreset
@@ -125,6 +126,32 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         mutateConfig("Tự tắt Ngắm khi kéo keo -> ${if (autoOff) "BẬT" else "TẮT"}") {
             it.copy(scopeConfig = it.scopeConfig.copy(autoOffOnGloo = autoOff))
         }
+    }
+
+    fun toggleScopeZeroGate(enabled: Boolean) {
+        mutateConfig("Cổng Ngắm 0-Lag (1px) -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(scopeConfig = it.scopeConfig.copy(zeroGateTrigger = enabled))
+        }
+    }
+
+    fun selectScopeRangePreset(preset: ScopeRangePreset) {
+        mutateConfig("Tầm Ống Ngắm -> ${preset.label} (Kick +${preset.stictionKickPx.toInt()}px · Budget ${preset.headBudgetPx.toInt()}px)") {
+            it.copy(
+                scopeConfig = it.scopeConfig.copy(
+                    rangePreset = preset,
+                    stictionKickPx = preset.stictionKickPx,
+                    subLinearExp = preset.subLinearExp,
+                    derivKick = preset.derivKick,
+                    headBudgetPx = preset.headBudgetPx,
+                    baseGain = preset.baseGain,
+                    breakBoost = preset.breakBoost,
+                    headBrake = preset.headBrake,
+                    afterCap = preset.afterCap,
+                    breakPx = preset.breakPx
+                )
+            )
+        }
+        showToast("Đã nạp Ống Ngắm ${preset.label} (Kick +${preset.stictionKickPx.toInt()}px · Khóa ${preset.headBudgetPx.toInt()}px)")
     }
 
     fun toggleSandboxScopeActive() {
@@ -441,6 +468,44 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             scopeActive = scopeWasActive
         )
 
+        // Per-frame upward micro-deltas for Derivative Kick & integrated Head-Budget Cap
+        val lastDeltaUpPx = if (points.size >= 2) {
+            ((points[points.size - 2].normY - points.last().normY) * scaleY).coerceAtLeast(1.0f)
+        } else (-dyPx).coerceAtLeast(1.0f)
+        val prevDeltaUpPx = if (points.size >= 3) {
+            ((points[points.size - 3].normY - points[points.size - 2].normY) * scaleY).coerceAtLeast(0f)
+        } else 0f
+
+        var integratedScopeOutPx = -1f
+        if (gateEval.isScopeShotActive && points.size >= 2) {
+            var acc = 0f
+            var prevStep = 0f
+            val startTime = points.first().timestampMs
+            for (i in 1 until points.size) {
+                val stepUp = ((points[i - 1].normY - points[i].normY) * scaleY).coerceAtLeast(0f)
+                if (stepUp > 0f) {
+                    val stepTravel = ((startNormY - points[i].normY) * scaleY).coerceAtLeast(stepUp)
+                    val stepElapsed = (points[i].timestampMs - startTime).coerceAtLeast(8L)
+                    val s = TouchCurveEngine.sampleGainCurve(
+                        config = cfg,
+                        velocityPxS = velocityPxS,
+                        angleDeg = effAngleDeg,
+                        travelPx = stepTravel,
+                        elapsedMs = stepElapsed,
+                        isJDragHook = gateEval.isJDragHook,
+                        isScopeShot = true,
+                        isDecelerating = isDecelerating,
+                        deltaUpPx = stepUp,
+                        prevDeltaUpPx = prevStep,
+                        cumulativeOutUpPx = acc
+                    )
+                    acc += stepUp * s.gainY
+                    prevStep = stepUp
+                }
+            }
+            integratedScopeOutPx = acc
+        }
+
         val gainSample = when {
             gateEval.isContinuousGlooReversal -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,
@@ -458,7 +523,10 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 elapsedMs = hookElapsedMs,
                 isJDragHook = gateEval.isJDragHook,
                 isScopeShot = gateEval.isScopeShotActive,
-                isDecelerating = isDecelerating
+                isDecelerating = isDecelerating,
+                deltaUpPx = lastDeltaUpPx,
+                prevDeltaUpPx = prevDeltaUpPx,
+                cumulativeOutUpPx = integratedScopeOutPx
             )
             gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,
