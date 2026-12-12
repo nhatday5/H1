@@ -151,34 +151,34 @@ class TouchCurveEngineTest {
     }
 
     @Test
-    fun scopeRailClimbSustainsThroughChestThenSmoothlySettlesWithXRailLock() {
+    fun scopeStribeckF1BreaksChestAndSettlesSmoothlyWithStraightXRail() {
         val cfg = EngineConfig()
 
-        // Mid-climb through heavy 2X/4X chest magnet (travel = 20px, cumOut = 95px < 240px budget): MUST stay strong!
-        val midClimb = TouchCurveEngine.sampleGainCurve(
+        // Frame-1 Ballistic Stribeck impulse (12ms, 6px travel, 3px micro-delta): MUST fire hard > 7.5x to hit head on Bullet #1!
+        val f1Break = TouchCurveEngine.sampleGainCurve(
             config = cfg,
             velocityPxS = 540f,
-            angleDeg = 6f,
-            travelPx = 20f,
-            elapsedMs = 28L,
+            angleDeg = 4f,
+            travelPx = 6f,
+            elapsedMs = 12L,
             isScopeShot = true,
-            deltaUpPx = 4.0f,
-            prevDeltaUpPx = 2.0f,
-            cumulativeOutUpPx = 95f
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 0f,
+            cumulativeOutUpPx = 18f
         )
-        assertTrue("Mid-climb must sustain strong gain > 3.8x so crosshair reaches head", midClimb.gainY > 3.8f)
+        assertTrue("Frame-1 Stribeck breakaway must exceed 7.5x (got ${f1Break.gainY})", f1Break.gainY > 7.5f)
         assertEquals(
-            "Straight scope drag <=20 deg must engage X-Rail lock",
+            "Straight vertical scope drag <=9 deg with low lateral vel must lock micro-tremor X-Rail",
             cfg.scopeConfig.xRailDamp,
-            midClimb.gainX,
+            f1Break.gainX,
             0.001f
         )
 
-        // After full 1220p head budget is reached (cumOut >= 240 * 1.2 = 288px): settles smoothly onto afterCap (>= 1.0x, <= afterCap)
+        // After full 1220p head budget is reached (cumOut >= 300 * 1.25 = 375px): settles smoothly onto afterCap (>= 1.5x, <= afterCap)
         val settled = TouchCurveEngine.sampleGainCurve(
             config = cfg,
             velocityPxS = 720f,
-            angleDeg = 6f,
+            angleDeg = 4f,
             travelPx = 68f,
             elapsedMs = 110L,
             isScopeShot = true,
@@ -191,10 +191,65 @@ class TouchCurveEngineTest {
             settled.gainY <= cfg.scopeConfig.afterCap + 0.001f
         )
         assertTrue(
-            "Settled hold gain must stay >= 1.0x so scope never feels heavier than raw touch",
-            settled.gainY >= 1.0f
+            "Settled hold gain must stay responsive >= 1.4x (got ${settled.gainY})",
+            settled.gainY >= 1.4f
         )
         assertEquals(1f, settled.scopeBudgetProgress, 0.001f)
+    }
+
+    @Test
+    fun scopeMovingTargetDiagonalPreservesVerticalLiftAndUnlocksLateralTracking() {
+        val cfg = EngineConfig(strafeMode = false) // Even with strafeMode OFF, Scope v6 auto-tracks moving enemies!
+
+        val straightClimb = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 780f,
+            angleDeg = 0f,
+            travelPx = 14f,
+            elapsedMs = 20L,
+            isScopeShot = true,
+            deltaUpPx = 4.0f,
+            prevDeltaUpPx = 2.0f,
+            cumulativeOutUpPx = 85f
+        )
+
+        val movingDiagClimb = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 780f,
+            angleDeg = 38f,
+            travelPx = 14f,
+            elapsedMs = 20L,
+            isScopeShot = true,
+            deltaUpPx = 4.0f,
+            prevDeltaUpPx = 2.0f,
+            cumulativeOutUpPx = 85f,
+            turnRateDeg = 18f
+        )
+
+        assertTrue(
+            "Diagonal moving-target drag must NOT lose vertical lift (diag=${movingDiagClimb.gainY}, straight=${straightClimb.gainY})",
+            movingDiagClimb.gainY >= straightClimb.gainY * 0.98f
+        )
+        assertTrue(
+            "Diagonal moving-target drag must unlock strong lateral X tracking > 2.6x (got ${movingDiagClimb.gainX})",
+            movingDiagClimb.gainX > 2.6f
+        )
+
+        // Even after Y reaches head budget and settles onto afterCap, X MUST stay unlocked to track sprinting head!
+        val settledMoving = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 780f,
+            angleDeg = 38f,
+            travelPx = 72f,
+            elapsedMs = 115L,
+            isScopeShot = true,
+            deltaUpPx = 4.0f,
+            prevDeltaUpPx = 4.0f,
+            cumulativeOutUpPx = cfg.scopeConfig.headBudgetPx * 1.25f,
+            turnRateDeg = 14f
+        )
+        assertTrue("Y stays controlled <= afterCap", settledMoving.gainY <= cfg.scopeConfig.afterCap + 0.001f)
+        assertTrue("X stays unlocked > 2.5x while tracking running target at head height", settledMoving.gainX > 2.5f)
     }
 
     @Test
@@ -220,12 +275,15 @@ class TouchCurveEngineTest {
         assertTrue(conf.contains("opt_sync_tanh=1"))
         assertTrue(conf.contains("opt_head_brake_pro=1"))
         assertTrue(conf.contains("opt_jdrag_sync=1"))
+        assertTrue(conf.contains("scope_formula=stribeck_v6"))
         assertTrue(conf.contains("scope_zone_nx=0.245"))
         assertTrue(conf.contains("scope_zero_gate=1"))
-        assertTrue(conf.contains("scope_stiction_kick=38"))
-        assertTrue(conf.contains("scope_sublinear_exp=0.72"))
-        assertTrue(conf.contains("scope_head_budget_px=240"))
-        assertTrue(conf.contains("scope_x_rail=0.42"))
+        assertTrue(conf.contains("scope_stiction_kick=68"))
+        assertTrue(conf.contains("scope_sublinear_exp=0.68"))
+        assertTrue(conf.contains("scope_head_budget_px=300"))
+        assertTrue(conf.contains("scope_x_rail=0.48"))
+        assertTrue(conf.contains("scope_moving_x=1.12"))
+        assertTrue(conf.contains("scope_diag_y_comp=0.45"))
         assertTrue(conf.contains("scope_bypass_euro_ms=35"))
         assertTrue(conf.contains("scope_auto_off_on_gloo=1"))
         assertTrue(conf.contains("gloo_reversal_mult=1.85"))

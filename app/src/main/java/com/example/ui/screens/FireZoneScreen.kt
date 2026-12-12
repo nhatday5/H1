@@ -390,9 +390,13 @@ fun FireZoneScreen(
                             modifier = Modifier.weight(1f)
                         )
                         MetricBox(
-                            label = "Nhịp",
-                            value = sb.gainSample.phaseLabel.take(12),
-                            accent = if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen,
+                            label = if (eval.isScopeShotActive || sb.angleDeg > 12f) "Lia X" else "Nhịp",
+                            value = if (eval.isScopeShotActive || sb.angleDeg > 12f) {
+                                "${TouchCurveEngine.fmt(sb.gainSample.gainX)}x"
+                            } else {
+                                sb.gainSample.phaseLabel.take(12)
+                            },
+                            accent = if (eval.isScopeShotActive && sb.gainSample.gainX >= 1.5f) TelemetryCyan else if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen,
                             modifier = Modifier.weight(1f)
                         )
                     }

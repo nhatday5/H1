@@ -64,12 +64,15 @@ data class PersistedAppState(
                     ),
                     scopeConfig = ScopeModeConfig(
                         enabled = true,
-                        baseGain = 2.45f,
-                        breakBoost = 1.80f,
-                        headBudgetPx = 255f,
-                        headBrake = 0.62f,
-                        afterCap = 1.52f,
-                        xRailDamp = 0.40f
+                        baseGain = 3.35f,
+                        breakBoost = 2.20f,
+                        stictionKickPx = 74f,
+                        headBudgetPx = 320f,
+                        headBrake = 0.64f,
+                        afterCap = 2.15f,
+                        xRailDamp = 0.46f,
+                        movingTrackX = 1.15f,
+                        diagYComp = 0.48f
                     )
                 )
             ),
@@ -224,7 +227,7 @@ class TouchSwitchRepository(private val context: Context) {
             put("rotationDeg", c.fireZone.rotationDeg)
         })
         put("scopeConfig", JSONObject().apply {
-            put("scopeSchemaVersion", 2)
+            put("scopeSchemaVersion", 3)
             put("enabled", c.scopeConfig.enabled)
             put("rangePreset", c.scopeConfig.rangePreset.key)
             put("zeroGateTrigger", c.scopeConfig.zeroGateTrigger)
@@ -242,6 +245,8 @@ class TouchSwitchRepository(private val context: Context) {
             put("afterCap", c.scopeConfig.afterCap.toDouble())
             put("breakPx", c.scopeConfig.breakPx.toDouble())
             put("xRailDamp", c.scopeConfig.xRailDamp.toDouble())
+            put("movingTrackX", c.scopeConfig.movingTrackX.toDouble())
+            put("diagYComp", c.scopeConfig.diagYComp.toDouble())
         })
         put("gestureGate", JSONObject().apply {
             put("enabled", c.gestureGate.enabled)
@@ -299,8 +304,8 @@ class TouchSwitchRepository(private val context: Context) {
             val preservedZeroGate = scObj.optBoolean("zeroGateTrigger", true)
             val preservedAutoOff = scObj.optBoolean("autoOffOnGloo", true)
 
-            if (schemaVer < 2) {
-                // Auto-upgrade legacy weak v5.0/v5.1 scope params (which braked early at 54px/0.85x) to 1220p Rail-Climb!
+            if (schemaVer < 3) {
+                // Auto-upgrade legacy scope params (< v6) to Stribeck-Ballistic F1 + Moving-Target Vector Tracking!
                 ScopeModeConfig(
                     enabled = preservedEnabled,
                     rangePreset = rangePreset,
@@ -318,7 +323,9 @@ class TouchSwitchRepository(private val context: Context) {
                     headBrake = rangePreset.headBrake,
                     afterCap = rangePreset.afterCap,
                     breakPx = rangePreset.breakPx,
-                    xRailDamp = rangePreset.xRailDamp
+                    xRailDamp = rangePreset.xRailDamp,
+                    movingTrackX = rangePreset.movingTrackX,
+                    diagYComp = rangePreset.diagYComp
                 )
             } else {
                 ScopeModeConfig(
@@ -338,7 +345,9 @@ class TouchSwitchRepository(private val context: Context) {
                     headBrake = scObj.optDouble("headBrake", rangePreset.headBrake.toDouble()).toFloat(),
                     afterCap = scObj.optDouble("afterCap", rangePreset.afterCap.toDouble()).toFloat(),
                     breakPx = scObj.optDouble("breakPx", rangePreset.breakPx.toDouble()).toFloat(),
-                    xRailDamp = scObj.optDouble("xRailDamp", rangePreset.xRailDamp.toDouble()).toFloat()
+                    xRailDamp = scObj.optDouble("xRailDamp", rangePreset.xRailDamp.toDouble()).toFloat(),
+                    movingTrackX = scObj.optDouble("movingTrackX", rangePreset.movingTrackX.toDouble()).toFloat(),
+                    diagYComp = scObj.optDouble("diagYComp", rangePreset.diagYComp.toDouble()).toFloat()
                 )
             }
         } else ScopeModeConfig()

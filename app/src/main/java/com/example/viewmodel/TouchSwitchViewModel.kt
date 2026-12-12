@@ -135,7 +135,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectScopeRangePreset(preset: ScopeRangePreset) {
-        mutateConfig("Tầm Ống Ngắm -> ${preset.label} (Leo ${TouchCurveEngine.fmt(preset.baseGain * preset.breakBoost)}x · Ray X ${TouchCurveEngine.fmt(preset.xRailDamp)}x · Ngân sách ${preset.headBudgetPx.toInt()}px)") {
+        mutateConfig("Tầm Ống Ngắm v6 -> ${preset.label} (Nền ${TouchCurveEngine.fmt(preset.baseGain)}x · F1 +${preset.stictionKickPx.toInt()}px · Bám X ${TouchCurveEngine.fmt(preset.movingTrackX)}x)") {
             it.copy(
                 scopeConfig = it.scopeConfig.copy(
                     rangePreset = preset,
@@ -148,11 +148,13 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     headBrake = preset.headBrake,
                     afterCap = preset.afterCap,
                     breakPx = preset.breakPx,
-                    xRailDamp = preset.xRailDamp
+                    xRailDamp = preset.xRailDamp,
+                    movingTrackX = preset.movingTrackX,
+                    diagYComp = preset.diagYComp
                 )
             )
         }
-        showToast("Ống Ngắm ${preset.label}: Leo ${TouchCurveEngine.fmt(preset.baseGain * preset.breakBoost)}x · Ray X ${TouchCurveEngine.fmt(preset.xRailDamp)}x · Ngân sách ${preset.headBudgetPx.toInt()}px")
+        showToast("Ống Ngắm ${preset.label}: Phá F1 +${preset.stictionKickPx.toInt()}px · Bám X ${TouchCurveEngine.fmt(preset.movingTrackX)}x · Ngân sách ${preset.headBudgetPx.toInt()}px")
     }
 
     fun toggleSandboxScopeActive() {
@@ -469,10 +471,21 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             scopeActive = scopeWasActive
         )
 
+        // Curvature / Arc turn rate (deg) for tracking moving/strafing targets in C-curve drags
+        var turnRateDeg = 0f
+        if (points.size >= 4) {
+            val p0 = points[points.size - 4]
+            val p1 = points[points.size - 2]
+            val p2 = points.last()
+            val a1 = Math.toDegrees(atan2(((p1.normX - p0.normX) * scaleX).toDouble(), ((p0.normY - p1.normY) * scaleY).toDouble())).toFloat()
+            val a2 = Math.toDegrees(atan2(((p2.normX - p1.normX) * scaleX).toDouble(), ((p1.normY - p2.normY) * scaleY).toDouble())).toFloat()
+            turnRateDeg = abs(a2 - a1).coerceAtMost(60f)
+        }
+
         // Per-frame upward micro-deltas for Derivative Kick & integrated Head-Budget Cap
         val lastDeltaUpPx = if (points.size >= 2) {
-            ((points[points.size - 2].normY - points.last().normY) * scaleY).coerceAtLeast(1.0f)
-        } else (-dyPx).coerceAtLeast(1.0f)
+            ((points[points.size - 2].normY - points.last().normY) * scaleY).coerceAtLeast(1.2f)
+        } else (-dyPx).coerceAtLeast(1.2f)
         val prevDeltaUpPx = if (points.size >= 3) {
             ((points[points.size - 3].normY - points[points.size - 2].normY) * scaleY).coerceAtLeast(0f)
         } else 0f
@@ -482,6 +495,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             var acc = 0f
             var prevStep = 0f
             val startTime = points.first().timestampMs
+            val lambdaPx = (cfg.scopeConfig.breakPx * 0.25f).coerceIn(10f, 18f)
             for (i in 1 until points.size) {
                 val stepUp = ((points[i - 1].normY - points[i].normY) * scaleY).coerceAtLeast(0f)
                 if (stepUp > 0f) {
@@ -498,9 +512,10 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         isDecelerating = isDecelerating,
                         deltaUpPx = stepUp,
                         prevDeltaUpPx = prevStep,
-                        cumulativeOutUpPx = acc
+                        cumulativeOutUpPx = acc,
+                        turnRateDeg = turnRateDeg
                     )
-                    acc += stepUp * s.gainY
+                    acc += stepUp * s.gainY + s.additiveKickPx * (stepUp / lambdaPx)
                     prevStep = stepUp
                 }
             }
@@ -527,7 +542,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 isDecelerating = isDecelerating,
                 deltaUpPx = lastDeltaUpPx,
                 prevDeltaUpPx = prevDeltaUpPx,
-                cumulativeOutUpPx = integratedScopeOutPx
+                cumulativeOutUpPx = integratedScopeOutPx,
+                turnRateDeg = turnRateDeg
             )
             gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,

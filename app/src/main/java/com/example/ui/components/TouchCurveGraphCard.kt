@@ -64,7 +64,8 @@ fun TouchCurveGraphCard(
 
     val straightPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 0f) }
     val diagPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 35f) }
-    val scopePts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config) }
+    val scopePts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 0f) }
+    val scopeDiagPts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 38f) }
 
     val hasCapCorridor = config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules
     val hasSyncTanh = config.mode == EngineMode.CUSTOM && CustomModuleId.SYNC_TANH in config.activeModules
@@ -110,7 +111,7 @@ fun TouchCurveGraphCard(
                 }
                 Text(
                     text = if (activeTab == CurveChartTab.SCOPE) {
-                        "Ray X ${TouchCurveEngine.fmt(config.scopeConfig.xRailDamp)}x · Giữ ${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x"
+                        "F1 +${config.scopeConfig.stictionKickPx.toInt()}px · Bám X ${TouchCurveEngine.fmt(config.scopeConfig.baseGain * config.scopeConfig.movingTrackX)}x"
                     } else if (config.strafeMode) {
                         "Strafe BẬT"
                     } else {
@@ -213,15 +214,18 @@ fun TouchCurveGraphCard(
                     }
                     drawPath(straightPath, primary, style = Stroke(4.5f, cap = StrokeCap.Round))
                 } else {
-                    // Scope Frame-1 Stiction-Break -> Head-Budget Clamp across 0..100px drag travel
+                    // Scope v6: Stribeck-Ballistic F1 Breakaway (0 deg straight + 38 deg moving-target diagonal)
                     val sc = config.scopeConfig
-                    val peakVal = scopePts.maxOfOrNull { it.second } ?: 5.0f
-                    val maxGain = maxOf(6.0f, peakVal * 1.12f)
-                    val minGain = 0.2f
+                    val peakVal = maxOf(
+                        scopePts.maxOfOrNull { it.second } ?: 6.0f,
+                        scopeDiagPts.maxOfOrNull { it.second } ?: 6.0f
+                    )
+                    val maxGain = maxOf(8.0f, peakVal * 1.10f)
+                    val minGain = 0.5f
                     fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
                     fun mapX(px: Float): Float = (px / 100f).coerceIn(0f, 1f) * w
 
-                    listOf(1.0f, 2.0f, 4.0f, 6.0f, 8.0f).forEach { gLine ->
+                    listOf(2.0f, 4.0f, 6.0f, 8.0f, 10.0f).forEach { gLine ->
                         if (gLine <= maxGain) {
                             val y = mapY(gLine)
                             drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, y), Offset(w, y), 1f)
@@ -248,6 +252,24 @@ fun TouchCurveGraphCard(
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
                     )
 
+                    // Moving-target diagonal curve (38 deg — Anti-Cosine Lift Compensation!)
+                    val scopeDiagPath = Path().apply {
+                        scopeDiagPts.forEachIndexed { idx, (px, g) ->
+                            val x = mapX(px)
+                            val y = mapY(g)
+                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                        }
+                    }
+                    drawPath(
+                        path = scopeDiagPath,
+                        color = TelemetryCyan,
+                        style = Stroke(
+                            3.5f,
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                        )
+                    )
+
                     val scopePath = Path().apply {
                         scopePts.forEachIndexed { idx, (px, g) ->
                             val x = mapX(px)
@@ -270,9 +292,9 @@ fun TouchCurveGraphCard(
                         ChartLegendDot(color = StatusWarnAmber, text = "Trần Drive Cap")
                     }
                 } else {
-                    ChartLegendDot(color = ScopeAccentPurple, text = "Phá ngực F1")
-                    ChartLegendDot(color = StatusWarnAmber, text = "Ngân sách ${config.scopeConfig.headBudgetPx.toInt()}px")
-                    ChartLegendDot(color = StatusPassGreen, text = "Khóa ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x")
+                    ChartLegendDot(color = ScopeAccentPurple, text = "Thẳng 0° (F1)")
+                    ChartLegendDot(color = TelemetryCyan, text = "Địch chạy 38°")
+                    ChartLegendDot(color = StatusPassGreen, text = "Giữ ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x")
                 }
             }
         }
