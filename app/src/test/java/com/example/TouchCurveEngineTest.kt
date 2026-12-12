@@ -365,7 +365,7 @@ class TouchCurveEngineTest {
         val upPkt = com.example.overlay.EvdevCoordMapper.buildSlot9UpPacket(restoreSlot = 0)
         assertEquals(5 * 24, upPkt.size)
 
-        // Verify standalone Test 2X packet includes BTN_TOUCH = 1/0 (and works in 32-bit 16B mode too)
+        // Verify standalone Test 2X packet includes BTN_TOUCH + BTN_TOOL_FINGER (and works in 32-bit 16B mode too)
         val testDown = com.example.overlay.EvdevCoordMapper.buildSlot9DownPacket(
             rawX = 448,
             rawY = 665,
@@ -373,21 +373,26 @@ class TouchCurveEngineTest {
             includeBtnTouch = true,
             is64Bit = false
         )
-        assertEquals(9 * 16, testDown.size)
+        assertEquals(10 * 16, testDown.size)
         val btnTouchEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(testDown, 5 * 16, is64Bit = false)
         assertEquals(Triple(0x01, 0x14a, 1), btnTouchEv)
+        val btnFingerEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(testDown, 6 * 16, is64Bit = false)
+        assertEquals(Triple(0x01, 0x145, 1), btnFingerEv)
 
-        // Verify QuickScope tunable slider keys round-trip cleanly
-        val updated = EngineConfig()
+        // Verify QuickScope tunable slider keys & default 28ms 60fps-safe hold round-trip cleanly
+        val defaultCfg = EngineConfig()
+        assertEquals(28, defaultCfg.quickScope.tapHoldMs)
+        assertEquals(com.example.model.QuickScopeInjectionMode.AUTO, defaultCfg.quickScope.injectionMode)
+        val updated = defaultCfg
             .withValue("qs_delay_ms", 4f)
-            .withValue("qs_hold_ms", 12f)
-            .withValue("qs_trigger_px", 2f)
+            .withValue("qs_hold_ms", 28f)
+            .withValue("qs_trigger_px", 3f)
             .withValue("qs_cooldown_ms", 180f)
         assertEquals(4f, updated.valueFor("qs_delay_ms"), 0.001f)
-        assertEquals(12f, updated.valueFor("qs_hold_ms"), 0.001f)
-        assertEquals(2f, updated.valueFor("qs_trigger_px"), 0.001f)
+        assertEquals(28f, updated.valueFor("qs_hold_ms"), 0.001f)
+        assertEquals(3f, updated.valueFor("qs_trigger_px"), 0.001f)
         assertEquals(180f, updated.valueFor("qs_cooldown_ms"), 0.001f)
         assertEquals(4, updated.quickScope.triggerDelayMs)
-        assertEquals(12, updated.quickScope.tapHoldMs)
+        assertEquals(28, updated.quickScope.tapHoldMs)
     }
 }

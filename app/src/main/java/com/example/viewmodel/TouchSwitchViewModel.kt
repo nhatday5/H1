@@ -185,6 +185,19 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         showToast("Tốc độ bật ngắm: $label (${delayMs}ms)")
     }
 
+    fun selectQuickScopeInjectionMode(mode: com.example.model.QuickScopeInjectionMode) {
+        mutateConfig("Kênh bơm chạm Bật Ngắm -> ${mode.label}") {
+            it.copy(quickScope = it.quickScope.copy(injectionMode = mode))
+        }
+        showToast("Kênh bơm chạm: ${mode.label}")
+    }
+
+    fun toggleQuickScopeTapFlash(enabled: Boolean) {
+        mutateConfig("Tia nháy tím kiểm chứng 2X -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(quickScope = it.quickScope.copy(showTapFlash = enabled))
+        }
+    }
+
     fun setTargetDpi(dpi: Int) {
         val clamped = dpi.coerceIn(120, 640)
         mutateConfig("DPI com.garena.ffvn -> $clamped") {

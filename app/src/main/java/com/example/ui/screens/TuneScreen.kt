@@ -94,6 +94,8 @@ fun TuneScreen(
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleQuickScopeAutoPreset: (Boolean) -> Unit,
     onApplyQuickScopeSpeed: (String, Int, Int, Int) -> Unit,
+    onSelectQuickScopeMode: (com.example.model.QuickScopeInjectionMode) -> Unit,
+    onToggleQuickScopeFlash: (Boolean) -> Unit,
     onSelectWeaponPreset: (WeaponPreset) -> Unit,
     onToggleStrafe: (Boolean) -> Unit,
     onToggleScopeMode: (Boolean) -> Unit,
@@ -257,13 +259,49 @@ fun TuneScreen(
                         }
                     }
 
-                    // Ultra-fast 1-tap timing speed chips
+                    // Synced Vùng bắn 100% coordinate indicator
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = "Nguồn tọa độ 100% từ Vùng bắn · Bắn(${(cfg.fireZone.centerX * 100).toInt()}%, ${(cfg.fireZone.centerY * 100).toInt()}%) · 2X(${(cfg.scopeConfig.zoneCenterX * 100).toInt()}%, ${(cfg.scopeConfig.zoneCenterY * 100).toInt()}%)",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Root Injection Engine Selector chips
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(
+                            items = com.example.model.QuickScopeInjectionMode.entries,
+                            key = { it.key }
+                        ) { mode ->
+                            val selected = qs.injectionMode == mode
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectQuickScopeMode(mode) },
+                                label = { Text(mode.shortLabel, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("qs_mode_${mode.key}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StatusPassGreen.copy(alpha = 0.22f),
+                                    selectedLabelColor = StatusPassGreen
+                                )
+                            )
+                        }
+                    }
+
+                    // Ultra-fast 1-tap timing speed chips (24-32ms hold for 100% 60fps Free Fire hit)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         val speeds = listOf(
-                            Triple("Siêu tốc 0ms", 0, 12) to 2,
-                            Triple("Chuẩn Đầu 6ms", 6, 14) to 3,
-                            Triple("Chắc Nhịp 12ms", 12, 16) to 4,
-                            Triple("Chạm Là Ngắm", 4, 14) to 0
+                            Triple("Siêu tốc 0ms", 0, 24) to 2,
+                            Triple("Chuẩn Đầu 4ms", 4, 28) to 3,
+                            Triple("Chắc Nhịp 10ms", 10, 32) to 4,
+                            Triple("Chạm Là Ngắm", 4, 28) to 0
                         )
                         items(items = speeds, key = { it.first.first }) { (spec, dragPx) ->
                             val (label, delayMs, holdMs) = spec
@@ -305,6 +343,34 @@ fun TuneScreen(
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = ScopeAccentPurple
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Nháy vòng tím 200ms kiểm chứng điểm bấm 2X",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Hiển thị điểm chạm không cản tay để đối chiếu với nút 2X",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = qs.showTapFlash,
+                            onCheckedChange = onToggleQuickScopeFlash,
+                            modifier = Modifier.testTag("qs_tap_flash_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = TelemetryCyan
                             )
                         )
                     }

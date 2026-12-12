@@ -22,6 +22,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -29,24 +30,33 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.TouchSwitchRepository
 import com.example.model.DaemonCombatPreset
 import com.example.model.DaemonPresetFactory
+import com.example.model.EngineConfig
+import com.example.model.QuickScopeInjectionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 
 /**
  * Floating Tactical Macro Bubble Service (SYSTEM_ALERT_WINDOW).
  *
+ * - Sources 100% of Fire & 2X Scope button coordinates directly from the user's calibrated
+ *   "Vùng bắn" DataStore (auto-loaded on service start + live synced with the app).
  * - Draggable 56dp circular HUD icon stays on top of Free Fire without stealing game touch focus.
- * - Single tap: Arms/Disarms Quick-Scope Mode (Lia bắn -> tự bật ngắm 2X siêu tốc + nạp preset Ống Ngắm).
- * - Tap "⚙ CHỈNH": Expands compact in-game control panel to adjust Quick-Scope delay (ms), hold (ms),
- *   trigger drag (px), pin the exact Fire & 2X Scope positions directly on top of Free Fire,
- *   test-tap 2X live, and switch 98-auto-dpi.sh presets!
+ * - Single tap: Arms/Disarms Quick-Scope Mode (lia lên nhẹ nút bắn → tự bấm nút 2X siêu tốc).
+ * - Tap "⚙ CHỈNH": Compact in-game control panel with live Vùng bắn coordinates, 1-tap injection
+ *   channel selector (Tự động / Input 1ms / Stylus 1ms / Evdev), Test 2X with 200ms visual purple
+ *   hit flash, live ms/px steppers, and 98-auto-dpi.sh quick presets.
  */
 class FloatingMacroService : Service() {
 
@@ -80,6 +90,7 @@ class FloatingMacroService : Service() {
 
     private lateinit var windowManager: WindowManager
     private lateinit var displayManager: DisplayManager
+    private lateinit var repository: TouchSwitchRepository
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var rootEngine: QuickScopeRootEngine? = null
 
@@ -88,23 +99,21 @@ class FloatingMacroService : Service() {
     private var panelRoot: LinearLayout? = null
     private var panelParams: WindowManager.LayoutParams? = null
 
-    // Draggable on-screen calibration pins placed directly over Free Fire buttons
-    private var firePinView: FrameLayout? = null
-    private var firePinParams: WindowManager.LayoutParams? = null
-    private var scopePinView: FrameLayout? = null
-    private var scopePinParams: WindowManager.LayoutParams? = null
-    private var pinsVisible = false
+    // Brief non-touchable purple flash ring to visually verify the exact tapped 2X pixel
+    private var flashView: View? = null
+    private var flashHideJob: Job? = null
 
     private var bubbleCircleView: FrameLayout? = null
     private var bubbleTitleText: TextView? = null
     private var bubbleSubText: TextView? = null
     private var panelStatusText: TextView? = null
+    private var panelCoordsText: TextView? = null
     private var panelDebugText: TextView? = null
     private var panelArmButton: TextView? = null
-    private var panelPinButton: TextView? = null
     private var panelDelayValue: TextView? = null
     private var panelHoldValue: TextView? = null
     private var panelDragValue: TextView? = null
+    private val panelModeButtons = LinkedHashMap<QuickScopeInjectionMode, TextView>()
 
     private var panelVisible = false
 
@@ -114,6 +123,7 @@ class FloatingMacroService : Service() {
         super.onCreate()
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        repository = TouchSwitchRepository(applicationContext)
         createNotificationChannel()
     }
 
@@ -135,7 +145,7 @@ class FloatingMacroService : Service() {
 
         if (bubbleRoot == null) {
             attachFloatingBubble()
-            startRootEngine()
+            syncSavedZoneConfigAndStartEngine()
             observeStateUpdates()
         }
 
@@ -156,6 +166,24 @@ class FloatingMacroService : Service() {
         super.onDestroy()
     }
 
+    /**
+     * Loads the exact saved "Vùng bắn" config from DataStore immediately so Fire & 2X coordinates
+     * are 100% accurate even if MainActivity was swiped away, then keeps observing updates.
+     */
+    private fun syncSavedZoneConfigAndStartEngine() {
+        uiScope.launch {
+            runCatching {
+                val persisted = repository.persistedState.first()
+                OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
+            }
+            startRootEngine()
+            // Keep syncing whenever user modifies Fire/Scope coords in Vùng bắn tab
+            repository.persistedState.collectLatest { persisted ->
+                OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
+            }
+        }
+    }
+
     private fun startAsForeground() {
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -172,7 +200,7 @@ class FloatingMacroService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("TouchSwitch · Icon Bật Ngắm Nhanh")
-            .setContentText("Chạm icon nổi để bật/tắt chế độ lia bắn tự bật ngắm 2X")
+            .setContentText("Lấy tọa độ trực tiếp từ Vùng bắn · Chạm icon nổi để bật/tắt 2X⚡")
             .setOngoing(true)
             .setContentIntent(openAppIntent)
             .addAction(0, "Tắt icon nổi", stopIntent)
@@ -200,10 +228,6 @@ class FloatingMacroService : Service() {
         }
     }
 
-    /**
-     * Safe across all Android versions (API 24-36) inside a non-visual Service context.
-     * Avoids Context.getDisplay() which throws UnsupportedOperationException on Android 11+ Services!
-     */
     private fun currentDisplayRotationDeg(): Int {
         val rot = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
         return when (rot) {
@@ -236,12 +260,66 @@ class FloatingMacroService : Service() {
     }
 
     private fun startRootEngine() {
+        if (rootEngine != null) return
         val engine = QuickScopeRootEngine(
+            apkPath = applicationInfo.sourceDir,
             rotationProvider = ::currentDisplayRotationDeg,
-            screenSizeProvider = ::currentScreenSizePx
+            screenSizeProvider = ::currentScreenSizePx,
+            onTapInjected = { nx, ny -> flashScopeHitMarker(nx, ny) }
         )
         rootEngine = engine
         engine.start()
+    }
+
+    /**
+     * Flashes a tiny non-touchable purple crosshair ring at (normX, normY) for 200ms so the user
+     * can visually verify on Free Fire that the tap hits dead-center on their calibrated 2X button.
+     */
+    private fun flashScopeHitMarker(normX: Float, normY: Float) {
+        uiScope.launch {
+            hideFlashMarker()
+            val (screenW, screenH) = currentScreenSizePx()
+            val sizePx = dp(34)
+            val params = WindowManager.LayoutParams(
+                sizePx,
+                sizePx,
+                overlayWindowType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = (normX * screenW - sizePx / 2f).toInt()
+                y = (normY * screenH - sizePx / 2f).toInt()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+
+            val marker = View(this@FloatingMacroService).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#66C084FC"))
+                    setStroke(dp(3), Color.parseColor("#FFF0ABFC"))
+                }
+            }
+            flashView = marker
+            runCatching { windowManager.addView(marker, params) }
+            flashHideJob?.cancel()
+            flashHideJob = uiScope.launch {
+                delay(200L)
+                hideFlashMarker()
+            }
+        }
+    }
+
+    private fun hideFlashMarker() {
+        flashHideJob?.cancel()
+        flashHideJob = null
+        flashView?.let { runCatching { windowManager.removeView(it) } }
+        flashView = null
     }
 
     private fun observeStateUpdates() {
@@ -249,6 +327,15 @@ class FloatingMacroService : Service() {
             OverlayRuntimeBridge.state.collectLatest { state ->
                 renderBubbleState(state)
                 renderPanelState(state)
+            }
+        }
+    }
+
+    private fun persistOverlayMutation(updated: EngineConfig) {
+        OverlayRuntimeBridge.emitOverlayConfigMutation(updated)
+        if (OverlayRuntimeBridge.onConfigMutatedFromOverlay == null) {
+            uiScope.launch {
+                runCatching { repository.saveConfig(updated) }
             }
         }
     }
@@ -277,7 +364,6 @@ class FloatingMacroService : Service() {
             gravity = Gravity.CENTER_HORIZONTAL
         }
 
-        // Main circular 56dp macro bubble
         val circle = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
             elevation = dp(8).toFloat()
@@ -306,7 +392,6 @@ class FloatingMacroService : Service() {
         innerCol.addView(subTv)
         circle.addView(innerCol)
 
-        // Tiny menu pill directly below bubble to open live ms / calibration / preset controls
         val menuPill = TextView(this).apply {
             text = "⚙ CHỈNH"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
@@ -327,7 +412,6 @@ class FloatingMacroService : Service() {
         container.addView(circle)
         container.addView(menuPill)
 
-        // Smooth drag + single-tap Quick-Scope toggle on the circular bubble
         var initX = 0
         var initY = 0
         var downRawX = 0f
@@ -397,7 +481,7 @@ class FloatingMacroService : Service() {
             rootEngine?.applyDaemonConfigAsync(nextCfg, targetPreset.label)
         }
 
-        OverlayRuntimeBridge.emitOverlayConfigMutation(nextCfg)
+        persistOverlayMutation(nextCfg)
     }
 
     private fun toggleControlPanel() {
@@ -416,7 +500,7 @@ class FloatingMacroService : Service() {
 
         val bParams = bubbleParams
         val params = WindowManager.LayoutParams(
-            dp(282),
+            dp(290),
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -425,7 +509,7 @@ class FloatingMacroService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = ((bParams?.x ?: dp(18)) + dp(68)).coerceAtLeast(dp(12))
-            y = (bParams?.y ?: dp(56)).coerceAtLeast(dp(16))
+            y = (bParams?.y ?: dp(48)).coerceAtLeast(dp(14))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -445,7 +529,7 @@ class FloatingMacroService : Service() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val headerTitle = TextView(this).apply {
-            text = "TouchSwitch · Bật Ngắm Nhanh"
+            text = "TouchSwitch · Macro Bật Ngắm"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#F8FAFC"))
@@ -472,11 +556,20 @@ class FloatingMacroService : Service() {
         panelStatusText = statusTv
         root.addView(statusTv)
 
+        val coordsTv = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.parseColor("#E9D5FF"))
+            setPadding(0, 0, 0, dp(2))
+        }
+        panelCoordsText = coordsTv
+        root.addView(coordsTv)
+
         val debugTv = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             typeface = Typeface.MONOSPACE
             setTextColor(Color.parseColor("#34D399"))
-            setPadding(0, 0, 0, dp(7))
+            setPadding(0, 0, 0, dp(6))
         }
         panelDebugText = debugTv
         root.addView(debugTv)
@@ -496,47 +589,66 @@ class FloatingMacroService : Service() {
         panelArmButton = armBtn
         root.addView(armBtn)
 
-        // Direct on-screen Pin 2X/Fire calibration + Live Test 2X button row
-        val calibRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-        }
-        val pinBtn = TextView(this).apply {
-            text = if (pinsVisible) "✓ Lưu vị trí" else "📍 Đặt nút 2X & Bắn"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#F8FAFC"))
-            gravity = Gravity.CENTER
-            setPadding(dp(6), dp(7), dp(6), dp(7))
-            background = roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#F59E0B"), 8f, 1)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.35f)
-            setOnClickListener { toggleCalibrationPins() }
-        }
-        panelPinButton = pinBtn
+        // Full-width prominent Test 2X button (flashes purple hit ring at calibrated Vùng bắn 2X spot)
         val testBtn = TextView(this).apply {
-            text = "⚡ Test 2X"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            text = "⚡ Test bấm nút 2X (nháy tím kiểm chứng)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#0B1220"))
             gravity = Gravity.CENTER
-            setPadding(dp(6), dp(7), dp(6), dp(7))
-            background = roundedBg(Color.parseColor("#38BDF8"), Color.parseColor("#7DD3FC"), 8f, 1)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f).apply {
-                marginStart = dp(6)
-            }
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = roundedBg(Color.parseColor("#38BDF8"), Color.parseColor("#7DD3FC"), 9f, 1)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(7) }
             setOnClickListener {
                 OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(lastStatus = "Đang test bấm vào tâm nút 2X...")
+                    it.copy(lastStatus = "Đang test bấm vào tâm 2X từ Vùng bắn...")
                 }
                 rootEngine?.fireTestScopeTap()
             }
         }
-        calibRow.addView(pinBtn)
-        calibRow.addView(testBtn)
-        root.addView(calibRow)
+        root.addView(testBtn)
+
+        // Injection Channel Selector (Tự động / Input 1ms / Stylus 1ms / Evdev)
+        val modeLabel = TextView(this).apply {
+            text = "Kênh bơm chạm Root (<1ms):"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, 0, 0, dp(3))
+        }
+        root.addView(modeLabel)
+
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(7) }
+        }
+        panelModeButtons.clear()
+        QuickScopeInjectionMode.entries.forEachIndexed { idx, mode ->
+            val btn = TextView(this).apply {
+                text = mode.shortLabel
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) marginStart = dp(4)
+                }
+                setOnClickListener {
+                    adjustQuickScope { it.copy(injectionMode = mode) }
+                    OverlayRuntimeBridge.updateFromOverlay {
+                        it.copy(lastStatus = "Kênh bơm chạm → ${mode.label}")
+                    }
+                }
+            }
+            panelModeButtons[mode] = btn
+            modeRow.addView(btn)
+        }
+        root.addView(modeRow)
 
         // Live Delay / Hold / TriggerDrag stepper rows
         val delayRow = buildStepperRow(
@@ -549,8 +661,8 @@ class FloatingMacroService : Service() {
 
         val holdRow = buildStepperRow(
             label = "Giữ chạm 2X",
-            onMinus = { adjustQuickScope { it.copy(tapHoldMs = (it.tapHoldMs - 2).coerceAtLeast(6)) } },
-            onPlus = { adjustQuickScope { it.copy(tapHoldMs = (it.tapHoldMs + 2).coerceAtMost(80)) } }
+            onMinus = { adjustQuickScope { it.copy(tapHoldMs = (it.tapHoldMs - 2).coerceAtLeast(8)) } },
+            onPlus = { adjustQuickScope { it.copy(tapHoldMs = (it.tapHoldMs + 2).coerceAtMost(100)) } }
         )
         panelHoldValue = holdRow.second
         root.addView(holdRow.first)
@@ -566,9 +678,9 @@ class FloatingMacroService : Service() {
         // Quick 98-auto-dpi.sh Preset Row
         val presetLabel = TextView(this).apply {
             text = "Nạp nhanh 59 khóa (98-auto-dpi.sh):"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, dp(5), 0, dp(4))
+            setPadding(0, dp(4), 0, dp(4))
         }
         root.addView(presetLabel)
 
@@ -620,179 +732,6 @@ class FloatingMacroService : Service() {
         panelVisible = true
         windowManager.addView(root, params)
         renderPanelState(OverlayRuntimeBridge.state.value)
-    }
-
-    /**
-     * Toggles two draggable crosshair pins directly on top of Free Fire so the user can place
-     * the red "BẮN" ring over their actual Fire button and the purple "2X" crosshair over their
-     * actual 2X Scope button with pixel-exact full-screen coordinates.
-     */
-    private fun toggleCalibrationPins() {
-        if (pinsVisible) {
-            hideCalibrationPins()
-            OverlayRuntimeBridge.updateFromOverlay {
-                it.copy(lastStatus = "Đã lưu vị trí nút Bắn & Ngắm 2X!")
-            }
-        } else {
-            showCalibrationPins()
-            OverlayRuntimeBridge.updateFromOverlay {
-                it.copy(lastStatus = "Kéo vòng đỏ vào nút BẮN, vòng tím vào nút 2X rồi bấm Lưu")
-            }
-        }
-        renderPanelState(OverlayRuntimeBridge.state.value)
-    }
-
-    private fun showCalibrationPins() {
-        if (pinsVisible) return
-        val cfg = OverlayRuntimeBridge.state.value.activeConfig
-        val (screenW, screenH) = currentScreenSizePx()
-
-        val firePair = createDraggableTargetPin(
-            label = "BẮN",
-            sizeDp = 64,
-            fillHex = "#55EF4444",
-            strokeHex = "#FFEF4444",
-            initNormX = cfg.fireZone.centerX,
-            initNormY = cfg.fireZone.centerY,
-            screenW = screenW,
-            screenH = screenH,
-            onPositionSaved = { nx, ny ->
-                val cur = OverlayRuntimeBridge.state.value.activeConfig
-                val updated = cur.copy(
-                    fireZone = cur.fireZone.copy(
-                        enabled = true,
-                        centerX = nx,
-                        centerY = ny
-                    )
-                )
-                OverlayRuntimeBridge.emitOverlayConfigMutation(updated)
-            }
-        )
-        firePinView = firePair.first
-        firePinParams = firePair.second
-        windowManager.addView(firePair.first, firePair.second)
-
-        val scopePair = createDraggableTargetPin(
-            label = "2X",
-            sizeDp = 56,
-            fillHex = "#66A855F7",
-            strokeHex = "#FFE9D5FF",
-            initNormX = cfg.scopeConfig.zoneCenterX,
-            initNormY = cfg.scopeConfig.zoneCenterY,
-            screenW = screenW,
-            screenH = screenH,
-            onPositionSaved = { nx, ny ->
-                val cur = OverlayRuntimeBridge.state.value.activeConfig
-                val updated = cur.copy(
-                    scopeConfig = cur.scopeConfig.copy(
-                        zoneCenterX = nx,
-                        zoneCenterY = ny
-                    )
-                )
-                OverlayRuntimeBridge.emitOverlayConfigMutation(updated)
-            }
-        )
-        scopePinView = scopePair.first
-        scopePinParams = scopePair.second
-        windowManager.addView(scopePair.first, scopePair.second)
-        pinsVisible = true
-    }
-
-    private fun createDraggableTargetPin(
-        label: String,
-        sizeDp: Int,
-        fillHex: String,
-        strokeHex: String,
-        initNormX: Float,
-        initNormY: Float,
-        screenW: Int,
-        screenH: Int,
-        onPositionSaved: (Float, Float) -> Unit
-    ): Pair<FrameLayout, WindowManager.LayoutParams> {
-        val sizePx = dp(sizeDp)
-        val params = WindowManager.LayoutParams(
-            sizePx,
-            sizePx,
-            overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (initNormX * screenW - sizePx / 2f).toInt()
-            y = (initNormY * screenH - sizePx / 2f).toInt()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-        }
-
-        val pin = FrameLayout(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor(fillHex))
-                setStroke(dp(3), Color.parseColor(strokeHex))
-            }
-            elevation = dp(12).toFloat()
-        }
-
-        val textView = TextView(this).apply {
-            text = "┼\n$label"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
-        pin.addView(textView)
-
-        var startX = 0
-        var startY = 0
-        var downRawX = 0f
-        var downRawY = 0f
-
-        pin.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    downRawX = event.rawX
-                    downRawY = event.rawY
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    params.x = startX + (event.rawX - downRawX).toInt()
-                    params.y = startY + (event.rawY - downRawY).toInt()
-                    runCatching { windowManager.updateViewLayout(pin, params) }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val (curW, curH) = currentScreenSizePx()
-                    val centerPxX = params.x + sizePx / 2f
-                    val centerPxY = params.y + sizePx / 2f
-                    val nx = (centerPxX / curW.toFloat()).coerceIn(0.02f, 0.98f)
-                    val ny = (centerPxY / curH.toFloat()).coerceIn(0.02f, 0.98f)
-                    onPositionSaved(nx, ny)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        return pin to params
-    }
-
-    private fun hideCalibrationPins() {
-        firePinView?.let { runCatching { windowManager.removeView(it) } }
-        scopePinView?.let { runCatching { windowManager.removeView(it) } }
-        firePinView = null
-        firePinParams = null
-        scopePinView = null
-        scopePinParams = null
-        pinsVisible = false
     }
 
     private fun buildStepperRow(
@@ -851,7 +790,7 @@ class FloatingMacroService : Service() {
     private fun adjustQuickScope(transform: (com.example.model.QuickScopeMacroConfig) -> com.example.model.QuickScopeMacroConfig) {
         val cur = OverlayRuntimeBridge.state.value.activeConfig
         val updated = cur.copy(quickScope = transform(cur.quickScope))
-        OverlayRuntimeBridge.emitOverlayConfigMutation(updated)
+        persistOverlayMutation(updated)
     }
 
     private fun applyPresetFromOverlay(preset: DaemonCombatPreset) {
@@ -865,7 +804,7 @@ class FloatingMacroService : Service() {
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
-        OverlayRuntimeBridge.emitOverlayConfigMutation(built)
+        persistOverlayMutation(built)
         rootEngine?.applyDaemonConfigAsync(built, preset.label)
     }
 
@@ -874,17 +813,18 @@ class FloatingMacroService : Service() {
         panelRoot = null
         panelParams = null
         panelStatusText = null
+        panelCoordsText = null
         panelDebugText = null
         panelArmButton = null
-        panelPinButton = null
         panelDelayValue = null
         panelHoldValue = null
         panelDragValue = null
+        panelModeButtons.clear()
         panelVisible = false
     }
 
     private fun removeOverlayViews() {
-        hideCalibrationPins()
+        hideFlashMarker()
         hideControlPanel()
         bubbleRoot?.let { runCatching { windowManager.removeView(it) } }
         bubbleRoot = null
@@ -916,18 +856,20 @@ class FloatingMacroService : Service() {
         val armed = state.quickScopeArmed
 
         panelStatusText?.text = "${state.lastStatus} · #${state.triggerCount}"
+        panelCoordsText?.text = String.format(
+            Locale.US,
+            "Vùng bắn: Bắn(%.0f%%,%.0f%%) · 2X(%.0f%%,%.0f%%)",
+            fz.centerX * 100f,
+            fz.centerY * 100f,
+            sc.zoneCenterX * 100f,
+            sc.zoneCenterY * 100f
+        )
         panelDebugText?.text = if (state.lastTouchDebug.isNotBlank()) {
             state.lastTouchDebug
         } else {
-            String.format(
-                java.util.Locale.US,
-                "Bắn(%.2f,%.2f) · 2X(%.2f,%.2f)",
-                fz.centerX,
-                fz.centerY,
-                sc.zoneCenterX,
-                sc.zoneCenterY
-            )
+            "Chạm nút bắn trong game để xem báo TRONG/NGOÀI vùng bắn"
         }
+
         panelArmButton?.apply {
             text = if (armed) "⚡ ĐANG BẬT: Lia bắn → Bật ngắm ${qs.triggerDelayMs}ms" else "BẬT CHẾ ĐỘ LIA BẮN TỰ NGẮM"
             setTextColor(if (armed) Color.parseColor("#0B1220") else Color.parseColor("#F8FAFC"))
@@ -938,16 +880,18 @@ class FloatingMacroService : Service() {
                 strokeDp = 1
             )
         }
-        panelPinButton?.apply {
-            text = if (pinsVisible) "✓ Lưu vị trí" else "📍 Đặt nút 2X & Bắn"
-            setTextColor(if (pinsVisible) Color.parseColor("#0B1220") else Color.parseColor("#F8FAFC"))
-            background = roundedBg(
-                fill = if (pinsVisible) Color.parseColor("#34D399") else Color.parseColor("#1E293B"),
-                stroke = if (pinsVisible) Color.parseColor("#6EE7B7") else Color.parseColor("#F59E0B"),
-                radiusDp = 8f,
+
+        panelModeButtons.forEach { (mode, btn) ->
+            val selected = qs.injectionMode == mode
+            btn.setTextColor(if (selected) Color.parseColor("#0B1220") else Color.parseColor("#CBD5E1"))
+            btn.background = roundedBg(
+                fill = if (selected) Color.parseColor("#34D399") else Color.parseColor("#1E293B"),
+                stroke = if (selected) Color.parseColor("#6EE7B7") else Color.parseColor("#475569"),
+                radiusDp = 7f,
                 strokeDp = 1
             )
         }
+
         panelDelayValue?.text = "${qs.triggerDelayMs}ms"
         panelHoldValue?.text = "${qs.tapHoldMs}ms"
         panelDragValue?.text = if (qs.triggerDragPx == 0) "0px" else "${qs.triggerDragPx}px"

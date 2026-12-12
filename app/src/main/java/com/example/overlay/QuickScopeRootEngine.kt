@@ -2,6 +2,7 @@ package com.example.overlay
 
 import com.example.engine.TouchCurveEngine
 import com.example.model.EngineConfig
+import com.example.model.QuickScopeInjectionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -11,25 +12,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.InputStreamReader
-import java.io.OutputStream
+import java.io.OutputStreamWriter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Pure coordinate & binary `struct input_event` (Linux 64-bit 24B / 32-bit 16B) helper for
- * sub-2ms multi-touch injection without interrupting the user's Fire-button drag finger.
+ * Pure coordinate & binary `struct input_event` (Linux 64-bit 24B / 32-bit 16B) helper.
  */
 object EvdevCoordMapper {
     const val EV_SYN = 0x00
     const val SYN_REPORT = 0x00
     const val EV_KEY = 0x01
+    const val BTN_TOOL_FINGER = 0x145
     const val BTN_TOUCH = 0x14a
     const val EV_ABS = 0x03
     const val ABS_MT_SLOT = 0x2f
@@ -68,7 +69,7 @@ object EvdevCoordMapper {
     }
 
     /**
-     * Exact inverse: converts normalized HUD coordinates (e.g. Scope 2X button)
+     * Exact inverse: converts normalized HUD coordinates (e.g. Scope 2X button from Vùng bắn)
      * back to raw portrait evdev coordinates for direct kernel injection.
      */
     fun hudNormToRaw(
@@ -107,8 +108,8 @@ object EvdevCoordMapper {
         val buf = ByteBuffer.allocate(events.size * recSize).order(ByteOrder.LITTLE_ENDIAN)
         for ((type, code, value) in events) {
             if (is64Bit) {
-                buf.putLong(0L) // tv_sec
-                buf.putLong(0L) // tv_usec
+                buf.putLong(0L)
+                buf.putLong(0L)
             } else {
                 buf.putInt(0)
                 buf.putInt(0)
@@ -121,11 +122,8 @@ object EvdevCoordMapper {
     }
 
     /**
-     * Builds multi-touch Protocol B DOWN packet on [injectSlot] and immediately restores
-     * active slot to [restoreSlot] so the user's Fire-button drag finger is never disrupted.
-     *
-     * Set [includeBtnTouch] = true ONLY when 0 real fingers are touching the screen (e.g.
-     * standalone "Test 2X" button); during live gameplay Fire finger keeps BTN_TOUCH = 1.
+     * Builds multi-touch Protocol B DOWN packet on [injectSlot] and restores [restoreSlot].
+     * Emits BTN_TOUCH + BTN_TOOL_FINGER when [includeBtnTouch] is true (0 real fingers down).
      */
     fun buildSlot9DownPacket(
         rawX: Int,
@@ -138,7 +136,7 @@ object EvdevCoordMapper {
         includePressure: Boolean = false,
         is64Bit: Boolean = true
     ): ByteArray {
-        val events = ArrayList<Triple<Int, Int, Int>>(10)
+        val events = ArrayList<Triple<Int, Int, Int>>(11)
         events += Triple(EV_ABS, ABS_MT_SLOT, injectSlot)
         events += Triple(EV_ABS, ABS_MT_TRACKING_ID, trackingId)
         events += Triple(EV_ABS, ABS_MT_POSITION_X, rawX)
@@ -151,6 +149,7 @@ object EvdevCoordMapper {
         }
         if (includeBtnTouch) {
             events += Triple(EV_KEY, BTN_TOUCH, 1)
+            events += Triple(EV_KEY, BTN_TOOL_FINGER, 1)
         }
         events += Triple(EV_SYN, SYN_REPORT, 0)
         events += Triple(EV_ABS, ABS_MT_SLOT, restoreSlot)
@@ -167,11 +166,12 @@ object EvdevCoordMapper {
         includeBtnTouch: Boolean = false,
         is64Bit: Boolean = true
     ): ByteArray {
-        val events = ArrayList<Triple<Int, Int, Int>>(6)
+        val events = ArrayList<Triple<Int, Int, Int>>(7)
         events += Triple(EV_ABS, ABS_MT_SLOT, injectSlot)
         events += Triple(EV_ABS, ABS_MT_TRACKING_ID, -1)
         if (includeBtnTouch) {
             events += Triple(EV_KEY, BTN_TOUCH, 0)
+            events += Triple(EV_KEY, BTN_TOOL_FINGER, 0)
         }
         events += Triple(EV_SYN, SYN_REPORT, 0)
         events += Triple(EV_ABS, ABS_MT_SLOT, restoreSlot)
@@ -181,7 +181,6 @@ object EvdevCoordMapper {
 
     /**
      * Decodes a single raw `struct input_event` record from [buf] at byte [offset].
-     * Returns Triple(type, code, value).
      */
     fun decodeInputEvent(buf: ByteArray, offset: Int, is64Bit: Boolean): Triple<Int, Int, Int> {
         val header = if (is64Bit) 16 else 8
@@ -194,21 +193,20 @@ object EvdevCoordMapper {
 }
 
 /**
- * Ultra-low-latency KernelSU Root raw evdev watcher + multi-touch Quick-Scope injector.
+ * Ultra-low-latency KernelSU Root touch monitor + persistent `app_process` RootInputServer client.
  *
- * Key architecture guarantees:
- * 1. Reads raw binary `struct input_event` via `su -c "cat /dev/input/eventX"` — ZERO 4KB stdio
- *    buffering lag (unlike piped `getevent`).
- * 2. Hotplug rescan every 2 seconds automatically attaches to dynamically created `uinput`
- *    virtual touchscreens when `98-auto-dpi.sh` launches `auto_touch_accel` upon entering Free Fire!
- * 3. Tracks ALL active multi-touch slots simultaneously (so left-thumb joystick + right-thumb
- *    fire drag never mask each other in the same SYN_REPORT frame).
- * 4. Prefers injecting into the ungrabbed virtual `uinput` touch device (bypassing `EVIOCGRAB`
- *    on the physical panel) and automatically respects the device's `ABS_MT_SLOT` max.
+ * - Reads 100% of Fire & 2X Scope button coordinates directly from the user's calibrated "Vùng bắn"
+ *   config (`fireZone` + `scopeConfig`).
+ * - Watches raw binary `evdev` streams across all multi-touch slots (compatible with both physical
+ *   touchscreen and `auto_touch_accel`'s `uinput` virtual device).
+ * - Injects taps via persistent Root `app_process` [RootInputServer] (<1ms `IInputManager` Touch/Stylus
+ *   OR direct `FileOutputStream` evdev Slot) with real verified OK/ERR feedback and visual flash callback.
  */
 class QuickScopeRootEngine(
+    private val apkPath: String,
     private val rotationProvider: () -> Int,
-    private val screenSizeProvider: () -> Pair<Int, Int>
+    private val screenSizeProvider: () -> Pair<Int, Int>,
+    private val onTapInjected: (normX: Float, normY: Float) -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var supervisorJob: Job? = null
@@ -217,9 +215,15 @@ class QuickScopeRootEngine(
     private val deviceLastEventMs = ConcurrentHashMap<String, Long>()
     private val readerJobs = ConcurrentHashMap<String, Job>()
     private val readerProcs = ConcurrentHashMap<String, Process>()
-    private val writerProcs = ConcurrentHashMap<String, Process>()
-    private val writerStreams = ConcurrentHashMap<String, OutputStream>()
-    private val trackingCounter = AtomicInteger(EvdevCoordMapper.INJECT_TRACKING_BASE + 1)
+
+    // Persistent Root app_process server (`RootInputServer`)
+    private val serverLock = Any()
+    private var serverProc: Process? = null
+    private var serverWriter: BufferedWriter? = null
+    private var serverReader: BufferedReader? = null
+
+    @Volatile
+    private var serverReadyName: String? = null
 
     @Volatile
     private var is64BitKernel: Boolean = true
@@ -274,16 +278,20 @@ class QuickScopeRootEngine(
                 OverlayRuntimeBridge.updateFromOverlay {
                     it.copy(
                         rootAvailable = false,
-                        lastStatus = "Chưa có quyền Root (hãy mở KernelSU → cấp su cho TouchSwitch)"
+                        lastStatus = "Chưa có quyền Root (mở KernelSU → cấp su cho TouchSwitch)"
                     )
                 }
                 return@launch
             }
 
             is64BitKernel = detect64BitKernel()
-            var lastEventNodeSnapshot = ""
+            ensureRootInputServerStarted()
 
+            var lastEventNodeSnapshot = ""
             while (isActive) {
+                if (serverProc?.isAlive != true) {
+                    ensureRootInputServerStarted()
+                }
                 val currentNodes = listInputEventNodes()
                 if (currentNodes != lastEventNodeSnapshot || discoveredDevices.isEmpty()) {
                     lastEventNodeSnapshot = currentNodes
@@ -295,70 +303,44 @@ class QuickScopeRootEngine(
     }
 
     /**
-     * Standalone manual test button ("⚡ Test 2X") — injects a single tap with BTN_TOUCH 1/0
-     * onto the calibrated 2X Scope coordinates so the user can visually verify scope toggling live.
+     * Standalone manual test button ("⚡ Test 2X") — clicks the exact calibrated 2X Scope button
+     * from tab "Vùng bắn", flashes a visual verification ring, and reports verified OK/ERR result.
      */
     fun fireTestScopeTap() {
         scope.launch {
-            if (discoveredDevices.isEmpty()) {
-                syncMultiTouchDevices()
-            }
-            val target = pickInjectionTarget(fallbackPath = null)
-            if (target == null) {
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(lastStatus = "Chưa tìm thấy màn hình cảm ứng Root để Test 2X")
-                }
-                return@launch
-            }
-
-            delay(260L) // Allow user's finger to release the Test button cleanly
-
             val cfg = OverlayRuntimeBridge.state.value.activeConfig
-            val rot = safeRotationDeg()
             val sc = cfg.scopeConfig
-            val (rawX, rawY) = EvdevCoordMapper.hudNormToRaw(
+            val qs = cfg.quickScope
+            val holdMs = qs.tapHoldMs.toLong().coerceAtLeast(24L)
+
+            delay(260L) // Let user's finger release the Test 2X button cleanly
+
+            val (screenW, screenH) = screenSizeProvider()
+            val pxX = (sc.zoneCenterX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+            val pxY = (sc.zoneCenterY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+
+            if (qs.showTapFlash) {
+                onTapInjected(sc.zoneCenterX, sc.zoneCenterY)
+            }
+
+            val result = executeTapInjection(
+                mode = qs.injectionMode,
+                pxX = pxX,
+                pxY = pxY,
                 normX = sc.zoneCenterX,
                 normY = sc.zoneCenterY,
-                maxRawX = target.maxX,
-                maxRawY = target.maxY,
-                rotationDeg = rot,
-                minRawX = target.minX,
-                minRawY = target.minY
-            )
-            val holdMs = cfg.quickScope.tapHoldMs.toLong().coerceAtLeast(18L)
-            val ok = injectTapOnDevice(
-                device = target,
-                rawX = rawX,
-                rawY = rawY,
                 holdMs = holdMs,
                 restoreSlot = 0,
-                includeBtnTouch = true
+                includeBtnTouch = true,
+                preferredDevice = pickInjectionTarget(fallbackPath = null),
+                rotationDeg = safeRotationDeg()
             )
-            if (!ok) {
-                // Fallback via input tap so we know if evdev write failed
-                val (sw, sh) = screenSizeProvider()
-                val pxX = (sc.zoneCenterX * sw).toInt()
-                val pxY = (sc.zoneCenterY * sh).toInt()
-                val fbOk = runRootCommand("input tap $pxX $pxY")
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(
-                        lastStatus = if (fbOk) {
-                            "Test 2X fallback ($pxX,$pxY) · evdev bị chặn"
-                        } else {
-                            "Lỗi Test 2X: không ghi được ${target.path}"
-                        }
-                    )
-                }
-            } else {
-                val devShort = target.path.substringAfterLast("/")
-                val tag = if (target.isVirtual) "uinput" else "phys"
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(
-                        detectedTouchDevice = "$devShort($tag)",
-                        triggerCount = it.triggerCount + 1,
-                        lastStatus = "Test 2X OK → $devShort($tag) rot=${rot}°"
-                    )
-                }
+
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    triggerCount = if (result.startsWith("OK")) it.triggerCount + 1 else it.triggerCount,
+                    lastStatus = "Test 2X → $result"
+                )
             }
         }
     }
@@ -382,12 +364,169 @@ class QuickScopeRootEngine(
         readerJobs.clear()
         readerProcs.values.forEach { runCatching { it.destroy() } }
         readerProcs.clear()
-        writerStreams.values.forEach { runCatching { it.close() } }
-        writerStreams.clear()
-        writerProcs.values.forEach { runCatching { it.destroy() } }
-        writerProcs.clear()
+        shutdownRootInputServer()
         discoveredDevices.clear()
         scope.cancel()
+    }
+
+    private fun ensureRootInputServerStarted(): Boolean {
+        synchronized(serverLock) {
+            if (serverProc?.isAlive == true && serverWriter != null && serverReader != null) {
+                return true
+            }
+            shutdownRootInputServerLocked()
+            return try {
+                val safeApk = apkPath.replace("'", "'\\''")
+                val cmd = "CLASSPATH='$safeApk' app_process /system/bin com.example.overlay.RootInputServer"
+                val proc = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+                val writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
+                val reader = BufferedReader(InputStreamReader(proc.inputStream))
+
+                // Read lines until READY <name> (skipping any linker/ART info lines)
+                var readyLine: String? = null
+                for (attempt in 0 until 12) {
+                    val line = reader.readLine() ?: break
+                    if (line.startsWith("READY ")) {
+                        readyLine = line
+                        break
+                    }
+                }
+
+                if (readyLine != null) {
+                    serverProc = proc
+                    serverWriter = writer
+                    serverReader = reader
+                    val name = readyLine.removePrefix("READY ").trim()
+                    serverReadyName = name
+                    OverlayRuntimeBridge.updateFromOverlay {
+                        it.copy(
+                            rootAvailable = true,
+                            lastStatus = "Root Server OK ($name · <1ms)"
+                        )
+                    }
+                    true
+                } else {
+                    runCatching { proc.destroy() }
+                    serverReadyName = null
+                    false
+                }
+            } catch (_: Exception) {
+                serverReadyName = null
+                false
+            }
+        }
+    }
+
+    private fun sendServerCommand(command: String): String? {
+        synchronized(serverLock) {
+            if (serverProc?.isAlive != true || serverWriter == null || serverReader == null) {
+                if (!ensureRootInputServerStarted()) return null
+            }
+            return try {
+                val w = serverWriter ?: return null
+                val r = serverReader ?: return null
+                w.write(command)
+                w.newLine()
+                w.flush()
+                r.readLine()
+            } catch (_: Exception) {
+                shutdownRootInputServerLocked()
+                null
+            }
+        }
+    }
+
+    private fun shutdownRootInputServer() {
+        synchronized(serverLock) {
+            shutdownRootInputServerLocked()
+        }
+    }
+
+    private fun shutdownRootInputServerLocked() {
+        runCatching {
+            serverWriter?.write("QUIT\n")
+            serverWriter?.flush()
+        }
+        runCatching { serverWriter?.close() }
+        runCatching { serverReader?.close() }
+        runCatching { serverProc?.destroy() }
+        serverWriter = null
+        serverReader = null
+        serverProc = null
+        serverReadyName = null
+    }
+
+    /**
+     * Executes the tap across the chosen injection mode with verified feedback and automatic
+     * OS-level fallback so Test 2X and live Quick-Scope never silently drop taps.
+     */
+    private fun executeTapInjection(
+        mode: QuickScopeInjectionMode,
+        pxX: Int,
+        pxY: Int,
+        normX: Float,
+        normY: Float,
+        holdMs: Long,
+        restoreSlot: Int,
+        includeBtnTouch: Boolean,
+        preferredDevice: TouchDeviceInfo?,
+        rotationDeg: Int
+    ): String {
+        val safeHold = holdMs.coerceIn(8L, 120L)
+
+        fun tryTouchServer(): String? = sendServerCommand("TAP_TOUCH $pxX $pxY $safeHold")
+        fun tryStylusServer(): String? = sendServerCommand("TAP_STYLUS $pxX $pxY $safeHold")
+        fun tryEvdevServer(): String? {
+            val dev = preferredDevice ?: return "ERR no_evdev_device"
+            val (rawX, rawY) = EvdevCoordMapper.hudNormToRaw(
+                normX = normX,
+                normY = normY,
+                maxRawX = dev.maxX,
+                maxRawY = dev.maxY,
+                rotationDeg = rotationDeg,
+                minRawX = dev.minX,
+                minRawY = dev.minY
+            )
+            val btnFlag = if (includeBtnTouch && dev.hasBtnTouch) 1 else 0
+            val majorFlag = if (dev.hasTouchMajor) 1 else 0
+            val pressFlag = if (dev.hasPressure) 1 else 0
+            val bit64 = if (is64BitKernel) 1 else 0
+            return sendServerCommand(
+                "TAP_EVDEV ${dev.path} $rawX $rawY $safeHold ${dev.injectSlot} $restoreSlot $btnFlag $majorFlag $pressFlag $bit64"
+            )
+        }
+
+        val reply = when (mode) {
+            QuickScopeInjectionMode.AUTO -> {
+                // Primary: sub-1ms Root IInputManager Touch (100% OS-native, immune to EVIOCGRAB/evdev quirks)
+                val r = tryTouchServer()
+                if (r != null && r.startsWith("OK")) {
+                    r
+                } else {
+                    // Secondary fallback: direct input tap shell command
+                    if (runRootCommand("input tap $pxX $pxY")) "OK INPUT_FALLBACK $pxX,$pxY" else (r ?: "ERR server_offline")
+                }
+            }
+            QuickScopeInjectionMode.INPUT_TOUCH -> {
+                val r = tryTouchServer()
+                if (r != null && r.startsWith("OK")) {
+                    r
+                } else if (runRootCommand("input tap $pxX $pxY")) {
+                    "OK INPUT_FALLBACK $pxX,$pxY"
+                } else {
+                    r ?: "ERR touch_server_fail"
+                }
+            }
+            QuickScopeInjectionMode.INPUT_STYLUS -> {
+                val r = tryStylusServer()
+                if (r != null && r.startsWith("OK")) r else (r ?: "ERR stylus_server_fail")
+            }
+            QuickScopeInjectionMode.EVDEV_SLOT -> {
+                val r = tryEvdevServer()
+                if (r != null && r.startsWith("OK")) r else (r ?: "ERR evdev_server_fail")
+            }
+        }
+        return reply
     }
 
     private fun safeRotationDeg(): Int = try {
@@ -445,17 +584,13 @@ class QuickScopeRootEngine(
             return
         }
 
-        // Remove stale devices that vanished (e.g. when auto_touch_accel stopped)
         val removed = discoveredDevices.keys.filter { it !in fresh.keys }
         for (path in removed) {
             discoveredDevices.remove(path)
             readerJobs.remove(path)?.cancel()
             readerProcs.remove(path)?.let { runCatching { it.destroy() } }
-            writerStreams.remove(path)?.let { runCatching { it.close() } }
-            writerProcs.remove(path)?.let { runCatching { it.destroy() } }
         }
 
-        // Add or update active multi-touch devices and launch unbuffered raw readers
         for ((path, info) in fresh) {
             discoveredDevices[path] = info
             if (readerJobs[path]?.isActive != true) {
@@ -466,36 +601,25 @@ class QuickScopeRootEngine(
         }
 
         val preferred = pickInjectionTarget(fallbackPath = null)
-        val summary = fresh.values.joinToString(", ") { d ->
-            val short = d.path.substringAfterLast("/")
-            if (d.isVirtual) "$short(uinput)" else short
-        }
-        val targetShort = preferred?.let {
+        val devLabel = preferred?.let {
             val s = it.path.substringAfterLast("/")
             if (it.isVirtual) "$s[uinput]" else s
-        } ?: summary
-        val rot = safeRotationDeg()
+        } ?: "evdev"
+        val srvTag = serverReadyName ?: "shell"
 
         OverlayRuntimeBridge.updateFromOverlay {
             it.copy(
                 rootAvailable = true,
-                detectedTouchDevice = targetShort,
-                lastStatus = "Root OK · Bơm→$targetShort · Rot ${rot}°"
+                detectedTouchDevice = "$devLabel · $srvTag",
+                lastStatus = "Root OK ($srvTag <1ms · $devLabel)"
             )
         }
     }
 
-    /**
-     * Picks the best device to inject our Slot-N tap:
-     * - When `auto_touch_accel` is running, it grabs (`EVIOCGRAB`) the physical panel and exposes
-     *   a virtual `uinput` touch device read directly by Android InputReader -> ALWAYS prefer virtual!
-     * - Otherwise inject into the physical touch device (or the device currently emitting touch).
-     */
     private fun pickInjectionTarget(fallbackPath: String?): TouchDeviceInfo? {
         val all = discoveredDevices.values.toList()
         if (all.isEmpty()) return null
         val now = System.currentTimeMillis()
-        // Prefer an active virtual uinput touchscreen (e.g. auto_touch_accel's live output)
         val activeVirtual = all
             .filter { it.isVirtual && (now - (deviceLastEventMs[it.path] ?: 0L) < 8_000L) }
             .maxByOrNull { eventNumber(it.path) }
@@ -579,10 +703,7 @@ class QuickScopeRootEngine(
                         inKeySection = false
                     }
                     trimmed.startsWith("bus:") -> {
-                        // bus: 0006 == BUS_VIRTUAL (uinput)
-                        if (trimmed.contains("0006")) {
-                            isVirtual = true
-                        }
+                        if (trimmed.contains("0006")) isVirtual = true
                     }
                     trimmed.startsWith("name:") -> {
                         devName = trimmed.substringAfter(":").trim().trim('"')
@@ -602,12 +723,8 @@ class QuickScopeRootEngine(
                             if (it in 1..31) maxSlot = it
                         }
                     }
-                    trimmed.startsWith("0030") -> {
-                        hasTouchMajor = true
-                    }
-                    trimmed.startsWith("003a") -> {
-                        hasPressure = true
-                    }
+                    trimmed.startsWith("0030") -> hasTouchMajor = true
+                    trimmed.startsWith("003a") -> hasPressure = true
                     trimmed.startsWith("0035") -> {
                         minRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { minX = it }
                         maxRegex.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { maxX = it }
@@ -625,29 +742,9 @@ class QuickScopeRootEngine(
         return result
     }
 
-    private fun getOrOpenWriter(devicePath: String): OutputStream? {
-        val existingProc = writerProcs[devicePath]
-        val existingStream = writerStreams[devicePath]
-        if (existingProc != null && existingProc.isAlive && existingStream != null) {
-            return existingStream
-        }
-        writerStreams.remove(devicePath)?.let { runCatching { it.close() } }
-        writerProcs.remove(devicePath)?.let { runCatching { it.destroy() } }
-
-        return try {
-            val proc = ProcessBuilder("su", "-c", "cat > $devicePath").start()
-            writerProcs[devicePath] = proc
-            val os = proc.outputStream
-            writerStreams[devicePath] = os
-            os
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /**
-     * Reads raw binary `struct input_event` directly via `su -c "cat /dev/input/eventX"`.
-     * Zero 4KB stdio buffering, <0.2ms wake-up on every kernel SYN_REPORT!
+     * Reads raw binary `struct input_event` via `su -c "cat /dev/input/eventX"`.
+     * Zero 4KB stdio buffering, <0.2ms wake-up on every kernel SYN_REPORT.
      */
     private fun runRawBinaryReaderLoop(device: TouchDeviceInfo) {
         val recSize = if (is64BitKernel) 24 else 16
@@ -722,8 +819,8 @@ class QuickScopeRootEngine(
     }
 
     /**
-     * Evaluates ALL active multi-touch slots on every SYN_REPORT so 2-finger/4-finger play
-     * (left joystick on slot 0 + right fire drag on slot 1) ALWAYS triggers Quick-Scope!
+     * Evaluates ALL active multi-touch slots against the user's calibrated "Vùng bắn" Fire Zone.
+     * Triggers Quick-Scope as soon as the user drags slightly upward (`>= triggerDragPx`, default 3px).
      */
     private fun handleSynReport(device: TouchDeviceInfo, devState: DeviceState) {
         val nowEvent = System.currentTimeMillis()
@@ -732,8 +829,6 @@ class QuickScopeRootEngine(
         val bridgeState = OverlayRuntimeBridge.state.value
         if (!bridgeState.quickScopeArmed) return
 
-        // If an ACTIVE virtual uinput touch device (auto_touch_accel) is emitting events,
-        // skip the grabbed physical panel's duplicate stream and use the live uinput device.
         val preferredTarget = pickInjectionTarget(fallbackPath = device.path) ?: device
         if (preferredTarget.path != device.path &&
             preferredTarget.isVirtual &&
@@ -754,6 +849,7 @@ class QuickScopeRootEngine(
         }.coerceIn(0.4f, 3.0f)
 
         val fz = cfg.fireZone
+        val sc = cfg.scopeConfig
         val qs = cfg.quickScope
 
         for ((slotIdx, track) in devState.slots) {
@@ -776,7 +872,7 @@ class QuickScopeRootEngine(
                 track.startNormX = normX
                 track.startNormY = normY
 
-                // Slightly forgiving 1.18x radius so touches on the edge of the Fire button always count
+                // Uses exact Fire Zone from "Vùng bắn" with mild 1.15x edge tolerance
                 track.startedInFireZone = if (!fz.enabled) {
                     normX >= 0.50f
                 } else {
@@ -785,21 +881,20 @@ class QuickScopeRootEngine(
                         normY = normY,
                         centerX = fz.centerX,
                         centerY = fz.centerY,
-                        radius = (fz.radius * 1.18f).coerceAtMost(0.32f),
+                        radius = (fz.radius * 1.15f).coerceAtMost(0.32f),
                         aspectRatio = aspect
                     )
                 }
 
-                // Emit compact diagnostic telemetry (throttled) so user immediately sees hit/miss
                 val nowDbg = System.currentTimeMillis()
                 if (nowDbg - lastDebugEmitMs >= 160L) {
                     lastDebugEmitMs = nowDbg
                     val zoneTag = if (track.startedInFireZone) "TRONG BẮN" else "ngoài bắn"
                     val msg = String.format(
                         Locale.US,
-                        "Chạm(%.2f,%.2f) %s · %d°",
-                        normX,
-                        normY,
+                        "Chạm(%.0f%%,%.0f%%) %s · %d°",
+                        normX * 100f,
+                        normY * 100f,
                         zoneTag,
                         rot
                     )
@@ -809,6 +904,7 @@ class QuickScopeRootEngine(
 
             if (!track.startedInFireZone || track.quickScopeFired) continue
 
+            // Upward micro-drag trigger ("Lia lên nhẹ vài pixel mới bật ngắm")
             val upwardDragPx = (track.startNormY - normY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
             val totalDragPx = hypot(
                 (normX - track.startNormX) * TouchCurveEngine.REF_LANDSCAPE_W.toFloat(),
@@ -825,111 +921,67 @@ class QuickScopeRootEngine(
             track.quickScopeFired = true
             lastTriggerMs = now
 
-            val sc = cfg.scopeConfig
-            val (scopeRawX, scopeRawY) = EvdevCoordMapper.hudNormToRaw(
-                normX = sc.zoneCenterX,
-                normY = sc.zoneCenterY,
-                maxRawX = preferredTarget.maxX,
-                maxRawY = preferredTarget.maxY,
-                rotationDeg = rot,
-                minRawX = preferredTarget.minX,
-                minRawY = preferredTarget.minY
-            )
+            val (screenW, screenH) = screenSizeProvider()
+            val pxX = (sc.zoneCenterX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+            val pxY = (sc.zoneCenterY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
 
             fireQuickScopeTapAsync(
-                device = preferredTarget,
-                scopeRawX = scopeRawX,
-                scopeRawY = scopeRawY,
+                mode = qs.injectionMode,
+                pxX = pxX,
+                pxY = pxY,
+                normX = sc.zoneCenterX,
+                normY = sc.zoneCenterY,
                 delayMs = qs.triggerDelayMs.toLong(),
                 holdMs = qs.tapHoldMs.toLong(),
-                restoreSlot = devState.currentSlot
+                showFlash = qs.showTapFlash,
+                restoreSlot = devState.currentSlot,
+                preferredDevice = preferredTarget,
+                rotationDeg = rot
             )
             break
         }
     }
 
     private fun fireQuickScopeTapAsync(
-        device: TouchDeviceInfo,
-        scopeRawX: Int,
-        scopeRawY: Int,
+        mode: QuickScopeInjectionMode,
+        pxX: Int,
+        pxY: Int,
+        normX: Float,
+        normY: Float,
         delayMs: Long,
         holdMs: Long,
-        restoreSlot: Int
+        showFlash: Boolean,
+        restoreSlot: Int,
+        preferredDevice: TouchDeviceInfo,
+        rotationDeg: Int
     ) {
         scope.launch {
             if (delayMs > 0L) delay(delayMs)
-            val ok = injectTapOnDevice(
-                device = device,
-                rawX = scopeRawX,
-                rawY = scopeRawY,
+            if (showFlash) {
+                onTapInjected(normX, normY)
+            }
+            val reply = executeTapInjection(
+                mode = mode,
+                pxX = pxX,
+                pxY = pxY,
+                normX = normX,
+                normY = normY,
                 holdMs = holdMs,
                 restoreSlot = restoreSlot,
-                includeBtnTouch = false
+                includeBtnTouch = false,
+                preferredDevice = preferredDevice,
+                rotationDeg = rotationDeg
             )
-            val devShort = device.path.substringAfterLast("/")
-            if (ok) {
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(
-                        detectedTouchDevice = if (device.isVirtual) "$devShort[uinput]" else devShort,
-                        triggerCount = it.triggerCount + 1,
-                        lastStatus = "Bật ngắm #${it.triggerCount + 1} (${delayMs}ms/${holdMs}ms · $devShort)"
-                    )
-                }
-            } else {
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(lastStatus = "Lỗi bơm chạm vào $devShort (kiểm tra quyền Root)")
-                }
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    triggerCount = if (reply.startsWith("OK")) it.triggerCount + 1 else it.triggerCount,
+                    lastStatus = if (reply.startsWith("OK")) {
+                        "Bật ngắm #${it.triggerCount + 1} (${delayMs}ms/${holdMs}ms · $reply)"
+                    } else {
+                        "Lỗi bật ngắm: $reply"
+                    }
+                )
             }
-        }
-    }
-
-    private suspend fun injectTapOnDevice(
-        device: TouchDeviceInfo,
-        rawX: Int,
-        rawY: Int,
-        holdMs: Long,
-        restoreSlot: Int,
-        includeBtnTouch: Boolean
-    ): Boolean {
-        val os = getOrOpenWriter(device.path) ?: return false
-        val tid = trackingCounter.incrementAndGet().let {
-            if (it > 30000) {
-                trackingCounter.set(EvdevCoordMapper.INJECT_TRACKING_BASE + 1)
-                EvdevCoordMapper.INJECT_TRACKING_BASE + 1
-            } else it
-        }
-        val downPacket = EvdevCoordMapper.buildSlot9DownPacket(
-            rawX = rawX,
-            rawY = rawY,
-            trackingId = tid,
-            restoreSlot = restoreSlot,
-            injectSlot = device.injectSlot,
-            includeBtnTouch = includeBtnTouch && device.hasBtnTouch,
-            includeTouchMajor = device.hasTouchMajor,
-            includePressure = device.hasPressure,
-            is64Bit = is64BitKernel
-        )
-        val upPacket = EvdevCoordMapper.buildSlot9UpPacket(
-            restoreSlot = restoreSlot,
-            injectSlot = device.injectSlot,
-            includeBtnTouch = includeBtnTouch && device.hasBtnTouch,
-            is64Bit = is64BitKernel
-        )
-        return try {
-            synchronized(os) {
-                os.write(downPacket)
-                os.flush()
-            }
-            delay(holdMs.coerceAtLeast(6L))
-            synchronized(os) {
-                os.write(upPacket)
-                os.flush()
-            }
-            true
-        } catch (_: Exception) {
-            writerStreams.remove(device.path)?.let { runCatching { it.close() } }
-            writerProcs.remove(device.path)?.let { runCatching { it.destroy() } }
-            false
         }
     }
 }

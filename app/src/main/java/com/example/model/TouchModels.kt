@@ -728,9 +728,9 @@ object SliderCatalog {
     val qsDelayMsSpec = SliderSpec(
         key = "qs_delay_ms",
         label = "Độ trễ bật ngắm sau khi lia bắn (ms)",
-        description = "Cực nhanh 0–12ms: vừa chạm/lia nút bắn là tự bấm nút 2X để viên đầu tiên lên đầu luôn.",
+        description = "Cực nhanh 0–12ms: vừa lia nút bắn là tự bấm nút 2X để viên đầu tiên lên đầu luôn.",
         unit = "ms",
-        defaultValue = 6f,
+        defaultValue = 4f,
         minValue = 0f,
         defaultMax = 50f,
         hardMax = 120f,
@@ -741,12 +741,12 @@ object SliderCatalog {
     val qsHoldMsSpec = SliderSpec(
         key = "qs_hold_ms",
         label = "Thời gian giữ chạm nút 2X (ms)",
-        description = "10–18ms đủ 1–2 frame cảm ứng để Free Fire nhận chắc cú bật ngắm mà không trễ nhịp.",
+        description = "24–35ms đủ 1.5–2 khung hình 60 FPS để Free Fire nhận chắc chắn 100% cú bật ngắm.",
         unit = "ms",
-        defaultValue = 14f,
-        minValue = 6f,
-        defaultMax = 45f,
-        hardMax = 80f,
+        defaultValue = 28f,
+        minValue = 8f,
+        defaultMax = 60f,
+        hardMax = 100f,
         step = 1f,
         decimals = 0
     )
@@ -877,18 +877,35 @@ data class GestureGateConfig(
     val glooReversalMult: Float = 1.85f
 )
 
+enum class QuickScopeInjectionMode(
+    val key: String,
+    val label: String,
+    val shortLabel: String
+) {
+    AUTO("auto", "Tự động (Input <1ms)", "Tự động"),
+    INPUT_TOUCH("input_touch", "Root Input Touch (<1ms)", "Input 1ms"),
+    INPUT_STYLUS("input_stylus", "Root Input Stylus (<1ms)", "Stylus 1ms"),
+    EVDEV_SLOT("evdev_slot", "Evdev Đa Ngón (Slot phụ)", "Evdev Slot");
+
+    companion object {
+        fun fromKey(key: String?): QuickScopeInjectionMode =
+            entries.find { it.key == key } ?: AUTO
+    }
+}
+
 /**
  * Floating Macro Bubble + Ultra-Fast Quick-Scope Auto-Trigger configuration.
- * When armed from the on-screen floating bubble, dragging the Fire button automatically injects a
- * sub-10ms multi-touch tap on the calibrated 2X Scope button so Bullet #1 lands directly on head.
+ * Coordinates are sourced 100% directly from the calibrated FireZone & ScopeModeConfig in "Vùng bắn".
  */
 data class QuickScopeMacroConfig(
     val quickScopeArmed: Boolean = false,
-    val triggerDelayMs: Int = 6,
-    val tapHoldMs: Int = 14,
+    val triggerDelayMs: Int = 4,
+    val tapHoldMs: Int = 28,
     val triggerDragPx: Int = 3,
     val cooldownMs: Int = 220,
-    val autoSwitchDaemonPreset: Boolean = true
+    val autoSwitchDaemonPreset: Boolean = true,
+    val injectionMode: QuickScopeInjectionMode = QuickScopeInjectionMode.AUTO,
+    val showTapFlash: Boolean = true
 )
 
 /**

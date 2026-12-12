@@ -258,6 +258,8 @@ private fun TouchSwitchTabContent(
             onToggleQuickScopeArmed = viewModel::toggleQuickScopeArmed,
             onToggleQuickScopeAutoPreset = viewModel::toggleQuickScopeAutoPreset,
             onApplyQuickScopeSpeed = viewModel::applyQuickScopeSpeedPreset,
+            onSelectQuickScopeMode = viewModel::selectQuickScopeInjectionMode,
+            onToggleQuickScopeFlash = viewModel::toggleQuickScopeTapFlash,
             onSelectWeaponPreset = viewModel::selectWeaponPreset,
             onToggleStrafe = viewModel::toggleStrafeMode,
             onToggleScopeMode = viewModel::toggleScopeModeEnabled,

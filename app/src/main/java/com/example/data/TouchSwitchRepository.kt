@@ -262,12 +262,15 @@ class TouchSwitchRepository(private val context: Context) {
         })
         put("quickScope", JSONObject().apply {
             val qs = c.quickScope
+            put("qsSchemaVersion", 2)
             put("quickScopeArmed", qs.quickScopeArmed)
             put("triggerDelayMs", qs.triggerDelayMs)
             put("tapHoldMs", qs.tapHoldMs)
             put("triggerDragPx", qs.triggerDragPx)
             put("cooldownMs", qs.cooldownMs)
             put("autoSwitchDaemonPreset", qs.autoSwitchDaemonPreset)
+            put("injectionMode", qs.injectionMode.key)
+            put("showTapFlash", qs.showTapFlash)
         })
     }
 
@@ -379,13 +382,18 @@ class TouchSwitchRepository(private val context: Context) {
 
         val qsObj = obj.optJSONObject("quickScope")
         val quickScope = if (qsObj != null) {
+            val qsVer = qsObj.optInt("qsSchemaVersion", 1)
+            val savedHold = qsObj.optInt("tapHoldMs", 28)
+            val effectiveHold = if (qsVer < 2 && savedHold < 22) 28 else savedHold.coerceIn(8, 100)
             QuickScopeMacroConfig(
                 quickScopeArmed = qsObj.optBoolean("quickScopeArmed", false),
-                triggerDelayMs = qsObj.optInt("triggerDelayMs", 6).coerceIn(0, 120),
-                tapHoldMs = qsObj.optInt("tapHoldMs", 14).coerceIn(6, 80),
+                triggerDelayMs = qsObj.optInt("triggerDelayMs", 4).coerceIn(0, 120),
+                tapHoldMs = effectiveHold,
                 triggerDragPx = qsObj.optInt("triggerDragPx", 3).coerceIn(0, 48),
                 cooldownMs = qsObj.optInt("cooldownMs", 220).coerceIn(80, 800),
-                autoSwitchDaemonPreset = qsObj.optBoolean("autoSwitchDaemonPreset", true)
+                autoSwitchDaemonPreset = qsObj.optBoolean("autoSwitchDaemonPreset", true),
+                injectionMode = com.example.model.QuickScopeInjectionMode.fromKey(qsObj.optString("injectionMode", "auto")),
+                showTapFlash = qsObj.optBoolean("showTapFlash", true)
             )
         } else QuickScopeMacroConfig()
 
