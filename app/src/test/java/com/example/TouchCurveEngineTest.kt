@@ -477,4 +477,38 @@ class TouchCurveEngineTest {
         assertEquals(Triple(0x03, 0x36, 1480), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 2 * 24, is64Bit = true))
         assertEquals(Triple(0x03, 0x2f, 0), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 4 * 24, is64Bit = true))
     }
+
+    @Test
+    fun unifiedMasterControlsAndNoRootAdvisorValidate() {
+        val base = EngineConfig()
+        val lowLift = com.example.model.UnifiedTuningMapper.applyMasterLift(base, 20)
+        val highLift = com.example.model.UnifiedTuningMapper.applyMasterLift(base, 90)
+        assertTrue(lowLift.gMid < highLift.gMid)
+        assertTrue(lowLift.scopeConfig.baseGain < highLift.scopeConfig.baseGain)
+
+        val lowSteady = com.example.model.UnifiedTuningMapper.applyMasterSteady(base, 15)
+        val highSteady = com.example.model.UnifiedTuningMapper.applyMasterSteady(base, 90)
+        assertTrue(lowSteady.syncSpeed > highSteady.syncSpeed)
+        assertTrue(lowSteady.daemon.sustainDownDamp > highSteady.daemon.sustainDownDamp)
+        assertTrue(lowSteady.daemon.sustainUpClamp < highSteady.daemon.sustainUpClamp)
+
+        val rec = com.example.model.NoRootSensitivityAdvisor.compute(highLift)
+        assertTrue(rec.general in 145..200)
+        assertTrue(rec.redDot in 140..200)
+        assertTrue(rec.scope2x in 135..200)
+        assertTrue(rec.fireButtonPct in 40..58)
+        assertTrue(rec.recommendedSmallestWidthDp in 440..600)
+
+        val adbCmd = com.example.model.NoRootSensitivityAdvisor.generateNoRootAdbCommand(highLift)
+        assertTrue(adbCmd.contains("adb shell settings put system pointer_speed 7"))
+        assertTrue(adbCmd.contains("adb shell wm density"))
+        assertFalse(adbCmd.contains("su -c"))
+
+        assertEquals(6, com.example.model.FormulaGuideCatalog.guides.size)
+        for (guide in com.example.model.FormulaGuideCatalog.guides) {
+            assertTrue(guide.plainExplanation.isNotBlank())
+            assertTrue(guide.exampleScenario.isNotBlank())
+            assertTrue(guide.keyBreakdown.isNotEmpty())
+        }
+    }
 }

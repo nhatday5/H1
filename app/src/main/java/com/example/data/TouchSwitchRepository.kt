@@ -87,6 +87,12 @@ class TouchSwitchRepository(private val context: Context) {
         val COMPACT_SLIDERS = booleanPreferencesKey("compact_sliders")
         val SHOW_COMMAND_LOG = booleanPreferencesKey("show_command_log")
         val SHOW_DEFAULT_HUD = booleanPreferencesKey("show_default_hud")
+        val EXECUTION_MODE = stringPreferencesKey("execution_mode")
+        val HAS_EXPLICIT_MODE_CHOICE = booleanPreferencesKey("has_explicit_mode_choice")
+        val NOROOT_CROSSHAIR_ENABLED = booleanPreferencesKey("noroot_crosshair_enabled")
+        val NOROOT_CROSSHAIR_STYLE = stringPreferencesKey("noroot_crosshair_style")
+        val NOROOT_CROSSHAIR_SIZE = stringPreferencesKey("noroot_crosshair_size")
+        val NOROOT_DRAG_GUIDE_ENABLED = booleanPreferencesKey("noroot_drag_guide_enabled")
     }
 
     val persistedState: Flow<PersistedAppState> = context.touchSwitchDataStore.data.map { prefs ->
@@ -97,15 +103,29 @@ class TouchSwitchRepository(private val context: Context) {
             ?: PersistedAppState.defaultProfiles()
 
         val accent = AccentTheme.entries.find { it.key == prefs[Keys.ACCENT_THEME] }
-            ?: AccentTheme.AMBER
+            ?: AccentTheme.SKY
         val bg = BackgroundStyle.entries.find { it.key == prefs[Keys.BG_STYLE] }
             ?: BackgroundStyle.NAVY
+        val execMode = com.example.model.DeviceExecutionMode.entries.find { it.key == prefs[Keys.EXECUTION_MODE] }
+            ?: com.example.model.DeviceExecutionMode.ROOT
+        val crosshairStyle = com.example.model.CrosshairStyle.entries.find { it.key == prefs[Keys.NOROOT_CROSSHAIR_STYLE] }
+            ?: com.example.model.CrosshairStyle.RING_DOT
+        val crosshairSize = prefs[Keys.NOROOT_CROSSHAIR_SIZE]?.toIntOrNull()?.coerceIn(10, 36) ?: 18
+
         val uiSettings = UiSettings(
             accentTheme = accent,
             backgroundStyle = bg,
             compactSliders = prefs[Keys.COMPACT_SLIDERS] ?: false,
-            showCommandLog = prefs[Keys.SHOW_COMMAND_LOG] ?: true,
-            showDefaultHudBackground = prefs[Keys.SHOW_DEFAULT_HUD] ?: true
+            showCommandLog = prefs[Keys.SHOW_COMMAND_LOG] ?: false,
+            showDefaultHudBackground = prefs[Keys.SHOW_DEFAULT_HUD] ?: true,
+            executionMode = execMode,
+            hasExplicitModeChoice = prefs[Keys.HAS_EXPLICIT_MODE_CHOICE] ?: false,
+            noRootToolkit = com.example.model.NoRootToolkitConfig(
+                crosshairEnabled = prefs[Keys.NOROOT_CROSSHAIR_ENABLED] ?: false,
+                crosshairStyle = crosshairStyle,
+                crosshairSizeDp = crosshairSize,
+                dragGuideEnabled = prefs[Keys.NOROOT_DRAG_GUIDE_ENABLED] ?: false
+            )
         )
 
         PersistedAppState(
@@ -137,6 +157,12 @@ class TouchSwitchRepository(private val context: Context) {
             prefs[Keys.COMPACT_SLIDERS] = settings.compactSliders
             prefs[Keys.SHOW_COMMAND_LOG] = settings.showCommandLog
             prefs[Keys.SHOW_DEFAULT_HUD] = settings.showDefaultHudBackground
+            prefs[Keys.EXECUTION_MODE] = settings.executionMode.key
+            prefs[Keys.HAS_EXPLICIT_MODE_CHOICE] = settings.hasExplicitModeChoice
+            prefs[Keys.NOROOT_CROSSHAIR_ENABLED] = settings.noRootToolkit.crosshairEnabled
+            prefs[Keys.NOROOT_CROSSHAIR_STYLE] = settings.noRootToolkit.crosshairStyle.key
+            prefs[Keys.NOROOT_CROSSHAIR_SIZE] = settings.noRootToolkit.crosshairSizeDp.toString()
+            prefs[Keys.NOROOT_DRAG_GUIDE_ENABLED] = settings.noRootToolkit.dragGuideEnabled
         }
     }
 

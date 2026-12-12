@@ -11,9 +11,11 @@ import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
 import com.example.model.CalibrationTarget
 import com.example.model.ConflictWarning
+import com.example.model.CrosshairStyle
 import com.example.model.CustomModuleId
 import com.example.model.DaemonCombatPreset
 import com.example.model.DaemonPresetFactory
+import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.GainSample
@@ -25,11 +27,13 @@ import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
 import com.example.model.UiSettings
+import com.example.model.UnifiedTuningMapper
 import com.example.model.WeaponPreset
 import com.example.overlay.DaemonRootStatus
 import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
 import com.example.overlay.RootDaemonSync
+import com.example.overlay.TouchAssistAccessibilityService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,7 +91,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             viewModelScope.launch { repository.saveConfig(overlayCfg) }
-            if (overlayCfg.daemon.autoApplyDaemonRoot) {
+            if (overlayCfg.daemon.autoApplyDaemonRoot && _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT) {
                 scheduleRootAutoApply(overlayCfg, "Icon nổi")
             }
         }
@@ -95,6 +99,11 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             repository.persistedState.collect { persisted ->
                 OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
+                OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+                    mode = persisted.uiSettings.executionMode,
+                    noRootToolkit = persisted.uiSettings.noRootToolkit,
+                    accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
+                )
                 _uiState.update { current ->
                     current.copy(
                         isLoaded = true,
@@ -114,6 +123,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        refreshAccessibilityStatus()
         refreshDaemonRootStatus()
     }
 
@@ -167,12 +177,13 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         appendLog("Preset 59 khóa -> ${preset.label} (g_mid=${TouchCurveEngine.fmt(built.gMid)}, v_mid=${built.syncSpeed.toInt()}, sấy=${TouchCurveEngine.fmt(built.sustainUpGain)}, damp=${TouchCurveEngine.fmt(built.daemon.sustainDownDamp)})")
-        showToast("Đã chọn ${preset.label}" + if (built.daemon.autoApplyDaemonRoot) " · Đang tự nạp Root..." else "")
+        val isRootMode = _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT
+        showToast("Đã chọn ${preset.label}" + if (isRootMode && built.daemon.autoApplyDaemonRoot) " · Đang tự nạp Root..." else "")
         viewModelScope.launch {
             repository.saveConfig(built)
             if (capsChanged) repository.saveMaxCaps(caps)
         }
-        if (built.daemon.autoApplyDaemonRoot) {
+        if (isRootMode && built.daemon.autoApplyDaemonRoot) {
             scheduleRootAutoApply(built, preset.label)
         }
     }
@@ -204,7 +215,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             repository.saveConfig(updated)
             if (capsChanged) repository.saveMaxCaps(caps)
         }
-        if (updated.daemon.autoApplyDaemonRoot) {
+        if (_uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && updated.daemon.autoApplyDaemonRoot) {
             scheduleRootAutoApply(updated, "Mức ${tier.label}")
         }
     }
@@ -223,6 +234,100 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         showToast(if (enabled) "Đã bật tự động nạp thẳng qua Root" else "Đã tắt tự nạp Root (chỉ xuất lệnh thủ công)")
     }
 
+    fun selectExecutionMode(mode: DeviceExecutionMode) {
+        updateUiSettings { it.copy(executionMode = mode, hasExplicitModeChoice = true) }
+        appendLog("Chế độ thiết bị -> ${mode.label}")
+        showToast("Đã chuyển sang ${mode.label}")
+        if (mode == DeviceExecutionMode.ROOT) {
+            refreshDaemonRootStatus()
+        } else {
+            refreshAccessibilityStatus()
+        }
+    }
+
+    fun refreshAccessibilityStatus() {
+        val connected = TouchAssistAccessibilityService.isConnected() ||
+            TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
+        val settings = _uiState.value.uiSettings
+        OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+            mode = settings.executionMode,
+            noRootToolkit = settings.noRootToolkit,
+            accessibilityConnected = connected
+        )
+    }
+
+    fun toggleNoRootCrosshair(enabled: Boolean) {
+        updateUiSettings {
+            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairEnabled = enabled))
+        }
+        showToast(if (enabled) "Đã bật Tâm Ngắm Nổi (hoạt động cùng Icon Nổi)" else "Đã tắt Tâm Ngắm Nổi")
+    }
+
+    fun setCrosshairStyle(style: CrosshairStyle) {
+        updateUiSettings {
+            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairStyle = style))
+        }
+    }
+
+    fun setCrosshairSize(sizeDp: Int) {
+        updateUiSettings {
+            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairSizeDp = sizeDp.coerceIn(10, 36)))
+        }
+    }
+
+    fun toggleNoRootDragGuide(enabled: Boolean) {
+        updateUiSettings {
+            it.copy(noRootToolkit = it.noRootToolkit.copy(dragGuideEnabled = enabled))
+        }
+        showToast(if (enabled) "Đã bật Vạch dẫn kéo đầu trên nút Bắn" else "Đã tắt Vạch dẫn kéo đầu")
+    }
+
+    fun updateMasterLift(pct: Int) {
+        applyUnifiedTransform("Lực kéo tổng -> $pct%") { UnifiedTuningMapper.applyMasterLift(it, pct) }
+    }
+
+    fun updateMasterSteady(pct: Int) {
+        applyUnifiedTransform("Chống tụt & Sấy đều -> $pct%") { UnifiedTuningMapper.applyMasterSteady(it, pct) }
+    }
+
+    fun updateMasterStrafe(pct: Int) {
+        applyUnifiedTransform("Bám địch chạy chéo -> $pct%") { UnifiedTuningMapper.applyMasterStrafe(it, pct) }
+    }
+
+    fun updateMasterGlooReflex(pct: Int) {
+        applyUnifiedTransform("Đặt keo & Phản xạ 2X -> $pct%") { UnifiedTuningMapper.applyMasterGlooReflex(it, pct) }
+    }
+
+    private fun applyUnifiedTransform(logEntry: String, transform: (EngineConfig) -> EngineConfig) {
+        val updated = transform(_uiState.value.config)
+        val caps = _uiState.value.maxCaps.toMutableMap()
+        var capsChanged = false
+        for (spec in SliderCatalog.allSpecs) {
+            val v = updated.valueFor(spec.key)
+            val cap = caps[spec.key] ?: spec.defaultMax
+            if (v > cap) {
+                caps[spec.key] = v.coerceAtMost(spec.hardMax)
+                capsChanged = true
+            }
+        }
+        OverlayRuntimeBridge.syncConfigFromApp(updated)
+        _uiState.update {
+            it.copy(
+                config = updated,
+                maxCaps = caps,
+                conflicts = TouchCurveEngine.evaluateConflicts(updated)
+            )
+        }
+        appendLog(logEntry)
+        viewModelScope.launch {
+            repository.saveConfig(updated)
+            if (capsChanged) repository.saveMaxCaps(caps)
+        }
+        if (updated.daemon.autoApplyDaemonRoot && _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT) {
+            scheduleRootAutoApply(updated, logEntry)
+        }
+    }
+
     fun refreshDaemonRootStatus() {
         viewModelScope.launch {
             _uiState.update {
@@ -231,6 +336,11 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             val status = RootDaemonSync.queryDaemonStatus()
             _uiState.update { it.copy(daemonRootStatus = status) }
             appendLog("[Root Status] ${status.statusSummary}")
+            // Smart first-launch fallback: if device has no Root and user hasn't picked a mode, switch to No-Root cleanly
+            val curSettings = _uiState.value.uiSettings
+            if (status.rootAvailable == false && !curSettings.hasExplicitModeChoice && curSettings.executionMode == DeviceExecutionMode.ROOT) {
+                updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
+            }
         }
     }
 
@@ -884,6 +994,11 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun updateUiSettings(transform: (UiSettings) -> UiSettings) {
         val updated = transform(_uiState.value.uiSettings)
         _uiState.update { it.copy(uiSettings = updated) }
+        OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+            mode = updated.executionMode,
+            noRootToolkit = updated.noRootToolkit,
+            accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
+        )
         viewModelScope.launch { repository.saveUiSettings(updated) }
     }
 
@@ -932,7 +1047,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             repository.saveConfig(profile.config)
             if (capsChanged) repository.saveMaxCaps(caps)
         }
-        if (profile.config.daemon.autoApplyDaemonRoot) {
+        if (_uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && profile.config.daemon.autoApplyDaemonRoot) {
             scheduleRootAutoApply(profile.config, profile.name)
         }
     }
@@ -968,7 +1083,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (logEntry != null) appendLog(logEntry)
         viewModelScope.launch { repository.saveConfig(updated) }
-        if (triggerRootSync && updated.daemon.autoApplyDaemonRoot) {
+        if (triggerRootSync && updated.daemon.autoApplyDaemonRoot && _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT) {
             scheduleRootAutoApply(updated, logEntry ?: "Tinh chỉnh")
         }
     }

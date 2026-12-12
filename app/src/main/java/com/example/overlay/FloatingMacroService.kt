@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Typeface
@@ -31,9 +33,12 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.TouchSwitchRepository
+import com.example.model.CrosshairStyle
 import com.example.model.DaemonCombatPreset
 import com.example.model.DaemonPresetFactory
+import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
+import com.example.model.NoRootToolkitConfig
 import com.example.model.QuickScopeInjectionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +107,10 @@ class FloatingMacroService : Service() {
     // Brief non-touchable purple flash ring to visually verify the exact tapped 2X pixel
     private var flashView: View? = null
     private var flashHideJob: Job? = null
+
+    // No-Root & Universal non-touchable visual assists (Center Crosshair + Fire-Zone Drag Guide)
+    private var crosshairView: CrosshairOverlayView? = null
+    private var dragGuideView: DragGuideOverlayView? = null
 
     private var bubbleCircleView: FrameLayout? = null
     private var bubbleTitleText: TextView? = null
@@ -174,14 +183,44 @@ class FloatingMacroService : Service() {
      */
     private fun syncSavedZoneConfigAndStartEngine() {
         uiScope.launch {
+            var initialMode = DeviceExecutionMode.ROOT
             runCatching {
                 val persisted = repository.persistedState.first()
+                initialMode = persisted.uiSettings.executionMode
                 OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
+                OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+                    mode = persisted.uiSettings.executionMode,
+                    noRootToolkit = persisted.uiSettings.noRootToolkit,
+                    accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(applicationContext)
+                )
             }
-            startRootEngine()
-            // Keep syncing whenever user modifies Fire/Scope coords in Vùng bắn tab
+            if (initialMode == DeviceExecutionMode.ROOT) {
+                startRootEngine()
+            } else {
+                OverlayRuntimeBridge.updateFromOverlay {
+                    it.copy(
+                        lastStatus = if (TouchAssistAccessibilityService.isConnected()) {
+                            "Không Root · Trợ năng sẵn sàng"
+                        } else {
+                            "Không Root · Chưa bật Trợ năng (Tâm nổi vẫn chạy)"
+                        }
+                    )
+                }
+            }
+            // Keep syncing whenever user modifies settings, mode, or Fire/Scope coords in the app
             repository.persistedState.collectLatest { persisted ->
                 OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
+                OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+                    mode = persisted.uiSettings.executionMode,
+                    noRootToolkit = persisted.uiSettings.noRootToolkit,
+                    accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(applicationContext)
+                )
+                if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT) {
+                    if (rootEngine == null) startRootEngine()
+                } else {
+                    rootEngine?.stop()
+                    rootEngine = null
+                }
             }
         }
     }
@@ -329,6 +368,159 @@ class FloatingMacroService : Service() {
             OverlayRuntimeBridge.state.collectLatest { state ->
                 renderBubbleState(state)
                 renderPanelState(state)
+                syncCrosshairOverlay(state.noRootToolkit)
+                syncDragGuideOverlay(state)
+            }
+        }
+    }
+
+    private fun syncCrosshairOverlay(toolkit: NoRootToolkitConfig) {
+        if (!toolkit.crosshairEnabled) {
+            crosshairView?.let { runCatching { windowManager.removeView(it) } }
+            crosshairView = null
+            return
+        }
+        val sizePx = dp((toolkit.crosshairSizeDp * 2 + 12).coerceIn(32, 88))
+        val existing = crosshairView
+        if (existing != null) {
+            existing.updateConfig(toolkit.crosshairStyle, dp(toolkit.crosshairSizeDp).toFloat())
+            return
+        }
+        val params = WindowManager.LayoutParams(
+            sizePx,
+            sizePx,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val view = CrosshairOverlayView(this, toolkit.crosshairStyle, dp(toolkit.crosshairSizeDp).toFloat())
+        crosshairView = view
+        runCatching { windowManager.addView(view, params) }
+    }
+
+    private fun syncDragGuideOverlay(state: OverlayRuntimeState) {
+        if (!state.noRootToolkit.dragGuideEnabled) {
+            dragGuideView?.let { runCatching { windowManager.removeView(it) } }
+            dragGuideView = null
+            return
+        }
+        val (screenW, screenH) = currentScreenSizePx()
+        val fz = state.activeConfig.fireZone
+        val guideW = dp(44)
+        val guideH = dp(132)
+        val targetX = (fz.centerX * screenW - guideW / 2f).toInt()
+        val targetY = (fz.centerY * screenH - guideH + dp(18)).toInt().coerceAtLeast(0)
+
+        val existing = dragGuideView
+        if (existing != null) {
+            val lp = existing.layoutParams as? WindowManager.LayoutParams
+            if (lp != null && (lp.x != targetX || lp.y != targetY)) {
+                lp.x = targetX
+                lp.y = targetY
+                runCatching { windowManager.updateViewLayout(existing, lp) }
+            }
+            return
+        }
+
+        val params = WindowManager.LayoutParams(
+            guideW,
+            guideH,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = targetX
+            y = targetY
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        val view = DragGuideOverlayView(this)
+        dragGuideView = view
+        runCatching { windowManager.addView(view, params) }
+    }
+
+    private fun fireTestScopeTapUniversal() {
+        val st = OverlayRuntimeBridge.state.value
+        if (st.executionMode == DeviceExecutionMode.ROOT) {
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(lastStatus = "Đang test bấm vào tâm 2X (Root)...")
+            }
+            rootEngine?.fireTestScopeTap()
+            return
+        }
+
+        val sc = st.activeConfig.scopeConfig
+        val (w, h) = currentScreenSizePx()
+        val px = sc.zoneCenterX * w
+        val py = sc.zoneCenterY * h
+        val holdMs = st.activeConfig.quickScope.tapHoldMs.toLong()
+        val dispatched = TouchAssistAccessibilityService.performTap(px, py, holdMs) { ok ->
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    triggerCount = if (ok) it.triggerCount + 1 else it.triggerCount,
+                    lastStatus = if (ok) "Trợ năng: Đã bấm nút 2X (${holdMs}ms)" else "Trợ năng bị hủy giữa chừng"
+                )
+            }
+        }
+        if (dispatched) {
+            if (st.activeConfig.quickScope.showTapFlash) {
+                flashScopeHitMarker(sc.zoneCenterX, sc.zoneCenterY)
+            }
+        } else {
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(lastStatus = "Chưa bật Trợ năng TouchSwitch (vào Cài đặt → Trợ năng)")
+            }
+        }
+    }
+
+    private fun fireTestSteadyGlideUniversal() {
+        val st = OverlayRuntimeBridge.state.value
+        if (st.executionMode == DeviceExecutionMode.ROOT) {
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(lastStatus = "Đang test Bù Kéo Đều 100Hz (Root)...")
+            }
+            rootEngine?.fireTestSteadyGlide()
+            return
+        }
+
+        val fz = st.activeConfig.fireZone
+        val scClimb = st.activeConfig.steadyClimb
+        val (w, h) = currentScreenSizePx()
+        val startX = fz.centerX * w
+        val startY = fz.centerY * h
+        val durationMs = scClimb.durationMs.coerceIn(180, 700).toLong()
+        val travelPx = (scClimb.speedPxS * (durationMs / 1000f)).coerceIn(80f, h * 0.28f)
+        val endY = (startY - travelPx).coerceAtLeast(h * 0.12f)
+        val dispatched = TouchAssistAccessibilityService.performSteadyGlide(
+            startX = startX,
+            startY = startY,
+            endX = startX,
+            endY = endY,
+            durationMs = durationMs
+        ) { ok ->
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    steadyClimbTriggerCount = if (ok) it.steadyClimbTriggerCount + 1 else it.steadyClimbTriggerCount,
+                    lastStatus = if (ok) "Trợ năng: Đã kéo đều ${travelPx.toInt()}px (${durationMs}ms)" else "Trợ năng kéo đều bị hủy"
+                )
+            }
+        }
+        if (!dispatched) {
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(lastStatus = "Chưa bật Trợ năng TouchSwitch (vào Cài đặt → Trợ năng)")
             }
         }
     }
@@ -395,12 +587,12 @@ class FloatingMacroService : Service() {
         circle.addView(innerCol)
 
         val menuPill = TextView(this).apply {
-            text = "⚙ CHỈNH"
+            text = "CHỈNH"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#E2E8F0"))
             gravity = Gravity.CENTER
-            setPadding(dp(7), dp(3), dp(7), dp(3))
+            setPadding(dp(8), dp(3), dp(8), dp(3))
             background = roundedBg(Color.parseColor("#D90F172A"), Color.parseColor("#64748B"), 10f, 1)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -443,7 +635,11 @@ class FloatingMacroService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!dragged) {
-                        toggleQuickScopeArmed()
+                        if (OverlayRuntimeBridge.state.value.executionMode == DeviceExecutionMode.NO_ROOT) {
+                            fireTestScopeTapUniversal()
+                        } else {
+                            toggleQuickScopeArmed()
+                        }
                     }
                     true
                 }
@@ -627,7 +823,7 @@ class FloatingMacroService : Service() {
             ).apply { bottomMargin = dp(7) }
         }
         val testBtn = TextView(this).apply {
-            text = "⚡ Test 2X"
+            text = "Test 2X"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#0B1220"))
@@ -635,15 +831,10 @@ class FloatingMacroService : Service() {
             setPadding(dp(6), dp(7), dp(6), dp(7))
             background = roundedBg(Color.parseColor("#38BDF8"), Color.parseColor("#7DD3FC"), 9f, 1)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener {
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(lastStatus = "Đang test bấm vào tâm 2X từ Vùng bắn...")
-                }
-                rootEngine?.fireTestScopeTap()
-            }
+            setOnClickListener { fireTestScopeTapUniversal() }
         }
         val testGlideBtn = TextView(this).apply {
-            text = "⚡ Test Kéo Đều"
+            text = "Test Kéo Đều"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#0B1220"))
@@ -653,12 +844,7 @@ class FloatingMacroService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(5)
             }
-            setOnClickListener {
-                OverlayRuntimeBridge.updateFromOverlay {
-                    it.copy(lastStatus = "Đang test Bù Kéo Đều 100Hz lên mượt...")
-                }
-                rootEngine?.fireTestSteadyGlide()
-            }
+            setOnClickListener { fireTestSteadyGlideUniversal() }
         }
         testRow.addView(testBtn)
         testRow.addView(testGlideBtn)
@@ -898,37 +1084,46 @@ class FloatingMacroService : Service() {
     private fun removeOverlayViews() {
         hideFlashMarker()
         hideControlPanel()
+        crosshairView?.let { runCatching { windowManager.removeView(it) } }
+        crosshairView = null
+        dragGuideView?.let { runCatching { windowManager.removeView(it) } }
+        dragGuideView = null
         bubbleRoot?.let { runCatching { windowManager.removeView(it) } }
         bubbleRoot = null
         bubbleParams = null
     }
 
     private fun renderBubbleState(state: OverlayRuntimeState) {
+        val isNoRoot = state.executionMode == DeviceExecutionMode.NO_ROOT
         val armed = state.quickScopeArmed
         val steadyOn = state.activeConfig.steadyClimb.enabled
         val bgColor = when {
+            isNoRoot -> Color.parseColor("#EB0C2A42")
             armed -> Color.parseColor("#EB3B0764")
             steadyOn -> Color.parseColor("#EB064E3B")
             else -> Color.parseColor("#DE0F172A")
         }
         val strokeColor = when {
+            isNoRoot -> if (state.accessibilityConnected) Color.parseColor("#38BDF8") else Color.parseColor("#F59E0B")
             armed -> Color.parseColor("#C084FC")
             steadyOn -> Color.parseColor("#34D399")
-            else -> Color.parseColor("#F59E0B")
+            else -> Color.parseColor("#64748B")
         }
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(bgColor)
-            setStroke(dp(if (armed || steadyOn) 3 else 2), strokeColor)
+            setStroke(dp(if (armed || steadyOn || isNoRoot) 3 else 2), strokeColor)
         }
         bubbleCircleView?.background = drawable
         bubbleTitleText?.text = when {
-            armed -> "2X⚡"
-            steadyOn -> "SẤY⚡"
-            else -> "QS"
+            isNoRoot -> "2X"
+            armed -> "2X ON"
+            steadyOn -> "SẤY"
+            else -> "TS"
         }
         bubbleTitleText?.setTextColor(
             when {
+                isNoRoot -> Color.parseColor("#38BDF8")
                 armed -> Color.parseColor("#E9D5FF")
                 steadyOn -> Color.parseColor("#6EE7B7")
                 else -> Color.parseColor("#F59E0B")
@@ -937,51 +1132,69 @@ class FloatingMacroService : Service() {
         val delayMs = state.activeConfig.quickScope.triggerDelayMs
         val steadySpd = state.activeConfig.steadyClimb.speedPxS
         bubbleSubText?.text = when {
+            isNoRoot -> if (state.accessibilityConnected) "TAP" else "HUD"
             armed && steadyOn -> "${delayMs}ms+"
             armed -> "${delayMs}ms"
             steadyOn -> "${steadySpd}px"
             else -> "TẮT"
         }
-        bubbleSubText?.setTextColor(if (armed || steadyOn) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+        bubbleSubText?.setTextColor(if (armed || steadyOn || state.accessibilityConnected) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
     }
 
     private fun renderPanelState(state: OverlayRuntimeState) {
         if (!panelVisible) return
+        val isNoRoot = state.executionMode == DeviceExecutionMode.NO_ROOT
         val qs = state.activeConfig.quickScope
         val scClimb = state.activeConfig.steadyClimb
         val fz = state.activeConfig.fireZone
         val sc = state.activeConfig.scopeConfig
         val armed = state.quickScopeArmed
 
-        panelStatusText?.text = "${state.lastStatus} · 2X#${state.triggerCount} · Đều#${state.steadyClimbTriggerCount}"
+        val modePrefix = if (isNoRoot) "[KHÔNG ROOT] " else "[ROOT] "
+        panelStatusText?.text = "$modePrefix${state.lastStatus} · 2X#${state.triggerCount} · Đều#${state.steadyClimbTriggerCount}"
         panelCoordsText?.text = String.format(
             Locale.US,
-            "Vùng bắn: Bắn(%.0f%%,%.0f%%) · 2X(%.0f%%,%.0f%%)",
+            "Vùng nút: Bắn(%.0f%%,%.0f%%) · 2X(%.0f%%,%.0f%%)",
             fz.centerX * 100f,
             fz.centerY * 100f,
             sc.zoneCenterX * 100f,
             sc.zoneCenterY * 100f
         )
-        panelDebugText?.text = if (state.lastTouchDebug.isNotBlank()) {
+        panelDebugText?.text = if (isNoRoot) {
+            if (state.accessibilityConnected) {
+                "Chạm vòng tròn 2X để bấm ngắm nhanh qua Trợ năng · Test Kéo Đều để vuốt mẫu"
+            } else {
+                "Bật Trợ năng TouchSwitch trong Cài đặt để dùng nút bấm 2X & kéo đều"
+            }
+        } else if (state.lastTouchDebug.isNotBlank()) {
             state.lastTouchDebug
         } else {
             "Chạm nút bắn trong game để xem báo TRONG/NGOÀI vùng bắn"
         }
 
         panelArmButton?.apply {
-            text = if (armed) "⚡ ĐANG BẬT: Lia bắn → Bật ngắm ${qs.triggerDelayMs}ms" else "BẬT CHẾ ĐỘ LIA BẮN TỰ NGẮM 2X"
-            setTextColor(if (armed) Color.parseColor("#0B1220") else Color.parseColor("#F8FAFC"))
+            text = if (isNoRoot) {
+                "BẤM NGẮM 2X NGAY (TRỢ NĂNG KHÔNG ROOT)"
+            } else if (armed) {
+                "ĐANG BẬT: Lia bắn → Bật ngắm ${qs.triggerDelayMs}ms"
+            } else {
+                "BẬT CHẾ ĐỘ LIA BẮN TỰ NGẮM 2X"
+            }
+            setTextColor(if (armed || isNoRoot) Color.parseColor("#0B1220") else Color.parseColor("#F8FAFC"))
             background = roundedBg(
-                fill = if (armed) Color.parseColor("#C084FC") else Color.parseColor("#1E293B"),
-                stroke = if (armed) Color.parseColor("#E9D5FF") else Color.parseColor("#C084FC"),
+                fill = if (isNoRoot) Color.parseColor("#38BDF8") else if (armed) Color.parseColor("#C084FC") else Color.parseColor("#1E293B"),
+                stroke = if (isNoRoot) Color.parseColor("#7DD3FC") else if (armed) Color.parseColor("#E9D5FF") else Color.parseColor("#C084FC"),
                 radiusDp = 10f,
                 strokeDp = 1
             )
+            setOnClickListener {
+                if (isNoRoot) fireTestScopeTapUniversal() else toggleQuickScopeArmed()
+            }
         }
 
         panelSteadyClimbButton?.apply {
             text = if (scClimb.enabled) {
-                "🔥 BÙ KÉO ĐỀU 100Hz: BẬT (${scClimb.speedPxS} px/s)"
+                "BÙ KÉO ĐỀU 100Hz: BẬT (${scClimb.speedPxS} px/s)"
             } else {
                 "BÙ KÉO ĐỀU 100Hz: ĐANG TẮT"
             }
@@ -1021,4 +1234,88 @@ class FloatingMacroService : Service() {
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+}
+
+private class CrosshairOverlayView(
+    context: Context,
+    private var style: CrosshairStyle,
+    private var radiusPx: Float
+) : View(context) {
+
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CC000000")
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+    }
+    private val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FF22D3EE")
+        style = Paint.Style.STROKE
+        strokeWidth = 2.6f
+    }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#FFEF4444")
+        style = Paint.Style.FILL
+    }
+
+    fun updateConfig(newStyle: CrosshairStyle, newRadiusPx: Float) {
+        if (style != newStyle || radiusPx != newRadiusPx) {
+            style = newStyle
+            radiusPx = newRadiusPx
+            invalidate()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = radiusPx.coerceAtLeast(8f)
+        when (style) {
+            CrosshairStyle.DOT -> {
+                canvas.drawCircle(cx, cy, 6.5f, haloPaint)
+                canvas.drawCircle(cx, cy, 4.5f, dotPaint)
+            }
+            CrosshairStyle.CROSS -> {
+                val gap = r * 0.28f
+                val drawLines: (Paint) -> Unit = { p ->
+                    canvas.drawLine(cx - r, cy, cx - gap, cy, p)
+                    canvas.drawLine(cx + gap, cy, cx + r, cy, p)
+                    canvas.drawLine(cx, cy - r, cx, cy - gap, p)
+                    canvas.drawLine(cx, cy + gap, cx, cy + r, p)
+                }
+                drawLines(haloPaint)
+                drawLines(mainPaint)
+                canvas.drawCircle(cx, cy, 3f, dotPaint)
+            }
+            CrosshairStyle.RING_DOT -> {
+                canvas.drawCircle(cx, cy, r * 0.72f, haloPaint)
+                canvas.drawCircle(cx, cy, r * 0.72f, mainPaint)
+                canvas.drawCircle(cx, cy, 3.8f, dotPaint)
+            }
+        }
+    }
+}
+
+private class DragGuideOverlayView(context: Context) : View(context) {
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#9934D399")
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+    private val headBandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#6638BDF8")
+        style = Paint.Style.FILL
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val cx = width / 2f
+        val bottomY = height - 18f
+        val topY = 18f
+        // Vertical steady-drag guide line
+        canvas.drawLine(cx, bottomY, cx, topY, linePaint)
+        // Arrowhead at top (head level target)
+        canvas.drawLine(cx, topY, cx - 10f, topY + 12f, linePaint)
+        canvas.drawLine(cx, topY, cx + 10f, topY + 12f, linePaint)
+        // Subtle head-band zone marker
+        canvas.drawRoundRect(6f, topY + 8f, width - 6f, topY + 28f, 6f, 6f, headBandPaint)
+    }
 }

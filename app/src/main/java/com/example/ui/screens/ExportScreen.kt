@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.TouchCurveEngine
+import com.example.model.DeviceExecutionMode
+import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.SavedProfile
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
@@ -78,14 +80,18 @@ fun ExportScreen(
     onDeleteProfile: (String) -> Unit,
     onSetTargetDpi: (Int) -> Unit,
     onToggleFps120: (Boolean) -> Unit,
+    onApplyRootNow: () -> Unit,
     onLogAction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val primary = MaterialTheme.colorScheme.primary
     val cfg = uiState.config
+    val isRootMode = uiState.uiSettings.executionMode == DeviceExecutionMode.ROOT
     val confText = remember(cfg) { TouchCurveEngine.generateConfText(cfg) }
     val shellCommand = remember(cfg) { TouchCurveEngine.generateShellCommand(cfg) }
+    val noRootAdbCommand = remember(cfg) { NoRootSensitivityAdvisor.generateNoRootAdbCommand(cfg) }
+    val noRootRec = remember(cfg) { NoRootSensitivityAdvisor.compute(cfg) }
 
     var newProfileName by remember { mutableStateOf("") }
 
@@ -113,15 +119,115 @@ fun ExportScreen(
         item(key = "export_header") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Xuất Cấu Hình 59 Khóa & Root Shell",
+                    text = if (isRootMode) "Xuất Cấu Hình & Nạp Root" else "Xuất Thông Số & Lệnh Không Root",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Đồng bộ chuẩn 100% /data/adb/auto_touch_accel & 98-auto-dpi.sh (chỉ xuất khóa thật, kèm accel on)",
+                    text = if (isRootMode) {
+                        "Đồng bộ chuẩn 100% /data/adb/auto_touch_accel & 98-auto-dpi.sh"
+                    } else {
+                        "Bảng độ nhạy Free Fire, lệnh ADB/Shizuku (không cần Root) & lưu Profile"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        if (!isRootMode) {
+            item(key = "noroot_adb_export_card") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("noroot_adb_export_card"),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.2.dp, TelemetryCyan.copy(alpha = 0.65f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Lệnh ADB / Shizuku (Không cần Root)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TelemetryCyan
+                        )
+                        Text(
+                            text = "Độ nhạy Free Fire gợi ý: Nhìn quanh ${noRootRec.general} · Red Dot ${noRootRec.redDot} · 2X ${noRootRec.scope2x} · 4X ${noRootRec.scope4x} · Nút bắn ${noRootRec.fireButtonPct}% · DPI ${noRootRec.recommendedSmallestWidthDp}dp",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = noRootAdbCommand,
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TelemetryCyan,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF070B14))
+                                .padding(10.dp)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    copyToClipboard(context, "touchswitch_noroot_adb", noRootAdbCommand)
+                                    onLogAction("Đã sao chép lệnh ADB / Shizuku Không Root")
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("copy_noroot_adb_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TelemetryCyan)
+                            ) {
+                                Text("Chép lệnh ADB", color = Color(0xFF070B14), fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val sensSummary = "TouchSwitch Free Fire (${cfg.daemon.activePreset.label}): Nhìn quanh=${noRootRec.general}, RedDot=${noRootRec.redDot}, 2X=${noRootRec.scope2x}, 4X=${noRootRec.scope4x}, Nút bắn=${noRootRec.fireButtonPct}%, DPI=${noRootRec.recommendedSmallestWidthDp}dp"
+                                    copyToClipboard(context, "touchswitch_ff_sens", sensSummary)
+                                    onLogAction("Đã sao chép bảng độ nhạy Free Fire")
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, StatusPassGreen.copy(alpha = 0.65f))
+                            ) {
+                                Text("Chép Độ nhạy FF", color = StatusPassGreen)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            item(key = "root_quick_apply_export_card") {
+                Button(
+                    onClick = onApplyRootNow,
+                    enabled = !uiState.daemonRootStatus.isApplying,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusPassGreen)
+                ) {
+                    Text(
+                        text = if (uiState.daemonRootStatus.isApplying) {
+                            "Đang nạp trực tiếp qua Root..."
+                        } else {
+                            "Nạp trực tiếp 59 khóa vào 98-auto-dpi.sh (Root)"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF070B14)
+                    )
+                }
             }
         }
 

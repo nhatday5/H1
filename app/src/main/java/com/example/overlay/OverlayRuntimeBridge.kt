@@ -1,6 +1,8 @@
 package com.example.overlay
 
+import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
+import com.example.model.NoRootToolkitConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +12,9 @@ data class OverlayRuntimeState(
     val isOverlayRunning: Boolean = false,
     val quickScopeArmed: Boolean = false,
     val rootAvailable: Boolean? = null,
+    val accessibilityConnected: Boolean = false,
+    val executionMode: DeviceExecutionMode = DeviceExecutionMode.ROOT,
+    val noRootToolkit: NoRootToolkitConfig = NoRootToolkitConfig(),
     val detectedTouchDevice: String? = null,
     val triggerCount: Int = 0,
     val steadyClimbTriggerCount: Int = 0,
@@ -19,9 +24,8 @@ data class OverlayRuntimeState(
 )
 
 /**
- * Process-local live state bridge keeping MainActivity/ViewModel and FloatingMacroService
- * 100% synchronized in real time when the user tweaks ms timings, pins 2X/Fire markers,
- * or toggles Quick-Scope in-game.
+ * Process-local live state bridge keeping MainActivity/ViewModel, FloatingMacroService,
+ * and TouchAssistAccessibilityService synchronized in real time.
  */
 object OverlayRuntimeBridge {
     private val _state = MutableStateFlow(OverlayRuntimeState())
@@ -35,6 +39,20 @@ object OverlayRuntimeBridge {
             it.copy(
                 activeConfig = config,
                 quickScopeArmed = config.quickScope.quickScopeArmed
+            )
+        }
+    }
+
+    fun syncExecutionSettingsFromApp(
+        mode: DeviceExecutionMode,
+        noRootToolkit: NoRootToolkitConfig,
+        accessibilityConnected: Boolean
+    ) {
+        _state.update {
+            it.copy(
+                executionMode = mode,
+                noRootToolkit = noRootToolkit,
+                accessibilityConnected = accessibilityConnected || TouchAssistAccessibilityService.isConnected()
             )
         }
     }

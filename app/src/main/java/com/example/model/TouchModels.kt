@@ -1219,11 +1219,14 @@ data class EngineConfig(
 }
 
 data class UiSettings(
-    val accentTheme: AccentTheme = AccentTheme.AMBER,
+    val accentTheme: AccentTheme = AccentTheme.SKY,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.NAVY,
     val compactSliders: Boolean = false,
-    val showCommandLog: Boolean = true,
-    val showDefaultHudBackground: Boolean = true
+    val showCommandLog: Boolean = false,
+    val showDefaultHudBackground: Boolean = true,
+    val executionMode: DeviceExecutionMode = DeviceExecutionMode.ROOT,
+    val hasExplicitModeChoice: Boolean = false,
+    val noRootToolkit: NoRootToolkitConfig = NoRootToolkitConfig()
 )
 
 enum class ConflictSeverity {
