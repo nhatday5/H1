@@ -70,9 +70,17 @@ class TouchCurveEngineTest {
             isDownwardGloo = true,
             isContinuousReversal = true
         )
-        val expectedFullTorque = (cfg.downBoostMax * cfg.gestureGate.glooReversalMult).coerceIn(1.50f, 8.00f)
+        val expectedFullTorque = (cfg.downBoostMax * cfg.gestureGate.glooReversalMult).coerceIn(1.50f, 36.00f)
         assertEquals(expectedFullTorque, glooGain.gainY, 0.01f)
-        assertTrue(glooGain.gainY >= 3.9f)
+        assertTrue("Overdrive v7 Gloo reversal torque must be very strong >= 15.0x (got ${glooGain.gainY})", glooGain.gainY >= 15.0f)
+
+        val directDown = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 300f,
+            isDownwardGloo = true,
+            isContinuousReversal = false
+        )
+        assertTrue("Direct Gloo pull-down torque must be strong >= 12.0x (got ${directDown.gainY})", directDown.gainY >= 12.0f)
     }
 
     @Test
@@ -296,21 +304,25 @@ class TouchCurveEngineTest {
         assertFalse(conf.contains("fire_zone_nx="))
         assertFalse(conf.contains("opt_sync_tanh="))
 
-        // Verify SCOPE_2X_4X fixes all daemon culprits & delivers zero-heavy Bullet #2+ torque
+        // Verify SCOPE_2X_4X Overdrive v7 fixes all daemon culprits & delivers ultra-light Bullet #2+ & Gloo Down torque
         assertTrue(conf.contains("enabled=1"))
         assertTrue(conf.contains("mode=custom"))
-        assertTrue(conf.contains("v_mid=135"))
-        assertTrue(conf.contains("g_mid=4.00"))
-        assertTrue(conf.contains("cushion_gain=4.50"))
-        assertTrue(conf.contains("brake_gain=4.30"))
-        assertTrue(conf.contains("brake_min_out_px=400.0"))
-        assertTrue(conf.contains("sustain_delay_s=0.05"))
-        assertTrue(conf.contains("sustain_up_gain=7.20"))
-        assertTrue(conf.contains("sustain_up_clamp=7.00"))
-        assertTrue(conf.contains("sustain_down_damp=0.16"))
-        assertTrue(conf.contains("cone_power=0.18"))
-        assertTrue(conf.contains("gain_y_max=9.80"))
-        assertTrue(conf.contains("drive_cap_max=10.20"))
+        assertTrue(conf.contains("opt_drive_cap=0"))
+        assertTrue(conf.contains("v_mid=95"))
+        assertTrue(conf.contains("g_mid=5.80"))
+        assertTrue(conf.contains("cushion_gain=10.50"))
+        assertTrue(conf.contains("brake_gain=10.00"))
+        assertTrue(conf.contains("brake_min_out_px=800.0"))
+        assertTrue(conf.contains("sustain_delay_s=0.03"))
+        assertTrue(conf.contains("sustain_up_gain=15.00"))
+        assertTrue(conf.contains("sustain_up_clamp=15.00"))
+        assertTrue(conf.contains("sustain_down_damp=0.40"))
+        assertTrue(conf.contains("sustain_escape_px=14"))
+        assertTrue(conf.contains("gain_y_down=9.50"))
+        assertTrue(conf.contains("down_boost_max=15.00"))
+        assertTrue(conf.contains("cone_power=0.16"))
+        assertTrue(conf.contains("gain_y_max=24.00"))
+        assertTrue(conf.contains("drive_cap_max=26.00"))
 
         // 2. Verify 98-auto-dpi.sh command: preset + strictly numeric tune + accel on + optional DPI/FPS
         val cmd = TouchCurveEngine.generateShellCommand(cfg)
@@ -407,23 +419,27 @@ class TouchCurveEngineTest {
             preset = com.example.model.DaemonCombatPreset.SMG_STEADY_SPRAY
         )
         val conf = TouchCurveEngine.generateConfText(smg)
-        assertTrue(conf.contains("v_mid=125"))
-        assertTrue(conf.contains("motivity=1.42"))
-        assertTrue(conf.contains("g_mid=4.25"))
-        assertTrue(conf.contains("gain_y_base=4.40"))
-        assertTrue(conf.contains("cushion_gain=4.85"))
-        assertTrue(conf.contains("brake_gain=4.60"))
-        assertTrue(conf.contains("brake_min_out_px=420.0"))
-        assertTrue(conf.contains("sustain_delay_s=0.05"))
-        assertTrue(conf.contains("sustain_up_gain=7.80"))
-        assertTrue(conf.contains("sustain_up_clamp=7.60"))
-        assertTrue(conf.contains("sustain_down_damp=0.14"))
-        assertTrue(conf.contains("gain_y_max=10.50"))
-        assertTrue(conf.contains("drive_cap_max=10.80"))
+        assertTrue(conf.contains("opt_drive_cap=0"))
+        assertTrue(conf.contains("v_mid=85"))
+        assertTrue(conf.contains("motivity=1.65"))
+        assertTrue(conf.contains("g_mid=6.20"))
+        assertTrue(conf.contains("gain_y_base=6.50"))
+        assertTrue(conf.contains("cushion_gain=11.50"))
+        assertTrue(conf.contains("brake_gain=11.00"))
+        assertTrue(conf.contains("brake_min_out_px=850.0"))
+        assertTrue(conf.contains("sustain_delay_s=0.03"))
+        assertTrue(conf.contains("sustain_up_gain=16.50"))
+        assertTrue(conf.contains("sustain_up_clamp=16.50"))
+        assertTrue(conf.contains("sustain_down_damp=0.40"))
+        assertTrue(conf.contains("sustain_escape_px=14"))
+        assertTrue(conf.contains("gain_y_down=9.50"))
+        assertTrue(conf.contains("down_boost_max=15.00"))
+        assertTrue(conf.contains("gain_y_max=26.00"))
+        assertTrue(conf.contains("drive_cap_max=28.00"))
 
-        // Inverse-Velocity Constant-Output Torque check (Bullets #2-#15):
-        // At elapsedMs=90ms (> 50ms sustain_delay_s), when thumb slows down to 150 px/s,
-        // inverse-velocity compensation MUST boost gain HIGHER than at 650 px/s so Bullet #2+ never feels heavy!
+        // Inverse-Velocity Constant-Output Torque check (Bullets #2-#15 Overdrive v7):
+        // At elapsedMs=90ms (> 30ms sustain_delay_s), when thumb slows down to 150 px/s,
+        // inverse-velocity compensation MUST boost gain HIGHER than at 650 px/s so Bullet #2+ feels unmistakably light!
         val slowSustain = TouchCurveEngine.sampleGainCurve(
             config = smg,
             velocityPxS = 150f,
@@ -443,8 +459,8 @@ class TouchCurveEngineTest {
             slowSustain.gainY > fastSustain.gainY
         )
         assertTrue(
-            "Slow-thumb Bullet #2+ sustain lift must be strong >= 8.5x (got ${slowSustain.gainY})",
-            slowSustain.gainY >= 8.5f
+            "Slow-thumb Bullet #2+ sustain lift must be Overdrive strong >= 18.0x (got ${slowSustain.gainY})",
+            slowSustain.gainY >= 18.0f
         )
 
         // Verify 3 SteadySprayTier presets scale strictly upward

@@ -1051,8 +1051,8 @@ class QuickScopeRootEngine(
 
             // B) Active 100Hz Steady-Climb Macro (Bullets #2-#15 anti-chest-drop assist)
             if (steadyClimbEnabled && !track.steadyGlideCancelled) {
-                // Instant <1ms Gloo Wall escape: if user pulls down >14px from peak, kill glide immediately!
-                if (dropFromPeakPx > 14f) {
+                // Instant <1ms Gloo Wall escape: if user pulls down >10px from peak, kill glide immediately!
+                if (dropFromPeakPx > 10f) {
                     if (track.steadyGlideStarted) {
                         track.steadyGlideStarted = false
                         stopSteadyGlideAsync()
@@ -1062,7 +1062,7 @@ class QuickScopeRootEngine(
                     val elapsedMs = nowEvent - track.downTimeMs
                     val thumbDecelerated = scClimb.decelTriggerPxS <= 0 ||
                         track.smoothedUpVelPxS <= scClimb.decelTriggerPxS.toFloat()
-                    if (elapsedMs >= scClimb.delayMs.toLong() && upwardDragPx >= 4f && thumbDecelerated) {
+                    if (elapsedMs >= scClimb.delayMs.toLong() && upwardDragPx >= 3f && thumbDecelerated) {
                         track.steadyGlideStarted = true
                         startSteadyGlideAsync(
                             speedPxS = scClimb.speedPxS,

@@ -64,7 +64,7 @@ data class TouchSwitchUiState(
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
         "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
-        "[Preset] Tiểu Liên Sấy Đầu · Cao nguyên lực đều v_mid 195 · Khóa tụt ngực 0.22 + Bù Kéo Đều 100Hz"
+        "[Overdrive v7] Viên 2+ Siêu Nhẹ (sustain 16.5x · đệm 11.5x · trần 28x) + Kéo Keo Xuống 15x (thoát 14px)"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -81,6 +81,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     val uiState: StateFlow<TouchSwitchUiState> = _uiState.asStateFlow()
 
     private var rootAutoApplyJob: Job? = null
+    private var handledV7Migration = false
 
     init {
         OverlayRuntimeBridge.onConfigMutatedFromOverlay = { overlayCfg ->
@@ -113,6 +114,20 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         profiles = persisted.profiles,
                         conflicts = TouchCurveEngine.evaluateConflicts(persisted.config)
                     )
+                }
+                if (persisted.wasAutoMigrated && !handledV7Migration) {
+                    handledV7Migration = true
+                    appendLog("[Overdrive v7] Tự động nâng cấp thông số cũ lên Viên 2+ 16.5x & Kéo Keo 15x")
+                    viewModelScope.launch {
+                        repository.saveConfig(persisted.config)
+                        repository.saveMaxCaps(persisted.maxCaps)
+                    }
+                    if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
+                        scheduleRootAutoApply(persisted.config, "Overdrive v7")
+                        showToast("Đã tự nâng cấp & nạp Overdrive v7 (Viên 2+ & Kéo Keo Siêu Nhẹ)")
+                    } else {
+                        showToast("Đã tự nâng cấp cấu hình lên Overdrive v7")
+                    }
                 }
             }
         }
@@ -691,9 +706,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     maxConeAngleDeg = maxConeAngleDeg.coerceIn(20f, 75f),
                     glooDownBypass = glooDownBypass,
                     glooReversalEnabled = glooReversalEnabled,
-                    glooReversalPx = glooReversalPx.coerceIn(5f, 30f),
+                    glooReversalPx = glooReversalPx.coerceIn(4f, 30f),
                     glooReversalVelPxS = glooReversalVelPxS.coerceIn(40f, 280f),
-                    glooReversalMult = glooReversalMult.coerceIn(1.00f, 5.00f)
+                    glooReversalMult = glooReversalMult.coerceIn(1.00f, 8.00f)
                 )
             )
         }

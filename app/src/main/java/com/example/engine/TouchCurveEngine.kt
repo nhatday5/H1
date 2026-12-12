@@ -299,12 +299,12 @@ object TouchCurveEngine {
         // 1. ZERO-LAG TURBO GLOO REVERSAL (Instant full boost on very first downward sample)
         if (isContinuousReversal) {
             val revGain = (config.downBoostMax * config.gestureGate.glooReversalMult)
-                .coerceIn(1.50f, 8.00f)
+                .coerceIn(1.50f, 36.00f)
             return GainSample(revGain, 1.0f, "Turbo Keo (0-lag)")
         }
         if (isDownwardGloo) {
             val downFactor = (0.85f + 0.15f * (velocityPxS / 420f).coerceIn(0f, 1f))
-            val dnGain = (config.downBoostMax * downFactor).coerceIn(1.20f, 6.00f)
+            val dnGain = (config.downBoostMax * downFactor).coerceIn(1.20f, 28.00f)
             return GainSample(dnGain, 1.0f, "Keo nhanh (Down)")
         }
 
@@ -382,9 +382,9 @@ object TouchCurveEngine {
 
             val blendedGain = holdTarget + (climbTorque - holdTarget) * climbWeight
             val finalGainY = if (uBudget >= 1.15f) {
-                min(blendedGain, sc.afterCap).coerceIn(1.20f, 7.50f)
+                min(blendedGain, sc.afterCap).coerceIn(1.20f, 18.00f)
             } else {
-                blendedGain.coerceIn(1.35f, 13.50f)
+                blendedGain.coerceIn(1.35f, 26.00f)
             }
 
             // Adaptive Moving-Target X-Lead + Curvature Arc Boost (decoupled from Y budget so X tracks freely at head height!)
@@ -438,7 +438,7 @@ object TouchCurveEngine {
             velocityPxS * cosHip
         }
 
-        val vMid = config.syncSpeed.coerceAtLeast(80f)
+        val vMid = config.syncSpeed.coerceAtLeast(50f)
         val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.6f)
 
         val baseCurve: Float = if (hasSyncTanh) {
@@ -468,7 +468,7 @@ object TouchCurveEngine {
 
         val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.08f)
 
-        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(30L)
+        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(20L)
         val inSustainWindow = elapsedMs >= sustainTriggerMs && travelPx >= breakPx * 0.45f
 
         val phaseLabel: String
@@ -481,7 +481,7 @@ object TouchCurveEngine {
             !inSustainWindow && travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
                 phaseLabel = "Pha 2a · Cầu đẩy viên 1→2"
                 // Zero-drop bridge: cushion_gain >= 1.5 acts as an anti-heavy booster so Bullet #2 never stalls!
-                val bridgeGain = max(baseCurve, d.cushionGain.coerceIn(0.35f, 10.0f) * 1.25f)
+                val bridgeGain = max(baseCurve, d.cushionGain.coerceIn(0.35f, 28.0f) * 1.25f)
                 bridgeGain * coneFactor
             }
             !inSustainWindow && (travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow)) -> {
@@ -532,13 +532,13 @@ object TouchCurveEngine {
         }
 
         return GainSample(
-            gainY = gainY.coerceIn(0.40f, 24.0f),
+            gainY = gainY.coerceIn(0.40f, 45.0f),
             gainX = gainX.coerceIn(0.35f, 4.50f),
             phaseLabel = phaseLabel
         )
     }
 
-    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(80f)
+    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(50f)
 
     fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 28): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()

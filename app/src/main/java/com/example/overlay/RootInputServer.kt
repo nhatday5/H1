@@ -277,14 +277,14 @@ object RootInputServer {
         val startRawY = parts.getOrNull(3)?.toIntOrNull() ?: return "ERR bad_sy"
         val endRawX = parts.getOrNull(4)?.toIntOrNull() ?: return "ERR bad_ex"
         val endRawY = parts.getOrNull(5)?.toIntOrNull() ?: return "ERR bad_ey"
-        val durationMs = (parts.getOrNull(6)?.toLongOrNull() ?: 850L).coerceIn(80L, 2200L)
+        val durationMs = (parts.getOrNull(6)?.toLongOrNull() ?: 1100L).coerceIn(80L, 2600L)
         val glideSlot = (parts.getOrNull(7)?.toIntOrNull() ?: EvdevCoordMapper.STEADY_GLIDE_SLOT).coerceIn(1, 15)
         val restoreSlot = (parts.getOrNull(8)?.toIntOrNull() ?: 0).coerceIn(0, 15)
         val includeBtnTouch = (parts.getOrNull(9)?.toIntOrNull() ?: 0) == 1
         val includeTouchMajor = (parts.getOrNull(10)?.toIntOrNull() ?: 1) == 1
         val includePressure = (parts.getOrNull(11)?.toIntOrNull() ?: 0) == 1
         val is64Bit = (parts.getOrNull(12)?.toIntOrNull() ?: 1) == 1
-        val cycleMs = (parts.getOrNull(13)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2200L)
+        val cycleMs = (parts.getOrNull(13)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2600L)
 
         // Pre-verify device stream can be opened before returning OK
         try {
@@ -419,9 +419,9 @@ object RootInputServer {
         val startY = parts.getOrNull(2)?.toFloatOrNull() ?: return "ERR bad_sy"
         val endX = parts.getOrNull(3)?.toFloatOrNull() ?: return "ERR bad_ex"
         val endY = parts.getOrNull(4)?.toFloatOrNull() ?: return "ERR bad_ey"
-        val durationMs = (parts.getOrNull(5)?.toLongOrNull() ?: 850L).coerceIn(80L, 2200L)
+        val durationMs = (parts.getOrNull(5)?.toLongOrNull() ?: 1100L).coerceIn(80L, 2600L)
         val useTouch = (parts.getOrNull(6)?.toIntOrNull() ?: 0) == 1
-        val cycleMs = (parts.getOrNull(7)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2200L)
+        val cycleMs = (parts.getOrNull(7)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2600L)
 
         val myGen = glideGeneration.incrementAndGet()
         glideCancel.set(false)
