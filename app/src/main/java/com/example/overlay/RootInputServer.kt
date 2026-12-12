@@ -277,13 +277,14 @@ object RootInputServer {
         val startRawY = parts.getOrNull(3)?.toIntOrNull() ?: return "ERR bad_sy"
         val endRawX = parts.getOrNull(4)?.toIntOrNull() ?: return "ERR bad_ex"
         val endRawY = parts.getOrNull(5)?.toIntOrNull() ?: return "ERR bad_ey"
-        val durationMs = (parts.getOrNull(6)?.toLongOrNull() ?: 520L).coerceIn(80L, 1600L)
+        val durationMs = (parts.getOrNull(6)?.toLongOrNull() ?: 850L).coerceIn(80L, 2200L)
         val glideSlot = (parts.getOrNull(7)?.toIntOrNull() ?: EvdevCoordMapper.STEADY_GLIDE_SLOT).coerceIn(1, 15)
         val restoreSlot = (parts.getOrNull(8)?.toIntOrNull() ?: 0).coerceIn(0, 15)
         val includeBtnTouch = (parts.getOrNull(9)?.toIntOrNull() ?: 0) == 1
         val includeTouchMajor = (parts.getOrNull(10)?.toIntOrNull() ?: 1) == 1
         val includePressure = (parts.getOrNull(11)?.toIntOrNull() ?: 0) == 1
         val is64Bit = (parts.getOrNull(12)?.toIntOrNull() ?: 1) == 1
+        val cycleMs = (parts.getOrNull(13)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2200L)
 
         // Pre-verify device stream can be opened before returning OK
         try {
@@ -297,7 +298,7 @@ object RootInputServer {
         val myGen = glideGeneration.incrementAndGet()
         glideCancel.set(false)
 
-        val tid = steadyTrackingCounter.incrementAndGet().let {
+        fun nextSteadyTid(): Int = steadyTrackingCounter.incrementAndGet().let {
             if (it >= EvdevCoordMapper.INJECT_TRACKING_BASE - 10) {
                 steadyTrackingCounter.set(EvdevCoordMapper.STEADY_TRACKING_BASE + 1)
                 EvdevCoordMapper.STEADY_TRACKING_BASE + 1
@@ -307,27 +308,56 @@ object RootInputServer {
         val worker = Thread {
             var downSent = false
             try {
-                val downPkt = EvdevCoordMapper.buildSlot9DownPacket(
-                    rawX = startRawX,
-                    rawY = startRawY,
-                    trackingId = tid,
-                    restoreSlot = restoreSlot,
-                    injectSlot = glideSlot,
-                    includeBtnTouch = includeBtnTouch,
-                    includeTouchMajor = includeTouchMajor,
-                    includePressure = includePressure,
-                    is64Bit = is64Bit
-                )
-                writeEvdevPacket(devPath, downPkt)
-                downSent = true
+                fun emitDown() {
+                    val downPkt = EvdevCoordMapper.buildSlot9DownPacket(
+                        rawX = startRawX,
+                        rawY = startRawY,
+                        trackingId = nextSteadyTid(),
+                        restoreSlot = restoreSlot,
+                        injectSlot = glideSlot,
+                        includeBtnTouch = includeBtnTouch,
+                        includeTouchMajor = includeTouchMajor,
+                        includePressure = includePressure,
+                        is64Bit = is64Bit
+                    )
+                    writeEvdevPacket(devPath, downPkt)
+                    downSent = true
+                }
 
-                val stepMs = 10L // 100Hz constant-torque glide
+                fun emitUp() {
+                    if (!downSent) return
+                    val upPkt = EvdevCoordMapper.buildSlot9UpPacket(
+                        restoreSlot = restoreSlot,
+                        injectSlot = glideSlot,
+                        includeBtnTouch = includeBtnTouch,
+                        is64Bit = is64Bit
+                    )
+                    writeEvdevPacket(devPath, upPkt)
+                    downSent = false
+                }
+
+                emitDown()
+
+                val stepMs = 10L // 100Hz 2-stage anti-heavy glide + seamless ratchet
                 val startTime = SystemClock.uptimeMillis()
+                var lastTick = startTime
+                var cycleProgress = 0f
+
                 while (!glideCancel.get() && glideGeneration.get() == myGen) {
-                    val elapsed = SystemClock.uptimeMillis() - startTime
-                    val progress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    val curX = (startRawX + (endRawX - startRawX) * progress).toInt()
-                    val curY = (startRawY + (endRawY - startRawY) * progress).toInt()
+                    val now = SystemClock.uptimeMillis()
+                    val totalElapsed = now - startTime
+                    if (totalElapsed >= durationMs) break
+
+                    val dt = (now - lastTick).coerceIn(1L, 40L)
+                    lastTick = now
+
+                    // Stage-1 Anti-Heavy Surge (first 220ms = Bullets #2-#5): 1.28x punch to defeat chest magnet
+                    val stageBoost = if (totalElapsed < 220L) 1.28f else 1.00f
+                    cycleProgress += (dt.toFloat() / cycleMs.toFloat()) * stageBoost
+
+                    val clamped = cycleProgress.coerceIn(0f, 1f)
+                    val curX = (startRawX + (endRawX - startRawX) * clamped).toInt()
+                    val curY = (startRawY + (endRawY - startRawY) * clamped).toInt()
                     val movePkt = EvdevCoordMapper.buildGlideMovePacket(
                         rawX = curX,
                         rawY = curY,
@@ -336,8 +366,22 @@ object RootInputServer {
                         is64Bit = is64Bit
                     )
                     writeEvdevPacket(devPath, movePkt)
-                    if (progress >= 1f) break
-                    Thread.sleep(stepMs)
+
+                    if (cycleProgress >= 1f) {
+                        if (totalElapsed + 25L < durationMs && !glideCancel.get() && glideGeneration.get() == myGen) {
+                            // Seamless Ratchet: lift 4ms and continue lifting smoothly from startY!
+                            emitUp()
+                            Thread.sleep(4L)
+                            if (glideCancel.get() || glideGeneration.get() != myGen) break
+                            cycleProgress = 0f
+                            lastTick = SystemClock.uptimeMillis()
+                            emitDown()
+                        } else {
+                            break
+                        }
+                    } else {
+                        Thread.sleep(stepMs)
+                    }
                 }
             } catch (_: Throwable) {
                 closeEvdevStream(devPath)
@@ -375,14 +419,15 @@ object RootInputServer {
         val startY = parts.getOrNull(2)?.toFloatOrNull() ?: return "ERR bad_sy"
         val endX = parts.getOrNull(3)?.toFloatOrNull() ?: return "ERR bad_ex"
         val endY = parts.getOrNull(4)?.toFloatOrNull() ?: return "ERR bad_ey"
-        val durationMs = (parts.getOrNull(5)?.toLongOrNull() ?: 520L).coerceIn(80L, 1600L)
+        val durationMs = (parts.getOrNull(5)?.toLongOrNull() ?: 850L).coerceIn(80L, 2200L)
         val useTouch = (parts.getOrNull(6)?.toIntOrNull() ?: 0) == 1
+        val cycleMs = (parts.getOrNull(7)?.toLongOrNull() ?: durationMs).coerceIn(120L, 2200L)
 
         val myGen = glideGeneration.incrementAndGet()
         glideCancel.set(false)
 
         val worker = Thread {
-            val downTime = SystemClock.uptimeMillis()
+            var strokeDownTime = SystemClock.uptimeMillis()
             val prop = MotionEvent.PointerProperties().apply {
                 id = 0
                 toolType = if (useTouch) MotionEvent.TOOL_TYPE_FINGER else MotionEvent.TOOL_TYPE_STYLUS
@@ -400,7 +445,7 @@ object RootInputServer {
                     size = 1.0f
                 }
                 val ev = MotionEvent.obtain(
-                    downTime,
+                    strokeDownTime,
                     SystemClock.uptimeMillis(),
                     action,
                     1,
@@ -423,18 +468,50 @@ object RootInputServer {
             }
 
             try {
+                val startTime = SystemClock.uptimeMillis()
+                strokeDownTime = startTime
                 sendEvent(MotionEvent.ACTION_DOWN, startX, startY)
                 downSent = true
 
-                val stepMs = 10L // 100Hz smooth glide
+                val stepMs = 10L // 100Hz 2-stage smooth glide + ratchet
+                var lastTick = startTime
+                var cycleProgress = 0f
+
                 while (!glideCancel.get() && glideGeneration.get() == myGen) {
-                    val elapsed = SystemClock.uptimeMillis() - downTime
-                    val progress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                    curX = startX + (endX - startX) * progress
-                    curY = startY + (endY - startY) * progress
+                    val now = SystemClock.uptimeMillis()
+                    val totalElapsed = now - startTime
+                    if (totalElapsed >= durationMs) break
+
+                    val dt = (now - lastTick).coerceIn(1L, 40L)
+                    lastTick = now
+
+                    val stageBoost = if (totalElapsed < 220L) 1.28f else 1.00f
+                    cycleProgress += (dt.toFloat() / cycleMs.toFloat()) * stageBoost
+
+                    val clamped = cycleProgress.coerceIn(0f, 1f)
+                    curX = startX + (endX - startX) * clamped
+                    curY = startY + (endY - startY) * clamped
                     sendEvent(MotionEvent.ACTION_MOVE, curX, curY)
-                    if (progress >= 1f) break
-                    Thread.sleep(stepMs)
+
+                    if (cycleProgress >= 1f) {
+                        if (totalElapsed + 25L < durationMs && !glideCancel.get() && glideGeneration.get() == myGen) {
+                            sendEvent(MotionEvent.ACTION_UP, curX, curY)
+                            downSent = false
+                            Thread.sleep(4L)
+                            if (glideCancel.get() || glideGeneration.get() != myGen) break
+                            cycleProgress = 0f
+                            strokeDownTime = SystemClock.uptimeMillis()
+                            lastTick = strokeDownTime
+                            curX = startX
+                            curY = startY
+                            sendEvent(MotionEvent.ACTION_DOWN, startX, startY)
+                            downSent = true
+                        } else {
+                            break
+                        }
+                    } else {
+                        Thread.sleep(stepMs)
+                    }
                 }
             } catch (_: Throwable) {
             } finally {

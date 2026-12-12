@@ -373,16 +373,18 @@ object TouchCurveEngine {
             val climbWeight = (1.0 / (1.0 + exp(6.0 * (uEffective - 0.88)))).toFloat()
 
             val climbTorque = (sc.baseGain * sc.breakBoost * subLinearRatio + kickGainContrib + derivFactor) * jBoost * diagYLift
-            var holdTarget = min(sc.baseGain * sc.headBrake, sc.afterCap).coerceAtLeast(1.15f)
+            // Inverse-velocity anti-heavy assist for Scope Bullets #2-#8 when thumb slows down
+            val scopeSlowBoost = (320f / velocityPxS.coerceAtLeast(110f)).pow(0.30f).coerceIn(1.0f, 1.40f)
+            var holdTarget = min(sc.baseGain * sc.headBrake * scopeSlowBoost, sc.afterCap).coerceAtLeast(1.35f)
             if (hasHeadBrakePro && isDecelerating) {
-                holdTarget *= (1f - config.headLockStrength * 0.30f)
+                holdTarget *= (1f - config.headLockStrength * 0.25f)
             }
 
             val blendedGain = holdTarget + (climbTorque - holdTarget) * climbWeight
             val finalGainY = if (uBudget >= 1.15f) {
-                min(blendedGain, sc.afterCap).coerceIn(1.00f, 4.50f)
+                min(blendedGain, sc.afterCap).coerceIn(1.20f, 7.50f)
             } else {
-                blendedGain.coerceIn(1.15f, 11.50f)
+                blendedGain.coerceIn(1.35f, 13.50f)
             }
 
             // Adaptive Moving-Target X-Lead + Curvature Arc Boost (decoupled from Y budget so X tracks freely at head height!)
@@ -436,8 +438,8 @@ object TouchCurveEngine {
             velocityPxS * cosHip
         }
 
-        val vMid = config.syncSpeed.coerceAtLeast(150f)
-        val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.2f)
+        val vMid = config.syncSpeed.coerceAtLeast(80f)
+        val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.6f)
 
         val baseCurve: Float = if (hasSyncTanh) {
             val vSafe = vyEff.coerceAtLeast(40f)
@@ -449,7 +451,7 @@ object TouchCurveEngine {
             config.gMid * syncScale
         } else {
             val kSlope = d.kSlope.coerceIn(0.60f, 2.50f)
-            config.gMid * (0.72f + 0.56f * (1f / (1f + exp((-kSlope * (vNorm - 1.0f)).toDouble()))).toFloat())
+            config.gMid * (0.76f + 0.56f * (1f / (1f + exp((-kSlope * (vNorm - 1.0f)).toDouble()))).toFloat())
         }
 
         val headBandPx = if (hasHeadBrakePro) config.headBandWidth else d.headPxClose.coerceAtLeast(120f)
@@ -464,42 +466,48 @@ object TouchCurveEngine {
             baseJ * jDaemonBonus
         } else 1f
 
-        val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.05f)
+        val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.08f)
 
-        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(35L)
-        val inSustainWindow = elapsedMs >= sustainTriggerMs && travelPx >= breakPx * 0.55f
+        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(30L)
+        val inSustainWindow = elapsedMs >= sustainTriggerMs && travelPx >= breakPx * 0.45f
 
         val phaseLabel: String
         var gainY: Float = when {
-            travelPx < breakPx || (hasJDragSync && inFirstBulletWindow && travelPx < breakPx * 1.45f) -> {
+            travelPx < breakPx || (hasJDragSync && inFirstBulletWindow && travelPx < breakPx * 1.35f) -> {
                 phaseLabel = if (isJDragHook) "Pha 1 · J-Drag Bật đầu" else "Pha 1 · Phá ngực"
-                val syncLead = if (hasJDragSync) 1.10f else 1.0f
+                val syncLead = if (hasJDragSync) 1.08f else 1.0f
                 baseCurve * (1f + config.breakBoost) * syncLead * leadMult * jDragMult * coneFactor
             }
             !inSustainWindow && travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
-                phaseLabel = "Pha 2a · Đệm ngực→đầu"
-                baseCurve * d.cushionGain.coerceIn(0.35f, 3.80f) * coneFactor
+                phaseLabel = "Pha 2a · Cầu đẩy viên 1→2"
+                // Zero-drop bridge: cushion_gain >= 1.5 acts as an anti-heavy booster so Bullet #2 never stalls!
+                val bridgeGain = max(baseCurve, d.cushionGain.coerceIn(0.35f, 10.0f) * 1.25f)
+                bridgeGain * coneFactor
             }
             !inSustainWindow && (travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow)) -> {
-                phaseLabel = "Pha 2b · Ghìm vùng đầu"
+                phaseLabel = "Pha 2b · Giữ lực vùng đầu"
                 var brakeMult = config.brakeGain
                 if (hasHeadBrakePro) {
-                    val softBlend = brakeMult * 0.72f + 0.28f
+                    val softBlend = brakeMult * 0.78f + 0.22f
                     val yHead = headBandPx * 0.48f
                     val sigma = (headBandPx * 0.22f).coerceAtLeast(24f)
                     val diff = (travelPx - yHead) / sigma
                     val gaussianBell = exp((-0.5 * diff * diff)).toFloat()
                     val decelFactor = if (isDecelerating) 1.0f else 0.45f
-                    brakeMult = softBlend * (1f - config.headLockStrength * (0.55f * gaussianBell + 0.45f * decelFactor))
+                    brakeMult = softBlend * (1f - config.headLockStrength * (0.45f * gaussianBell + 0.35f * decelFactor))
                 }
-                baseCurve * brakeMult * coneFactor
+                max(baseCurve, brakeMult * 1.20f) * coneFactor
             }
             else -> {
-                phaseLabel = "Pha 3 · Giữ sấy bám đầu"
-                // Anti-decay plateau: even when thumb slows down, sustain keeps ~90%+ upward lift
-                val rawSustain = config.sustainUpGain * (0.90f + 0.10f * vNorm.coerceAtMost(1.5f))
-                val clampedSustain = min(rawSustain, d.sustainUpClamp.coerceAtLeast(0.50f) * 1.35f)
-                (baseCurve * 0.42f + clampedSustain * 0.58f) * coneFactor
+                phaseLabel = "Pha 3 · Bù lực nghịch đảo viên 2–15"
+                // Inverse-Velocity Constant-Output Torque:
+                // When thumb slows from 480 px/s -> 140 px/s mid-spray, gain automatically scales UP inversely
+                // so actual crosshair climb velocity (v_thumb * gainY) stays light & steady on Bullets #2-#15!
+                val invVelBoost = (480f / vyEff.coerceAtLeast(110f)).pow(0.42f).coerceIn(1.0f, 1.85f)
+                val rawSustain = config.sustainUpGain * invVelBoost
+                val clampCeiling = max(d.sustainUpClamp.coerceAtLeast(0.50f) * 1.45f, config.sustainUpGain * 1.15f)
+                val boostedSustain = min(rawSustain, clampCeiling)
+                max(baseCurve, boostedSustain) * coneFactor
             }
         }
 
@@ -530,7 +538,7 @@ object TouchCurveEngine {
         )
     }
 
-    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(150f)
+    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(80f)
 
     fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 28): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()

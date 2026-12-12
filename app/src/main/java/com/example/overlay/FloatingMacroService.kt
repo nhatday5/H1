@@ -501,9 +501,9 @@ class FloatingMacroService : Service() {
         val (w, h) = currentScreenSizePx()
         val startX = fz.centerX * w
         val startY = fz.centerY * h
-        val durationMs = scClimb.durationMs.coerceIn(180, 700).toLong()
-        val travelPx = (scClimb.speedPxS * (durationMs / 1000f)).coerceIn(80f, h * 0.28f)
-        val endY = (startY - travelPx).coerceAtLeast(h * 0.12f)
+        val durationMs = scClimb.durationMs.coerceIn(180, 1100).toLong()
+        val travelPx = (scClimb.speedPxS * (durationMs / 1000f)).coerceIn(110f, h * 0.48f)
+        val endY = (startY - travelPx).coerceAtLeast(h * 0.10f)
         val dispatched = TouchAssistAccessibilityService.performSteadyGlide(
             startX = startX,
             startY = startY,

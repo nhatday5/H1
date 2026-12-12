@@ -62,13 +62,13 @@ data class MasterControlsSnapshot(
 object UnifiedTuningMapper {
 
     fun snapshot(cfg: EngineConfig): MasterControlsSnapshot {
-        // 1. Master Lift (g_mid 1.10..4.50)
-        val lift = ((cfg.gMid - 1.10f) / (4.50f - 1.10f) * 100f).roundToInt().coerceIn(0, 100)
+        // 1. Master Lift (g_mid 1.40..5.60)
+        val lift = ((cfg.gMid - 1.40f) / (5.60f - 1.40f) * 100f).roundToInt().coerceIn(0, 100)
 
-        // 2. Steady Anti-Drop (sustain_up_gain 1.50..5.80 + low v_mid + low sustain_down_damp)
-        val sustainNorm = ((cfg.sustainUpGain - 1.50f) / (5.80f - 1.50f)).coerceIn(0f, 1f)
-        val vMidNorm = ((480f - cfg.syncSpeed) / (480f - 150f)).coerceIn(0f, 1f)
-        val steady = ((sustainNorm * 0.65f + vMidNorm * 0.35f) * 100f).roundToInt().coerceIn(0, 100)
+        // 2. Steady Anti-Drop & Bullet #2+ Zero-Heavy Torque (sustain_up_gain 2.50..10.50 + low v_mid 360..95)
+        val sustainNorm = ((cfg.sustainUpGain - 2.50f) / (10.50f - 2.50f)).coerceIn(0f, 1f)
+        val vMidNorm = ((360f - cfg.syncSpeed) / (360f - 95f)).coerceIn(0f, 1f)
+        val steady = ((sustainNorm * 0.68f + vMidNorm * 0.32f) * 100f).roundToInt().coerceIn(0, 100)
 
         // 3. Strafe & Diagonal Track (strafe_x_boost 1.00..3.20)
         val strafe = ((cfg.strafeXBoost - 1.00f) / (3.20f - 1.00f) * 100f).roundToInt().coerceIn(0, 100)
@@ -86,19 +86,23 @@ object UnifiedTuningMapper {
 
     fun applyMasterLift(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newGMid = round2(1.10f + t * 3.40f)                  // 1.10 -> 4.50
-        val newCushion = round2(1.10f + t * 1.95f)               // 1.10 -> 3.05
-        val newBreak = round2(1.25f + t * 0.70f)                 // 1.25 -> 1.95
-        val newScopeBase = round2(2.10f + t * 2.10f)             // 2.10 -> 4.20
-        val newGainYMax = round2(4.20f + t * 4.20f)              // 4.20 -> 8.40
-        val newDriveCap = round2((newGainYMax + 0.60f).coerceAtMost(9.20f))
+        val newGMid = round2(1.40f + t * 4.20f)                  // 1.40 -> 5.60
+        val newCushion = round2(2.20f + t * 4.20f)               // 2.20 -> 6.40 (always >= gMid to prevent Bullet #2 drop!)
+        val newBreak = round2(1.10f + t * 0.55f)                 // 1.10 -> 1.65 (smooth transition from Bullet #1 -> #2)
+        val newScopeBase = round2(2.30f + t * 2.30f)             // 2.30 -> 4.60
+        val newScopeAfterCap = round2(2.40f + t * 2.80f)         // 2.40 -> 5.20
+        val newGainYMax = round2(5.80f + t * 7.20f)              // 5.80 -> 13.00
+        val newDriveCap = round2((newGainYMax + 0.50f).coerceAtMost(13.80f))
         return cfg.copy(
             gMid = newGMid,
             breakBoost = newBreak,
             driveCapMax = newDriveCap,
-            scopeConfig = cfg.scopeConfig.copy(baseGain = newScopeBase),
+            scopeConfig = cfg.scopeConfig.copy(
+                baseGain = newScopeBase,
+                afterCap = newScopeAfterCap
+            ),
             daemon = cfg.daemon.copy(
-                gainYBase = newGMid,
+                gainYBase = round2(newGMid + 0.15f),
                 cushionGain = newCushion,
                 gainYMax = newGainYMax
             )
@@ -107,22 +111,35 @@ object UnifiedTuningMapper {
 
     fun applyMasterSteady(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newVMid = (440f - t * 280f).roundToInt().toFloat()   // 440 -> 160 px/s
-        val newSustainDelay = round2(0.24f - t * 0.19f)          // 0.24s -> 0.05s
-        val newSustainUp = round2(1.80f + t * 4.00f)             // 1.80 -> 5.80
-        val newSustainClamp = round2(1.75f + t * 3.75f)          // 1.75 -> 5.50
-        val newDownDamp = round2(0.95f - t * 0.79f)              // 0.95 -> 0.16 (thấp = khóa tụt ngực mạnh)
-        val newBrakeGain = round2(1.30f + t * 1.40f)             // 1.30 -> 2.70
-        val newMacroSpeed = (120 + (t * 240f).roundToInt()).coerceIn(100, 420)
+        val newVMid = (340f - t * 245f).roundToInt().toFloat()   // 340 -> 95 px/s (locks slow thumb onto upper plateau!)
+        val newVelHigh = (640f - t * 340f).roundToInt().toFloat()// 640 -> 300 px/s
+        val newMotivity = round2(1.22f + t * 0.28f)              // 1.22 -> 1.50
+        val newSustainDelay = round2(0.14f - t * 0.10f)          // 0.14s -> 0.04s (50ms kicks in right on Bullet #2!)
+        val newSustainUp = round2(3.20f + t * 7.30f)             // 3.20 -> 10.50
+        val newSustainClamp = round2(3.10f + t * 7.10f)          // 3.10 -> 10.20
+        val newCushion = round2(2.60f + t * 3.80f)               // 2.60 -> 6.40
+        val newBrakeGain = round2(2.40f + t * 3.60f)             // 2.40 -> 6.00
+        val newBrakeMinOut = (220f + t * 280f).roundToInt().toFloat() // 220 -> 500 px (removes premature Bullet #2 brake!)
+        val newDownDamp = round2(0.55f - t * 0.45f)              // 0.55 -> 0.10 (blocks 90% downward chest-drop!)
+        val newMacroSpeed = (220 + (t * 540f).roundToInt()).coerceIn(200, 760)
+        val newMacroDelay = (95 - (t * 55f).roundToInt()).coerceIn(35, 110)
+        val newMacroDecel = (320 + (t * 420f).roundToInt()).coerceIn(280, 740)
         return cfg.copy(
             syncSpeed = newVMid,
+            syncMotivity = newMotivity,
             sustainUpGain = newSustainUp,
             brakeGain = newBrakeGain,
             steadyClimb = cfg.steadyClimb.copy(
                 speedPxS = newMacroSpeed,
-                delayMs = (130 - (t * 70f).roundToInt()).coerceIn(55, 160)
+                durationMs = (600 + (t * 500f).roundToInt()).coerceIn(550, 1150),
+                delayMs = newMacroDelay,
+                decelTriggerPxS = newMacroDecel
             ),
             daemon = cfg.daemon.copy(
+                cushionGain = newCushion,
+                brakeRatio = 1.00f,
+                brakeMinOutPx = newBrakeMinOut,
+                velHighPx = newVelHigh,
                 sustainDelayS = newSustainDelay,
                 sustainUpClamp = newSustainClamp,
                 sustainDownDamp = newDownDamp
@@ -292,20 +309,20 @@ object FormulaGuideCatalog {
         FormulaGuideItem(
             id = "anti_decay_sustain",
             numberTag = "02",
-            title = "Cao Nguyên Chống Tụt Ngực (Sấy Liên Hoàn Viên 2–15)",
-            subtitle = "Giữ lực kéo đều khi ngón cái bắt đầu chậm lại giữa băng đạn",
-            formulaCode = "Sau sustain_delay (70ms): Lực giữ ≥ sustain_up_clamp · Tụt xuống × sustain_down_damp (0.22)",
-            rootOnlyNote = "Root: Khóa thẳng trong daemon 59 khóa · Không Root: Kết hợp luyện nhịp kéo đều",
-            plainExplanation = "Khi bạn sấy MP40 hoặc UMP, tay thường kéo nhanh ở 0.05 giây đầu (viên 1 vào đầu), nhưng sau đó ngón cái sắp hết chỗ vuốt nên bắt đầu chậm lại. Công thức cũ thấy tay chậm liền giảm lực xuống khiến viên 4–15 tụt về ngực. Công thức mới mở chế độ Giữ Sấy cực sớm (70ms), giữ lực kéo phẳng đều ngay cả khi tay đi chậm và chặn gần như hoàn toàn lực kéo tụt xuống.",
-            exampleScenario = "Ví dụ: Bạn sấy 12 viên MP40. Viên 1–2 tay vuốt 700 px/s → lực 4.4x vào đầu. Đến viên 5–12 tay mỏi chậm xuống còn 160 px/s → nhờ v_mid = 195 và sustain_up_clamp = 4.40, lực vẫn giữ ~3.7x nên đầu địch vẫn nổ liên tiếp!",
-            exampleOutcome = "Ngoài ra, hệ số khóa tụt ngực (0.22) triệt tiêu rung tay đi xuống 78%, ngăn tâm bị rơi ngược về thân giữa lúc sấy.",
-            increaseWhen = "Tăng sustain_up_gain / sustain_up_clamp và hạ sustain_down_damp (xuống 0.16–0.22) nếu viên 1 đỏ nhưng viên 3–10 rơi lại vàng.",
-            decreaseWhen = "Giảm sustain_up_clamp hoặc tăng nhẹ sustain_delay_s (0.10–0.14s) nếu sấy dài tâm bị nhổng cao hơn đỉnh đầu.",
+            title = "Bù Lực Nghịch Đảo & Xóa Nặng Viên 2–15 (Zero-Heavy Torque)",
+            subtitle = "Triệt tiêu hoàn toàn tường phanh viên 2 · Tay càng chậm lực càng tự bù tăng",
+            formulaCode = "Lực viên 2+ = sustain_up_gain × (480 / v_tay)^0.42 · cushion 4.85x · v_mid 125 · clamp 7.60x",
+            rootOnlyNote = "Root: Mở khóa 59 khóa (xóa tường phanh 110px) · Không Root: Quy đổi Red Dot cao + Trợ năng kéo đều",
+            plainExplanation = "Lý do kéo từ viên thứ 2 bị nặng ở bản cũ có 3 nguyên nhân: (1) Vùng đệm cushion_gain & phanh đầu brake_min_out_px kích hoạt quá sớm sau 16px, làm lực rớt đột ngột từ 7x xuống 2.2x ngay viên số 2; (2) Khi ngón cái chậm lại từ 600 xuống 160 px/s, công thức cũ giảm thêm lực; (3) Trần sustain_up_clamp cũ bị bóp ở 4.4x. Công thức mới đẩy cushion_gain (4.85x) & brake_gain (4.60x) CAO HƠN g_mid để xóa phanh, hạ v_mid = 125 px/s để kéo chậm vẫn nằm ở tầng lực cao nhất, và áp dụng Bù Lực Nghịch Đảo: tay càng chậm lực càng tự nhân bù lên tới 7.8–9.6x!",
+            exampleScenario = "Ví dụ: Bạn sấy 12 viên MP40. Viên 1 tay vuốt 600 px/s vào đầu. Tới viên 2–12 tay chậm lại còn 150 px/s (chỉ bằng 1/4 tốc độ đầu) → nhờ v_mid = 125, sustain_delay = 50ms, sustain_up_gain = 7.80x & hệ số bù nghịch đảo (480/150)^0.42 = 1.63x, tâm vẫn leo nhẹ bẫng lên đầu liên tục!",
+            exampleOutcome = "Đồng thời khóa tụt ngực (0.14) chặn 86% rung tay đi xuống, giúp sấy nguyên băng không rớt về ngực.",
+            increaseWhen = "Chọn mức 'Siêu Kéo Đầu' (sustain 9.60x · macro 640 px/s) hoặc tăng thanh 'Giữ đầu khi sấy' nếu viên 2–5 vẫn hơi nặng tay.",
+            decreaseWhen = "Chọn mức 'Đầm Tay' (sustain 6.20x) hoặc giảm nhẹ sustain_up_clamp nếu sấy dài tâm bị bay cao quá đỉnh đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("sustain_delay_s (Độ trễ giữ sấy)", "Thời gian chờ trước khi bật chế độ giữ tâm đầu. 0.07s = 70ms, vừa khớp ngay viên đạn thứ 2."),
-                FormulaKeyExplainer("sustain_up_gain & clamp", "Mức lực duy trì khi sấy dài. Trần clamp phải mở cao (>= 4.2x) nếu không sẽ bị bóp nghẹt lực."),
-                FormulaKeyExplainer("sustain_down_damp (Khóa tụt ngực)", "Số càng NHỎ (0.18–0.25) càng chặn chặt hiện tượng tâm tụt ngược xuống ngực. (Cũ để 1.45 là sai, càng làm tụt mạnh!)"),
-                FormulaKeyExplainer("cushion_gain (Đệm vùng ngực)", "Lực đẩy xuyên qua vùng vai–cổ để tâm không bị khựng lại trước khi tới đầu.")
+                FormulaKeyExplainer("cushion_gain & brake_gain (4.85x / 4.60x)", "Đặt CAO HƠN g_mid và dời brake_min_out_px lên 420px để xóa hoàn toàn cảm giác khựng nặng khi chuyển từ viên 1 sang viên 2."),
+                FormulaKeyExplainer("sustain_delay_s = 0.05s (50ms)", "Kích hoạt lực giữ sấy ngay khoảnh khắc viên số 2 rời nòng, không chờ tâm kịp tụt."),
+                FormulaKeyExplainer("sustain_up_gain & clamp (7.80x / 7.60x)", "Mức lực kéo chính cho viên 2–15, kết hợp Bù Lực Nghịch Đảo khi tay kéo chậm."),
+                FormulaKeyExplainer("v_mid = 125 px/s & sustain_down_damp = 0.14", "Giữ ngón cái chậm vẫn ở tầng lực cao nhất và triệt tiêu 86% lực tụt ngược xuống ngực.")
             )
         ),
         FormulaGuideItem(
@@ -347,20 +364,20 @@ object FormulaGuideCatalog {
         FormulaGuideItem(
             id = "macro_overlay",
             numberTag = "05",
-            title = "Macro Icon Nổi · Bật Ngắm Nhanh & Bù Kéo Đều 100Hz",
-            subtitle = "Tự bấm nút 2X khi lia bắn và tự kéo đều mượt khi ngón cái chậm lại",
-            formulaCode = "Root: Kênh Slot-8/9 không đụng ngón tay · Không Root: Trợ năng dispatchGesture + Tâm nổi",
-            rootOnlyNote = "Root: Tự nghe cảm ứng + Slot-8/9 · Không Root: Trợ năng 1 chạm + Tâm Ngắm Nổi",
-            plainExplanation = "Đây là trợ lý thao tác trên màn hình. Ở chế độ Root, app nghe trực tiếp cảm ứng tại nút Bắn: bạn vừa nhích tay lên vài pixel là tự bấm nút Ngắm 2X sau 4ms, và sau 85ms nếu tay bạn kéo chậm lại thì kênh cảm ứng ảo 100Hz tự kéo lên đều giúp giữ đầu liên tục (thả tay hoặc vuốt đặt keo là tự ngắt ngay dưới 1ms). Ở chế độ Không Root, app dùng Dịch vụ Trợ năng Android chính chủ để bấm ngắm / kéo đều qua nút nổi và hiển thị Tâm Ngắm Nổi giúp căn sẵn tầm đầu.",
-            exampleScenario = "Ví dụ (Root): Bạn bật Icon Nổi, lia nút bắn lên 3px → sau 4ms nút 2X tự bật đúng tọa độ đã căn ở tab Vùng nút → viên 1 lên đầu ngay. Khi sấy MP40 sang giây thứ 0.1 và tay chậm xuống < 280 px/s → Macro Bù Kéo Đều tự kéo lên 240 px/s giữ tâm trên đầu.",
-            exampleOutcome = "Ví dụ (Không Root): Bật Tâm Ngắm Nổi (vòng + chấm giữa màn hình) để luôn đặt tâm ngang cổ địch trước khi nổ súng, kết hợp nút Trợ năng hỗ trợ bấm 2X hoặc kéo đều một chạm mà không cần Root máy.",
-            increaseWhen = "Tăng tốc độ Bù Kéo Đều (260–320 px/s) nếu sấy dài tâm vẫn hơi trĩu xuống; giảm độ trễ 2X về 0–4ms nếu muốn mở ngắm tức thì.",
-            decreaseWhen = "Giảm tốc độ Bù Kéo Đều (160–200 px/s) nếu tâm bị đẩy vượt lên trời khi sấy lâu; tăng độ giữ nút 2X lên 30–34ms nếu game 60FPS đôi lúc không nhận chạm.",
+            title = "Macro Icon Nổi · Bật Ngắm Nhanh & Bù Kéo Đều 2 Giai Đoạn 100Hz",
+            subtitle = "Tự bấm 2X khi lia bắn + Kéo bù 2 giai đoạn 480 px/s tự cuốn lại xuyên suốt băng đạn",
+            formulaCode = "55ms (viên 2) → 220ms đầu bứt tốc 1.28x (phá lực hút ngực) → Kéo đều + Tự cuốn lại (Ratchet)",
+            rootOnlyNote = "Root: Kênh Slot-8/9 không đụng ngón tay · Không Root: Trợ năng 1 chạm + Tâm Ngắm Nổi",
+            plainExplanation = "Ở chế độ Root, app nghe trực tiếp cảm ứng nút Bắn: nhích lên 3px là tự bấm 2X sau 4ms; sau đúng 55ms (ngay viên thứ 2) nếu tốc tay tụt dưới 520 px/s, Macro Bù Kéo Đều 2 Giai Đoạn sẽ phóng lực 1.28x trong 220ms đầu để đẩy viên 2–5 vượt qua nam châm ngực, rồi kéo đều 480 px/s và TỰ CUỐN LẠI (ratchet) nếu chạm mép màn hình — không bao giờ bị khựng giữa băng đạn! Thả tay hoặc vuốt đặt keo là ngắt tức thì <1ms.",
+            exampleScenario = "Ví dụ (Root): Bạn sấy MP40/UMP. Viên 1 tay lia lên đầu, đúng 55ms sau khi viên 2 ra nòng, Macro Slot-8 tự bật 480 px/s (220ms đầu bứt 615 px/s) kéo mượt xuyên suốt 850ms (~14 viên) dù ngón cái bạn giữ gần như đứng yên.",
+            exampleOutcome = "Ví dụ (Không Root): Bật Tâm Ngắm Nổi căn sẵn ngang cổ và dùng nút Kéo Đều Trợ năng trên Icon Nổi để hỗ trợ nhịp kéo dài tới 48% chiều cao màn hình mà không cần Root.",
+            increaseWhen = "Tăng tốc độ Bù Kéo Đều lên 560–720 px/s và hạ độ trễ xuống 40–45ms nếu viên 2–5 vẫn cảm giác hơi nặng.",
+            decreaseWhen = "Giảm tốc độ Bù Kéo Đều về 320–400 px/s nếu sấy dài tâm bị đẩy vượt qua đỉnh đầu địch.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("Độ trễ bật ngắm (ms)", "Thời gian chờ từ lúc bạn lia nút bắn đến lúc tự bấm nút 2X. 4ms là nhịp vàng cho viên 1."),
-                FormulaKeyExplainer("Độ giữ chạm 2X (ms)", "Thời gian giữ ngón ảo trên nút 2X. Nên để 26–32ms để game 60FPS luôn nhận 100%."),
-                FormulaKeyExplainer("Tốc độ Bù Kéo Đều (px/s)", "Tốc độ trượt lên đều đặn của kênh hỗ trợ 100Hz khi tay bạn bắt đầu mỏi/chậm giữa băng đạn."),
-                FormulaKeyExplainer("Ngưỡng tay chậm (px/s)", "Tốc độ tay dưới mức này thì Macro Bù Kéo Đều mới vào hỗ trợ (để không cộng lố khi bạn đang vuốt cực nhanh).")
+                FormulaKeyExplainer("Độ trễ kích hoạt từ viên 2 (55ms)", "Bắt nhịp đúng khoảnh khắc viên 2 thoát nòng để bù lực tức thì, không để tâm kịp trĩu."),
+                FormulaKeyExplainer("Tốc độ Bù Kéo Đều 2-Pha (480 px/s)", "220ms đầu tăng 1.28x đánh bật lực hút ngực viên 2–5, sau đó giữ tốc đều ổn định."),
+                FormulaKeyExplainer("Tự cuốn lại (Ratchet) & Thời lượng (850ms)", "Chạm mép trên màn hình tự nhấc 4ms cuốn về kéo tiếp, tự ngắt <1ms khi thả tay hoặc đặt keo."),
+                FormulaKeyExplainer("Ngưỡng tốc tay vào hỗ trợ (520 px/s)", "Bắt được cả lúc kéo trung bình lẫn kéo chậm (đặt 0 = luôn hỗ trợ sau 55ms).")
             )
         ),
         FormulaGuideItem(

@@ -388,9 +388,12 @@ class QuickScopeRootEngine(
 
             val (screenW, screenH) = screenSizeProvider()
             val startNormX = 0.62f
-            val startNormY = 0.60f
-            val travelPx = (scClimb.speedPxS * scClimb.durationMs / 1000f).coerceIn(40f, 380f)
-            val endNormY = (startNormY - travelPx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat()).coerceIn(0.14f, startNormY - 0.04f)
+            val startNormY = 0.68f
+            val maxStrokePx = 0.54f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 0.68 -> 0.14
+            val desiredTravelPx = (scClimb.speedPxS * scClimb.durationMs / 1000f).coerceAtLeast(60f)
+            val strokePx = desiredTravelPx.coerceAtMost(maxStrokePx)
+            val cycleMs = ((strokePx / scClimb.speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(120L, scClimb.durationMs.toLong())
+            val endNormY = (startNormY - strokePx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat()).coerceIn(0.14f, startNormY - 0.05f)
 
             if (qs.showTapFlash) {
                 onTapInjected(startNormX, startNormY)
@@ -402,13 +405,13 @@ class QuickScopeRootEngine(
 
             // Use Touch IInputManager glide for standalone visual test (guaranteed to pan camera even with 0 fingers down)
             val reply = sendServerCommand(
-                "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY ${scClimb.durationMs} 1"
+                "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY ${scClimb.durationMs} 1 $cycleMs"
             ) ?: "ERR server_offline"
 
             OverlayRuntimeBridge.updateFromOverlay {
                 it.copy(
                     steadyClimbTriggerCount = if (reply.startsWith("OK")) it.steadyClimbTriggerCount + 1 else it.steadyClimbTriggerCount,
-                    lastStatus = "Test Kéo Đều (${scClimb.speedPxS} px/s · ${scClimb.durationMs}ms) → $reply"
+                    lastStatus = "Test Kéo Đều 2-Pha (${scClimb.speedPxS} px/s · ${scClimb.durationMs}ms) → $reply"
                 )
             }
         }
@@ -1059,7 +1062,7 @@ class QuickScopeRootEngine(
                     val elapsedMs = nowEvent - track.downTimeMs
                     val thumbDecelerated = scClimb.decelTriggerPxS <= 0 ||
                         track.smoothedUpVelPxS <= scClimb.decelTriggerPxS.toFloat()
-                    if (elapsedMs >= scClimb.delayMs.toLong() && upwardDragPx >= 6f && thumbDecelerated) {
+                    if (elapsedMs >= scClimb.delayMs.toLong() && upwardDragPx >= 4f && thumbDecelerated) {
                         track.steadyGlideStarted = true
                         startSteadyGlideAsync(
                             speedPxS = scClimb.speedPxS,
@@ -1083,10 +1086,13 @@ class QuickScopeRootEngine(
     ) {
         scope.launch {
             val startNormX = 0.62f
-            val startNormY = 0.58f
-            val travelPx = (speedPxS * durationMs / 1000f).coerceIn(36f, 380f)
-            val endNormY = (startNormY - travelPx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat())
-                .coerceIn(0.14f, startNormY - 0.04f)
+            val startNormY = 0.68f
+            val maxStrokePx = 0.54f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 658px per stroke before ratchet
+            val desiredTravelPx = (speedPxS * durationMs / 1000f).coerceAtLeast(60f)
+            val strokePx = desiredTravelPx.coerceAtMost(maxStrokePx)
+            val cycleMs = ((strokePx / speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(120L, durationMs.toLong())
+            val endNormY = (startNormY - strokePx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat())
+                .coerceIn(0.14f, startNormY - 0.05f)
 
             val (startRawX, startRawY) = EvdevCoordMapper.hudNormToRaw(
                 normX = startNormX,
@@ -1111,9 +1117,9 @@ class QuickScopeRootEngine(
             val pressFlag = if (preferredDevice.hasPressure) 1 else 0
             val bit64 = if (is64BitKernel) 1 else 0
 
-            // Primary: Slot-8 evdev multi-touch (runs concurrently with real Fire finger on Slot 0 without interrupting fire!)
+            // Primary: Slot-8 evdev multi-touch (2-stage anti-heavy + auto-ratchet concurrently with Fire finger on Slot 0!)
             var reply = sendServerCommand(
-                "START_STEADY_GLIDE ${preferredDevice.path} $startRawX $startRawY $endRawX $endRawY $durationMs ${preferredDevice.steadyGlideSlot} $restoreSlot 0 $majorFlag $pressFlag $bit64"
+                "START_STEADY_GLIDE ${preferredDevice.path} $startRawX $startRawY $endRawX $endRawY $durationMs ${preferredDevice.steadyGlideSlot} $restoreSlot 0 $majorFlag $pressFlag $bit64 $cycleMs"
             )
 
             // Fallback: Stylus stream (independent from touchscreen finger stream)
@@ -1123,7 +1129,7 @@ class QuickScopeRootEngine(
                 val startPxY = (startNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
                 val endPxY = (endNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
                 reply = sendServerCommand(
-                    "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY $durationMs 0"
+                    "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY $durationMs 0 $cycleMs"
                 ) ?: "ERR glide_offline"
             }
 
