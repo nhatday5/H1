@@ -12,6 +12,8 @@ import com.example.model.BackgroundStyle
 import com.example.model.CalibrationTarget
 import com.example.model.ConflictWarning
 import com.example.model.CustomModuleId
+import com.example.model.DaemonCombatPreset
+import com.example.model.DaemonPresetFactory
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.GainSample
@@ -50,8 +52,8 @@ data class TouchSwitchUiState(
     val showFullScreenCalibrator: Boolean = false,
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
-        "[v5.0] TouchSwitch v5.0 (bynhatday05) · Turbo Gloo + Scope 2-Nhịp + J-Drag",
-        "[v5.0] HUD mặc định: Nút Bắn (81.5%, 91.5%) · Nút Ngắm 2X (24.5%, 16.5%)"
+        "[Root 59-Key] Đồng bộ 100% auto_touch_accel & 98-auto-dpi.sh (kèm accel on)",
+        "[Preset] Ống Ngắm 2X/4X · Bỏ hãm cushion/sustain · Mở cone 0.30 & keo 1.40x"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -93,6 +95,54 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun selectMode(mode: EngineMode) {
         if (_uiState.value.config.mode == mode) return
         mutateConfig("Chuyển chế độ -> ${mode.label}") { it.copy(mode = mode) }
+    }
+
+    fun selectDaemonCombatPreset(preset: DaemonCombatPreset) {
+        val cur = _uiState.value.config
+        val built = DaemonPresetFactory.buildConfig(
+            preset = preset,
+            preserveFireZone = cur.fireZone,
+            preserveScopeConfig = cur.scopeConfig,
+            preserveGestureGate = cur.gestureGate,
+            preserveDpi = cur.daemon.targetDpi,
+            preserveFps120 = cur.daemon.fps120
+        )
+        val caps = _uiState.value.maxCaps.toMutableMap()
+        var capsChanged = false
+        for (spec in SliderCatalog.allSpecs) {
+            val v = built.valueFor(spec.key)
+            val cap = caps[spec.key] ?: spec.defaultMax
+            if (v > cap) {
+                caps[spec.key] = v.coerceAtMost(spec.hardMax)
+                capsChanged = true
+            }
+        }
+        _uiState.update {
+            it.copy(
+                config = built,
+                maxCaps = caps,
+                conflicts = TouchCurveEngine.evaluateConflicts(built)
+            )
+        }
+        appendLog("Preset 59 khóa -> ${preset.label} (g_mid=${TouchCurveEngine.fmt(built.gMid)}, cushion=${TouchCurveEngine.fmt(built.daemon.cushionGain)}, clamp=${TouchCurveEngine.fmt(built.daemon.sustainUpClamp)})")
+        showToast("Đã nạp preset 59 khóa: ${preset.label}")
+        viewModelScope.launch {
+            repository.saveConfig(built)
+            if (capsChanged) repository.saveMaxCaps(caps)
+        }
+    }
+
+    fun setTargetDpi(dpi: Int) {
+        val clamped = dpi.coerceIn(120, 640)
+        mutateConfig("DPI com.garena.ffvn -> $clamped") {
+            it.copy(daemon = it.daemon.copy(targetDpi = clamped))
+        }
+    }
+
+    fun toggleFps120(enabled: Boolean) {
+        mutateConfig("Lệnh 98-auto-dpi.sh fps -> ${if (enabled) "120" else "normal"}") {
+            it.copy(daemon = it.daemon.copy(fps120 = enabled))
+        }
     }
 
     fun selectWeaponPreset(preset: WeaponPreset) {
@@ -206,16 +256,17 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resetToDefaultBaseline() {
-        val currentMode = _uiState.value.config.mode
-        val resetConfig = EngineConfig(
-            enabled = true,
-            mode = currentMode,
-            fireZone = _uiState.value.config.fireZone,
-            scopeConfig = _uiState.value.config.scopeConfig,
-            gestureGate = _uiState.value.config.gestureGate
+        val cur = _uiState.value.config
+        val resetConfig = DaemonPresetFactory.buildConfig(
+            preset = DaemonCombatPreset.STOCK_1357,
+            preserveFireZone = cur.fireZone,
+            preserveScopeConfig = cur.scopeConfig,
+            preserveGestureGate = cur.gestureGate,
+            preserveDpi = cur.daemon.targetDpi,
+            preserveFps120 = cur.daemon.fps120
         )
-        mutateConfig("Reset mặc định chuẩn 13:57") { resetConfig }
-        showToast("Đã khôi phục thông số gốc 13:57")
+        mutateConfig("Reset mặc định chuẩn gốc 13:57 + Keo") { resetConfig }
+        showToast("Đã khôi phục chuẩn gốc 13:57 + Keo mượt")
     }
 
     fun openFullScreenCalibrator(open: Boolean, target: CalibrationTarget = _uiState.value.calibrationTarget) {

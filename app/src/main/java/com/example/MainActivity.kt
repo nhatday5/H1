@@ -198,6 +198,7 @@ private fun TouchSwitchTabContent(
             onToggleEnabled = viewModel::toggleEngineEnabled,
             onOpenSettings = { viewModel.openSettings(true) },
             onSelectMode = viewModel::selectMode,
+            onSelectDaemonPreset = viewModel::selectDaemonCombatPreset,
             onSelectWeaponPreset = viewModel::selectWeaponPreset,
             onToggleStrafe = viewModel::toggleStrafeMode,
             onToggleScopeMode = viewModel::toggleScopeModeEnabled,
@@ -243,6 +244,8 @@ private fun TouchSwitchTabContent(
             onSaveProfile = viewModel::saveCurrentAsProfile,
             onLoadProfile = viewModel::loadProfile,
             onDeleteProfile = viewModel::deleteProfile,
+            onSetTargetDpi = viewModel::setTargetDpi,
+            onToggleFps120 = viewModel::toggleFps120,
             onLogAction = viewModel::logExportAction
         )
     }

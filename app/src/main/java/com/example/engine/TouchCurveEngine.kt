@@ -40,9 +40,73 @@ object TouchCurveEngine {
         return hypot(dx, dy) <= radius
     }
 
+    /**
+     * Converts circular FireZoneConfig (centerX, centerY, radius) to the exact landscape bounding box
+     * (fire_x_min, fire_x_max, fire_y_min, fire_y_max) read by /data/adb/auto_touch_accel.
+     */
+    fun computeFireBounds(config: EngineConfig): FloatArray {
+        val fz = config.fireZone
+        if (!fz.enabled) {
+            return floatArrayOf(0.50f, 1.00f, 0.45f, 1.00f)
+        }
+        val aspect = REF_LANDSCAPE_W.toFloat() / REF_LANDSCAPE_H.toFloat()
+        val halfW = (fz.radius / aspect).coerceIn(0.05f, 0.25f)
+        val xMin = (fz.centerX - halfW).coerceIn(0.00f, 0.92f)
+        val xMax = (fz.centerX + halfW).coerceIn(xMin + 0.08f, 1.00f)
+        val yMin = (fz.centerY - fz.radius).coerceIn(0.00f, 0.92f)
+        val yMax = (fz.centerY + fz.radius).coerceIn(yMin + 0.08f, 1.00f)
+        return floatArrayOf(xMin, xMax, yMin, yMax)
+    }
+
     fun evaluateConflicts(config: EngineConfig): List<ConflictWarning> {
         val warnings = mutableListOf<ConflictWarning>()
         val isCustom = config.mode == EngineMode.CUSTOM
+        val d = config.daemon
+
+        if (!config.enabled) {
+            warnings += ConflictWarning(
+                id = "daemon_disabled",
+                severity = ConflictSeverity.WARNING,
+                title = "Daemon auto_touch_accel đang TẮT (enabled=0)",
+                detail = "Bật công tắc chính để lệnh 98-auto-dpi.sh chạy kèm 'accel on' kích hoạt bộ máy."
+            )
+        }
+
+        if (d.cushionGain < 0.72f) {
+            warnings += ConflictWarning(
+                id = "daemon_cushion_mud",
+                severity = ConflictSeverity.WARNING,
+                title = "cushion_gain quá thấp (${fmt(d.cushionGain)}x) gây nặng ngực",
+                detail = "Daemon auto_touch_accel hãm tâm rất sớm tại quãng đệm. Nâng cushion_gain >= 0.90x để thoát ngực mượt."
+            )
+        }
+
+        if (d.sustainUpClamp < 1.00f) {
+            warnings += ConflictWarning(
+                id = "daemon_sustain_clamp_low",
+                severity = ConflictSeverity.WARNING,
+                title = "sustain_up_clamp (${fmt(d.sustainUpClamp)}x) đang khóa nặng viên 2–4",
+                detail = "Giá trị dưới 1.00x ép trần lực sấy xuống thấp hơn tốc tay thật. Nâng >= 1.35x cho ống ngắm."
+            )
+        }
+
+        if (d.sustainDownDamp < 0.85f) {
+            warnings += ConflictWarning(
+                id = "daemon_gloo_down_damp",
+                severity = ConflictSeverity.WARNING,
+                title = "sustain_down_damp (${fmt(d.sustainDownDamp)}x) đang cắt tốc kéo keo",
+                detail = "Giá trị thấp làm kéo keo xuống ngay sau khi bắn bị ì. Nâng >= 1.20x để đặt keo siêu nhanh."
+            )
+        }
+
+        if (config.strafeMode && d.conePower > 0.90f) {
+            warnings += ConflictWarning(
+                id = "daemon_cone_power_high",
+                severity = ConflictSeverity.WARNING,
+                title = "cone_power (${fmt(d.conePower)}) làm tụt lực kéo chéo địch chạy",
+                detail = "Hạ cone_power về 0.25–0.45 để kéo chéo theo địch đang chạy không bị tụt lực lên đầu."
+            )
+        }
 
         if (isCustom && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules && config.brakeGain < 0.65f) {
             warnings += ConflictWarning(
@@ -64,39 +128,12 @@ object TouchCurveEngine {
             )
         }
 
-        if (isCustom && config.strafeMode && CustomModuleId.CAP_CORRIDOR in config.activeModules) {
-            warnings += ConflictWarning(
-                id = "corridor_vs_strafe",
-                severity = ConflictSeverity.INFO,
-                title = "Corridor tự nới trục X khi bật Strafe Lead",
-                detail = "Hành lang giữ trục X chỉ siết khi vuốt thẳng < 16°, còn kéo chéo địch chạy vẫn mở rộng theo strafe_x_boost."
-            )
-        }
-
-        if (config.scopeConfig.enabled && config.scopeConfig.afterCap < config.scopeConfig.headBrake * 0.8f) {
-            warnings += ConflictWarning(
-                id = "scope_cap_tight",
-                severity = ConflictSeverity.INFO,
-                title = "Trần viên sau ống ngắm đang khóa rất chặt",
-                detail = "scope_after_cap (${fmt(config.scopeConfig.afterCap)}x) sẽ kìm chặt viên 2–4 chống bay quá đầu."
-            )
-        }
-
         if (config.fireZone.enabled && config.fireZone.radius < 0.065f) {
             warnings += ConflictWarning(
                 id = "small_fire_zone",
                 severity = ConflictSeverity.WARNING,
                 title = "Bán kính Vùng Nút Bắn khá hẹp",
                 detail = "Bán kính ${fmt(config.fireZone.radius * 100f, 1)}% dễ làm trượt điều kiện 1 khi thao tác nhanh. Gợi ý 9%–14%."
-            )
-        }
-
-        if (config.gestureGate.enabled && config.strafeMode && config.gestureGate.maxConeAngleDeg < 45f) {
-            warnings += ConflictWarning(
-                id = "narrow_cone_strafe",
-                severity = ConflictSeverity.WARNING,
-                title = "Góc lọc cử chỉ hơi hẹp cho Strafe Lead",
-                detail = "Đang bật Kéo Chéo Địch Chạy nhưng góc lọc là ${config.gestureGate.maxConeAngleDeg.toInt()}°. Gợi ý >= 50°."
             )
         }
 
@@ -380,15 +417,17 @@ object TouchCurveEngine {
             )
         }
 
-        // 3. HIPFIRE / STANDARD CURVE + MOVING-TARGET VECTOR PRESERVATION + 5 CONSOLIDATED MODULES
+        // 3. HIPFIRE / DAEMON KINEMATICS CURVE (synced with all real auto_touch_accel keys)
+        val d = config.daemon
         val cosHip = cos(rad).toFloat().coerceAtLeast(0.45f)
+        val effectiveConePower = d.conePower.coerceIn(0.10f, 2.50f)
         val coneFactor = when {
-            (config.strafeMode || isJDragHook) && absAngle <= 56f -> {
-                // Secant lift preservation: prevents diagonal moving-target drags from stalling on chest
-                (1f / cosHip).pow(0.32f).coerceIn(1.0f, 1.24f)
+            (config.strafeMode || isJDragHook) && absAngle <= 58f -> {
+                // Low cone_power (0.30..0.45) + mild secant compensation prevents diagonal chest-stall
+                (cosHip.pow(effectiveConePower * 0.45f) * (1f / cosHip).pow(0.16f)).coerceIn(0.88f, 1.24f)
             }
-            config.strafeMode || isJDragHook -> cosHip.pow(0.25f)
-            else -> cosHip.pow(0.45f)
+            config.strafeMode || isJDragHook -> cosHip.pow(effectiveConePower * 0.65f)
+            else -> cosHip.pow(effectiveConePower)
         }
 
         val vyEff = if (config.strafeMode || isJDragHook || absAngle >= 14f) {
@@ -397,41 +436,49 @@ object TouchCurveEngine {
             velocityPxS * cosHip
         }
 
-        val vMid = 760f
+        val vMid = config.syncSpeed.coerceAtLeast(150f)
         val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.2f)
 
         val baseCurve: Float = if (hasSyncTanh) {
             val vSafe = vyEff.coerceAtLeast(40f)
-            val vSync = config.syncSpeed.coerceAtLeast(150f)
             val motivity = config.syncMotivity.coerceAtLeast(1.05f)
             val smooth = config.syncSmooth.coerceIn(0.15f, 1.50f)
             val gamma = (0.5 / smooth).coerceIn(0.30, 3.50)
-            val logRatio = ln((vSafe / vSync).toDouble())
+            val logRatio = ln((vSafe / vSyncSafe(vMid)).toDouble())
             val syncScale = exp(ln(motivity.toDouble()) * tanh(gamma * logRatio)).toFloat()
             config.gMid * syncScale
         } else {
-            config.gMid * (0.72f + 0.56f * (1f / (1f + exp(-1.35 * (vNorm - 1.0f).toDouble()))).toFloat())
+            val kSlope = d.kSlope.coerceIn(0.60f, 2.50f)
+            config.gMid * (0.72f + 0.56f * (1f / (1f + exp((-kSlope * (vNorm - 1.0f)).toDouble()))).toFloat())
         }
 
-        val headBandPx = if (hasHeadBrakePro) config.headBandWidth else 195f
-        val breakPx = 32f
+        val headBandPx = if (hasHeadBrakePro) config.headBandWidth else d.headPxClose.coerceAtLeast(120f)
+        val breakPx = d.breakPx.coerceIn(16f, 180f)
         val inFirstBulletWindow = elapsedMs <= config.shotDelayMs.toLong()
         val inHeadHoldWindow = elapsedMs > config.shotDelayMs.toLong() &&
             elapsedMs <= (config.shotDelayMs + config.headHoldMs).toLong()
 
         val jDragMult = if (isJDragHook) {
-            if (hasJDragSync) config.jdragValleyBoost else (1f + (config.jdragValleyBoost - 1f) * 0.5f)
+            val jDaemonBonus = if (d.jUnhookPx > 0f) 1.06f else 1.0f
+            val baseJ = if (hasJDragSync) config.jdragValleyBoost else (1f + (config.jdragValleyBoost - 1f) * 0.5f)
+            baseJ * jDaemonBonus
         } else 1f
+
+        val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.05f)
 
         val phaseLabel: String
         var gainY: Float = when {
             travelPx < breakPx || (hasJDragSync && inFirstBulletWindow && travelPx < breakPx * 1.45f) -> {
-                phaseLabel = if (isJDragHook) "Pha 1 · J-Drag Bật đầu" else "Pha 1 · Bật tâm"
-                val syncLead = if (hasJDragSync) 1.12f else 1.0f
-                baseCurve * (1f + config.breakBoost) * syncLead * jDragMult * coneFactor
+                phaseLabel = if (isJDragHook) "Pha 1 · J-Drag Bật đầu" else "Pha 1 · Phá ngực"
+                val syncLead = if (hasJDragSync) 1.10f else 1.0f
+                baseCurve * (1f + config.breakBoost) * syncLead * leadMult * jDragMult * coneFactor
             }
-            travelPx < headBandPx * 0.65f || (hasJDragSync && inHeadHoldWindow) -> {
-                phaseLabel = "Pha 2 · Ghìm vùng đầu"
+            travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
+                phaseLabel = "Pha 2a · Đệm ngực→đầu"
+                baseCurve * d.cushionGain.coerceIn(0.35f, 2.60f) * coneFactor
+            }
+            travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow) -> {
+                phaseLabel = "Pha 2b · Ghìm vùng đầu"
                 var brakeMult = config.brakeGain
                 if (hasHeadBrakePro) {
                     val softBlend = brakeMult * 0.72f + 0.28f
@@ -445,38 +492,41 @@ object TouchCurveEngine {
                 baseCurve * brakeMult * coneFactor
             }
             else -> {
-                phaseLabel = "Pha 3 · Giữ bám"
-                val sustainBoost = config.sustainUpGain * (0.82f + 0.18f * vNorm.coerceAtMost(1.5f))
-                (baseCurve * 0.45f + sustainBoost * 0.55f) * coneFactor
+                phaseLabel = "Pha 3 · Giữ sấy bám đầu"
+                val rawSustain = config.sustainUpGain * (0.82f + 0.18f * vNorm.coerceAtMost(1.5f))
+                val clampedSustain = min(rawSustain, d.sustainUpClamp.coerceAtLeast(0.50f) * 1.45f)
+                (baseCurve * 0.45f + clampedSustain * 0.55f) * coneFactor
             }
         }
 
         if (hasCapCorridor) {
-            gainY = min(gainY, config.driveCapMax)
+            gainY = min(gainY, max(config.driveCapMax, d.gainYMax))
         }
 
         val hipStraightMicro = absAngle < 10f && lateralVelPxS < 130f
         val gainX = if (hipStraightMicro) {
-            if (hasCapCorridor) config.corridorXDamp else 0.72f
+            if (hasCapCorridor && d.optVelCorridor) config.corridorXDamp else d.gainX.coerceIn(0.50f, 2.50f)
         } else {
             val angleDrive = (absAngle - 9f).coerceAtLeast(0f) / 22f
             val velDrive = (lateralVelPxS - 110f).coerceAtLeast(0f) / 380f
             val moveWeight = tanh((angleDrive + velDrive).toDouble()).toFloat().coerceIn(0f, 1f)
             val arcLead = 1f + 0.22f * (abs(turnRateDeg) / 28f).coerceIn(0f, 1f)
             val targetX = if (config.strafeMode) {
-                config.strafeXBoost * arcLead
+                max(config.strafeXBoost, d.sustainXGain) * arcLead
             } else {
-                (1.0f + 0.28f * moveWeight) * arcLead
+                (d.gainX + 0.28f * moveWeight) * arcLead
             }
-            1.0f + (targetX - 1.0f) * moveWeight
+            d.gainX + (targetX - d.gainX) * moveWeight
         }
 
         return GainSample(
-            gainY = gainY.coerceIn(0.40f, 5.80f),
-            gainX = gainX.coerceIn(0.35f, 3.80f),
+            gainY = gainY.coerceIn(0.40f, 10.50f),
+            gainX = gainX.coerceIn(0.35f, 4.50f),
             phaseLabel = phaseLabel
         )
     }
+
+    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(150f)
 
     fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 28): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()
@@ -530,172 +580,116 @@ object TouchCurveEngine {
         return list
     }
 
+    /**
+     * Exact 57 numeric keys in write_tconf order supported by /data/adb/auto_touch_accel
+     * and validated by /data/adb/service.d/98-auto-dpi.sh `tune` (values strictly match [0-9.-]).
+     */
+    fun buildRealDaemonNumericPairs(config: EngineConfig): List<Pair<String, String>> {
+        val d = config.daemon
+        val bounds = computeFireBounds(config)
+        val optDriveCap = if (d.optDriveCap || (config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules)) 1 else 0
+        val optSoftBrake = if (d.optSoftBrake || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
+        val optVelCorridor = if (d.optVelCorridor) 1 else 0
+
+        return listOf(
+            "fire_x_min" to fmt(bounds[0], 3),
+            "fire_x_max" to fmt(bounds[1], 3),
+            "fire_y_min" to fmt(bounds[2], 3),
+            "fire_y_max" to fmt(bounds[3], 3),
+            "zone_x_min" to fmt(d.zoneXMin),
+            "gain_x" to fmt(d.gainX),
+            "gain_y_down" to fmt(d.gainYDown),
+            "down_boost_max" to fmt(config.downBoostMax),
+            "strafe_mode" to if (config.strafeMode) "1" else "0",
+            "strafe_x_boost" to fmt(config.strafeXBoost),
+            "opt_drive_cap" to optDriveCap.toString(),
+            "drive_cap_max" to fmt(config.driveCapMax),
+            "opt_soft_brake" to optSoftBrake.toString(),
+            "opt_vel_corridor" to optVelCorridor.toString(),
+            "euro_min_cutoff" to fmt(config.euroMinCutoff, 1),
+            "euro_beta" to fmt(config.euroBeta),
+            "tilt_deg" to fmt(d.tiltDeg, 1),
+            "auto_tilt" to if (d.autoTilt) "1" else "0",
+            "g_mid" to fmt(config.gMid),
+            "motivity" to fmt(config.syncMotivity),
+            "k_slope" to fmt(d.kSlope),
+            "v_mid" to fmt(config.syncSpeed, 0),
+            "lead_gain" to fmt(d.leadGain),
+            "lead_max" to fmt(d.leadMax),
+            "break_boost" to fmt(config.breakBoost),
+            "break_px" to fmt(d.breakPx, 1),
+            "j_unhook_px" to fmt(d.jUnhookPx, 1),
+            "j_span_px" to fmt(d.jSpanPx, 1),
+            "pressure_gain" to fmt(d.pressureGain),
+            "cushion_px_far" to fmt(d.cushionPxFar, 1),
+            "cushion_px_close" to fmt(d.cushionPxClose, 1),
+            "cushion_gain" to fmt(d.cushionGain),
+            "head_px_far" to fmt(d.headPxFar, 1),
+            "head_px_close" to fmt(d.headPxClose, 1),
+            "brake_ratio" to fmt(d.brakeRatio),
+            "brake_gain" to fmt(config.brakeGain),
+            "brake_min_out_px" to fmt(d.brakeMinOutPx, 1),
+            "cone_power" to fmt(d.conePower),
+            "corridor_x_damp" to fmt(config.corridorXDamp),
+            "sustain_delay_s" to fmt(d.sustainDelayS),
+            "sustain_up_gain" to fmt(config.sustainUpGain),
+            "sustain_up_clamp" to fmt(d.sustainUpClamp),
+            "sustain_down_damp" to fmt(d.sustainDownDamp),
+            "sustain_x_micro" to fmt(d.sustainXMicro),
+            "sustain_x_gain" to fmt(d.sustainXGain),
+            "sustain_escape_px" to fmt(d.sustainEscapePx, 0),
+            "cam_gain_low" to fmt(d.camGainLow),
+            "cam_gain_high" to fmt(config.camGainHigh),
+            "cam_y_low" to fmt(d.camYLow),
+            "cam_y_high" to fmt(config.camGainHigh),
+            "cam_v_mid" to fmt(d.camVMid, 0),
+            "cam_euro_cutoff" to fmt(d.camEuroCutoff, 1),
+            "cam_euro_beta" to fmt(d.camEuroBeta),
+            "gain_y_base" to fmt(config.gMid),
+            "gain_y_max" to fmt(d.gainYMax),
+            "vel_low_px" to fmt(d.velLowPx, 0),
+            "vel_high_px" to fmt(d.velHighPx, 0)
+        )
+    }
+
+    /**
+     * Generates /data/adb/touch_accel.conf with 100% EXACT 59 keys supported by
+     * /data/adb/auto_touch_accel & /data/adb/service.d/98-auto-dpi.sh (write_tconf).
+     */
     fun generateConfText(config: EngineConfig): String {
         val sb = StringBuilder()
-        sb.appendLine("# TouchSwitch v5.0 (bynhatday05) — touch_accel.conf")
-        sb.appendLine("# 100% OS-level evdev->uinput + Dual Zone (Fire + 2X Scope) + Turbo Gloo + J-Drag")
+        sb.appendLine("# TouchSwitch (bynhatday05) — /data/adb/touch_accel.conf")
+        sb.appendLine("# Khớp 100% 59 khóa thật của auto_touch_accel (${config.daemon.activePreset.label})")
         sb.appendLine("enabled=${if (config.enabled) 1 else 0}")
         sb.appendLine("mode=${config.mode.key}")
-        sb.appendLine("weapon_preset=${config.weaponPreset.key}")
-        sb.appendLine()
-        sb.appendLine("# --- Core Baseline (13:57) + Turbo Down ---")
-        sb.appendLine("g_mid=${fmt(config.gMid)}")
-        sb.appendLine("break_boost=${fmt(config.breakBoost)}")
-        sb.appendLine("brake_gain=${fmt(config.brakeGain)}")
-        sb.appendLine("sustain_up_gain=${fmt(config.sustainUpGain)}")
-        sb.appendLine("cam_gain_high=${fmt(config.camGainHigh)}")
-        sb.appendLine("cam_y_high=${fmt(config.camGainHigh)}")
-        sb.appendLine("down_boost_max=${fmt(config.downBoostMax)}")
-        sb.appendLine()
-        sb.appendLine("# --- Strafe / Diagonal Lead ---")
-        sb.appendLine("strafe_mode=${if (config.strafeMode) 1 else 0}")
-        sb.appendLine("strafe_x_boost=${fmt(config.strafeXBoost)}")
-        sb.appendLine()
-        sb.appendLine("# --- Fire Zone, Gesture Gate & Turbo Gloo Reversal (0-lag) ---")
-        sb.appendLine("fire_zone_enabled=${if (config.fireZone.enabled) 1 else 0}")
-        sb.appendLine("fire_zone_nx=${fmt(config.fireZone.centerX, 3)}")
-        sb.appendLine("fire_zone_ny=${fmt(config.fireZone.centerY, 3)}")
-        sb.appendLine("fire_zone_radius=${fmt(config.fireZone.radius, 3)}")
-        sb.appendLine("fire_zone_rot=${config.fireZone.rotationDeg}")
-        sb.appendLine("gate_enabled=${if (config.gestureGate.enabled) 1 else 0}")
-        sb.appendLine("gate_min_vel=${config.gestureGate.minVelocityPxS.toInt()}")
-        sb.appendLine("gate_min_travel=${config.gestureGate.minTravelPx.toInt()}")
-        sb.appendLine("gate_max_cone_deg=${config.gestureGate.maxConeAngleDeg.toInt()}")
-        sb.appendLine("gate_gloo_bypass=${if (config.gestureGate.glooDownBypass) 1 else 0}")
-        sb.appendLine("gloo_reversal_enabled=${if (config.gestureGate.glooReversalEnabled) 1 else 0}")
-        sb.appendLine("gloo_reversal_px=${config.gestureGate.glooReversalPx.toInt()}")
-        sb.appendLine("gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}")
-        sb.appendLine("gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}")
-        sb.appendLine()
-        sb.appendLine("# --- Scope Headshot Mode v6.0 (Stribeck-Ballistic F1 + Moving-Target Vector Tracking) ---")
-        sb.appendLine("scope_formula=stribeck_v6")
-        sb.appendLine("scope_mode_enabled=${if (config.scopeConfig.enabled) 1 else 0}")
-        sb.appendLine("scope_range_preset=${config.scopeConfig.rangePreset.key}")
-        sb.appendLine("scope_zero_gate=${if (config.scopeConfig.zeroGateTrigger) 1 else 0}")
-        sb.appendLine("scope_bypass_euro_ms=35")
-        sb.appendLine("scope_zone_nx=${fmt(config.scopeConfig.zoneCenterX, 3)}")
-        sb.appendLine("scope_zone_ny=${fmt(config.scopeConfig.zoneCenterY, 3)}")
-        sb.appendLine("scope_zone_radius=${fmt(config.scopeConfig.zoneRadius, 3)}")
-        sb.appendLine("scope_auto_off_on_gloo=${if (config.scopeConfig.autoOffOnGloo) 1 else 0}")
-        sb.appendLine("scope_stiction_kick=${config.scopeConfig.stictionKickPx.toInt()}")
-        sb.appendLine("scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}")
-        sb.appendLine("scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}")
-        sb.appendLine("scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}")
-        sb.appendLine("scope_x_rail=${fmt(config.scopeConfig.xRailDamp)}")
-        sb.appendLine("scope_moving_x=${fmt(config.scopeConfig.movingTrackX)}")
-        sb.appendLine("scope_diag_y_comp=${fmt(config.scopeConfig.diagYComp)}")
-        sb.appendLine("scope_base_gain=${fmt(config.scopeConfig.baseGain)}")
-        sb.appendLine("scope_break_boost=${fmt(config.scopeConfig.breakBoost)}")
-        sb.appendLine("scope_break_px=${config.scopeConfig.breakPx.toInt()}")
-        sb.appendLine("scope_head_brake=${fmt(config.scopeConfig.headBrake)}")
-        sb.appendLine("scope_after_cap=${fmt(config.scopeConfig.afterCap)}")
-        sb.appendLine("shot_delay_ms=${config.shotDelayMs.toInt()}")
-        sb.appendLine("head_hold_ms=${config.headHoldMs.toInt()}")
-        sb.appendLine("jdrag_valley_boost=${fmt(config.jdragValleyBoost)}")
-
-        if (config.mode == EngineMode.CUSTOM && config.activeModules.isNotEmpty()) {
-            sb.appendLine()
-            sb.appendLine("# --- Custom Build Modules (5 Consolidated v5.0) ---")
-            if (CustomModuleId.SYNC_TANH in config.activeModules) {
-                sb.appendLine("opt_sync_tanh=1")
-                sb.appendLine("sync_speed=${config.syncSpeed.toInt()}")
-                sb.appendLine("sync_motivity=${fmt(config.syncMotivity)}")
-                sb.appendLine("sync_smooth=${fmt(config.syncSmooth)}")
-            }
-            if (CustomModuleId.HEAD_BRAKE_PRO in config.activeModules) {
-                sb.appendLine("opt_head_brake_pro=1")
-                sb.appendLine("head_lock_strength=${fmt(config.headLockStrength)}")
-                sb.appendLine("head_band_width=${config.headBandWidth.toInt()}")
-            }
-            if (CustomModuleId.JDRAG_BULLET_SYNC in config.activeModules) {
-                sb.appendLine("opt_jdrag_sync=1")
-            }
-            if (CustomModuleId.CAP_CORRIDOR in config.activeModules) {
-                sb.appendLine("opt_cap_corridor=1")
-                sb.appendLine("drive_cap_max=${fmt(config.driveCapMax)}")
-                sb.appendLine("corridor_x_damp=${fmt(config.corridorXDamp)}")
-            }
-            if (CustomModuleId.EURO_FILTER in config.activeModules) {
-                sb.appendLine("opt_euro_tune=1")
-                sb.appendLine("euro_min_cutoff=${fmt(config.euroMinCutoff, 1)}")
-                sb.appendLine("euro_beta=${fmt(config.euroBeta)}")
-            }
+        buildRealDaemonNumericPairs(config).forEach { (k, v) ->
+            sb.appendLine("$k=$v")
         }
         return sb.toString().trimEnd()
     }
 
+    /**
+     * Generates the exact 1-line KernelSU root command for /data/adb/service.d/98-auto-dpi.sh:
+     * 1. preset core|custom
+     * 2. tune <57 strictly numeric k=v pairs matching [0-9.-]>
+     * 3. accel on|off (starts/stops /data/adb/auto_touch_accel!)
+     * 4. Optional DPI (set com.garena.ffvn <120..640>) & FPS (fps 120)
+     */
     fun generateShellCommand(config: EngineConfig): String {
-        val pairs = mutableListOf(
-            "enabled=${if (config.enabled) 1 else 0}",
-            "weapon_preset=${config.weaponPreset.key}",
-            "g_mid=${fmt(config.gMid)}",
-            "break_boost=${fmt(config.breakBoost)}",
-            "brake_gain=${fmt(config.brakeGain)}",
-            "sustain_up_gain=${fmt(config.sustainUpGain)}",
-            "cam_gain_high=${fmt(config.camGainHigh)}",
-            "down_boost_max=${fmt(config.downBoostMax)}",
-            "strafe_mode=${if (config.strafeMode) 1 else 0}",
-            "strafe_x_boost=${fmt(config.strafeXBoost)}",
-            "fire_zone_enabled=${if (config.fireZone.enabled) 1 else 0}",
-            "fire_zone_nx=${fmt(config.fireZone.centerX, 3)}",
-            "fire_zone_ny=${fmt(config.fireZone.centerY, 3)}",
-            "fire_zone_radius=${fmt(config.fireZone.radius, 3)}",
-            "gloo_reversal_enabled=${if (config.gestureGate.glooReversalEnabled) 1 else 0}",
-            "gloo_reversal_px=${config.gestureGate.glooReversalPx.toInt()}",
-            "gloo_reversal_vel=${config.gestureGate.glooReversalVelPxS.toInt()}",
-            "gloo_reversal_mult=${fmt(config.gestureGate.glooReversalMult)}",
-            "scope_formula=stribeck_v6",
-            "scope_mode_enabled=${if (config.scopeConfig.enabled) 1 else 0}",
-            "scope_range_preset=${config.scopeConfig.rangePreset.key}",
-            "scope_zero_gate=${if (config.scopeConfig.zeroGateTrigger) 1 else 0}",
-            "scope_bypass_euro_ms=35",
-            "scope_zone_nx=${fmt(config.scopeConfig.zoneCenterX, 3)}",
-            "scope_zone_ny=${fmt(config.scopeConfig.zoneCenterY, 3)}",
-            "scope_zone_radius=${fmt(config.scopeConfig.zoneRadius, 3)}",
-            "scope_auto_off_on_gloo=${if (config.scopeConfig.autoOffOnGloo) 1 else 0}",
-            "scope_stiction_kick=${config.scopeConfig.stictionKickPx.toInt()}",
-            "scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}",
-            "scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}",
-            "scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}",
-            "scope_x_rail=${fmt(config.scopeConfig.xRailDamp)}",
-            "scope_moving_x=${fmt(config.scopeConfig.movingTrackX)}",
-            "scope_diag_y_comp=${fmt(config.scopeConfig.diagYComp)}",
-            "scope_base_gain=${fmt(config.scopeConfig.baseGain)}",
-            "scope_break_boost=${fmt(config.scopeConfig.breakBoost)}",
-            "scope_break_px=${config.scopeConfig.breakPx.toInt()}",
-            "scope_head_brake=${fmt(config.scopeConfig.headBrake)}",
-            "scope_after_cap=${fmt(config.scopeConfig.afterCap)}",
-            "shot_delay_ms=${config.shotDelayMs.toInt()}",
-            "jdrag_valley_boost=${fmt(config.jdragValleyBoost)}"
+        val d = config.daemon
+        val numericArgs = buildRealDaemonNumericPairs(config).joinToString(" ") { (k, v) -> "$k=$v" }
+        val cmds = mutableListOf(
+            "sh /data/adb/service.d/98-auto-dpi.sh preset ${config.mode.key}",
+            "sh /data/adb/service.d/98-auto-dpi.sh tune $numericArgs",
+            "sh /data/adb/service.d/98-auto-dpi.sh accel ${if (config.enabled) "on" else "off"}"
         )
-        if (config.mode == EngineMode.CUSTOM) {
-            if (CustomModuleId.SYNC_TANH in config.activeModules) {
-                pairs += "opt_sync_tanh=1"
-                pairs += "sync_speed=${config.syncSpeed.toInt()}"
-                pairs += "sync_motivity=${fmt(config.syncMotivity)}"
-                pairs += "sync_smooth=${fmt(config.syncSmooth)}"
-            }
-            if (CustomModuleId.HEAD_BRAKE_PRO in config.activeModules) {
-                pairs += "opt_head_brake_pro=1"
-                pairs += "head_lock_strength=${fmt(config.headLockStrength)}"
-                pairs += "head_band_width=${config.headBandWidth.toInt()}"
-            }
-            if (CustomModuleId.JDRAG_BULLET_SYNC in config.activeModules) {
-                pairs += "opt_jdrag_sync=1"
-            }
-            if (CustomModuleId.CAP_CORRIDOR in config.activeModules) {
-                pairs += "opt_cap_corridor=1"
-                pairs += "drive_cap_max=${fmt(config.driveCapMax)}"
-                pairs += "corridor_x_damp=${fmt(config.corridorXDamp)}"
-            }
-            if (CustomModuleId.EURO_FILTER in config.activeModules) {
-                pairs += "opt_euro_tune=1"
-                pairs += "euro_min_cutoff=${fmt(config.euroMinCutoff, 1)}"
-                pairs += "euro_beta=${fmt(config.euroBeta)}"
-            }
+        if (d.targetDpi in 120..640 && d.targetDpi != 480) {
+            cmds += "sh /data/adb/service.d/98-auto-dpi.sh set com.garena.ffvn ${d.targetDpi}"
         }
-        return "sh /data/adb/service.d/98-auto-dpi.sh preset ${config.mode.key} && " +
-            "sh /data/adb/service.d/98-auto-dpi.sh tune ${pairs.joinToString(" ")}"
+        if (d.fps120) {
+            cmds += "sh /data/adb/service.d/98-auto-dpi.sh fps 120"
+        }
+        return cmds.joinToString(" && ")
     }
 
     fun fmt(value: Float, decimals: Int = 2): String =

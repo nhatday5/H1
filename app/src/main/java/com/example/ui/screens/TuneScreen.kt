@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.TouchCurveEngine
 import com.example.model.CustomModuleId
+import com.example.model.DaemonCombatPreset
 import com.example.model.EngineMode
 import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
@@ -85,6 +87,7 @@ fun TuneScreen(
     onToggleEnabled: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectMode: (EngineMode) -> Unit,
+    onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
     onSelectWeaponPreset: (WeaponPreset) -> Unit,
     onToggleStrafe: (Boolean) -> Unit,
     onToggleScopeMode: (Boolean) -> Unit,
@@ -105,6 +108,7 @@ fun TuneScreen(
     val primary = MaterialTheme.colorScheme.primary
     val compact = uiState.uiSettings.compactSliders
     var scopeExpanded by remember { mutableStateOf(false) }
+    var daemonKeysExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -125,6 +129,166 @@ fun TuneScreen(
                 selectedMode = cfg.mode,
                 onSelectMode = onSelectMode
             )
+        }
+
+        // 1-Tap Real 59-Key Daemon Presets (/data/adb/auto_touch_accel & 98-auto-dpi.sh)
+        item(key = "daemon_59key_preset_card") {
+            val d = cfg.daemon
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("daemon_59key_preset_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.3.dp, primary.copy(alpha = 0.72f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(primary.copy(alpha = 0.20f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Preset 59 Khóa Thật · auto_touch_accel",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = primary
+                                )
+                                Text(
+                                    text = "Khớp 100% 98-auto-dpi.sh · ${d.activePreset.badge}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusPassGreen
+                                )
+                            }
+                        }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items = DaemonCombatPreset.entries, key = { it.key }) { preset ->
+                            val selected = d.activePreset == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectDaemonPreset(preset) },
+                                label = {
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                modifier = Modifier.testTag("daemon_preset_${preset.key}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = primary.copy(alpha = 0.24f),
+                                    selectedLabelColor = primary
+                                )
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = d.activePreset.shortDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Live readout of the 5 real daemon culprit keys
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        GateMiniBadge(
+                            text = "đệm ${TouchCurveEngine.fmt(d.cushionGain)}x",
+                            active = d.cushionGain >= 0.90f
+                        )
+                        GateMiniBadge(
+                            text = "sấy ${TouchCurveEngine.fmt(d.sustainUpClamp)}x",
+                            active = d.sustainUpClamp >= 1.20f,
+                            accentColor = TelemetryCyan
+                        )
+                        GateMiniBadge(
+                            text = "cone ${TouchCurveEngine.fmt(d.conePower)}",
+                            active = d.conePower <= 0.55f,
+                            accentColor = primary
+                        )
+                        GateMiniBadge(
+                            text = "keo ${TouchCurveEngine.fmt(d.sustainDownDamp)}x",
+                            active = d.sustainDownDamp >= 1.10f
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { daemonKeysExpanded = !daemonKeysExpanded },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("toggle_daemon_10_keys_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, primary.copy(alpha = 0.55f))
+                    ) {
+                        Icon(
+                            imageVector = if (daemonKeysExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (daemonKeysExpanded) {
+                                "Thu gọn 10 khóa lõi daemon"
+                            } else {
+                                "Tinh chỉnh 10 khóa lõi chống nặng & bám chéo"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = primary
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = daemonKeysExpanded,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SliderCatalog.daemonCriticalSpecs.forEach { spec ->
+                                TuningSliderCard(
+                                    spec = spec,
+                                    value = cfg.valueFor(spec.key),
+                                    maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                                    compact = compact,
+                                    onValueChange = { onSliderChange(spec.key, it) },
+                                    onStepDelta = { onStepSlider(spec.key, it) },
+                                    onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // 1-tap Weapon Bullet-Timing Presets (AR / SMG / Shotgun / Tap)

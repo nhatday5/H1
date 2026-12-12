@@ -10,6 +10,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
 import com.example.model.CustomModuleId
+import com.example.model.DaemonCombatPreset
+import com.example.model.DaemonPresetFactory
+import com.example.model.DaemonSyncConfig
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.FireZoneConfig
@@ -38,76 +41,28 @@ data class PersistedAppState(
     companion object {
         fun defaultProfiles(): List<SavedProfile> = listOf(
             SavedProfile(
+                id = "preset_daemon_scope_2x4x",
+                name = "Ống Ngắm 2X/4X · Phá Ngực & Mở Sấy (59 khóa)",
+                timestamp = "Đề xuất Root",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.SCOPE_2X_4X)
+            ),
+            SavedProfile(
+                id = "preset_daemon_moving_allround",
+                name = "Toàn Diện · Bám Địch Chạy Thẳng + Chéo",
+                timestamp = "59 khóa thật",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MOVING_ALLROUND)
+            ),
+            SavedProfile(
+                id = "preset_daemon_shotgun_jdrag",
+                name = "Shotgun M1887 · J-Drag Móc Đáy",
+                timestamp = "59 khóa thật",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.SHOTGUN_JDRAG)
+            ),
+            SavedProfile(
                 id = "preset_1357_core",
-                name = "Bản Chính 13:57 + Keo Siêu Tốc",
-                timestamp = "Mặc định v5.0",
-                config = EngineConfig()
-            ),
-            SavedProfile(
-                id = "preset_v5_pro_all",
-                name = "v5.0 Pro · Sync tanh + Ống Ngắm + J-Drag",
-                timestamp = "Đề xuất v5.0",
-                config = EngineConfig(
-                    mode = EngineMode.CUSTOM,
-                    weaponPreset = WeaponPreset.AR,
-                    activeModules = setOf(
-                        CustomModuleId.SYNC_TANH,
-                        CustomModuleId.HEAD_BRAKE_PRO,
-                        CustomModuleId.JDRAG_BULLET_SYNC
-                    ),
-                    downBoostMax = 2.35f,
-                    gestureGate = GestureGateConfig(
-                        glooReversalEnabled = true,
-                        glooReversalPx = 8f,
-                        glooReversalVelPxS = 85f,
-                        glooReversalMult = 2.00f
-                    ),
-                    scopeConfig = ScopeModeConfig(
-                        enabled = true,
-                        baseGain = 3.35f,
-                        breakBoost = 2.20f,
-                        stictionKickPx = 74f,
-                        headBudgetPx = 320f,
-                        headBrake = 0.64f,
-                        afterCap = 2.15f,
-                        xRailDamp = 0.46f,
-                        movingTrackX = 1.15f,
-                        diagYComp = 0.48f
-                    )
-                )
-            ),
-            SavedProfile(
-                id = "preset_shotgun_jdrag",
-                name = "Shotgun M1887 · J-Drag One-Tap",
-                timestamp = "Gợi ý",
-                config = EngineConfig(
-                    mode = EngineMode.CUSTOM,
-                    weaponPreset = WeaponPreset.SHOTGUN,
-                    shotDelayMs = WeaponPreset.SHOTGUN.shotDelayMs,
-                    headHoldMs = WeaponPreset.SHOTGUN.headHoldMs,
-                    jdragValleyBoost = WeaponPreset.SHOTGUN.jdragValleyBoost,
-                    activeModules = setOf(
-                        CustomModuleId.SYNC_TANH,
-                        CustomModuleId.JDRAG_BULLET_SYNC
-                    ),
-                    breakBoost = 0.50f,
-                    downBoostMax = 2.40f
-                )
-            ),
-            SavedProfile(
-                id = "preset_strafe_mp40",
-                name = "SMG MP40 · Địch Chạy Strafe",
-                timestamp = "Gợi ý",
-                config = EngineConfig(
-                    mode = EngineMode.CORE,
-                    weaponPreset = WeaponPreset.SMG,
-                    shotDelayMs = WeaponPreset.SMG.shotDelayMs,
-                    headHoldMs = WeaponPreset.SMG.headHoldMs,
-                    jdragValleyBoost = WeaponPreset.SMG.jdragValleyBoost,
-                    strafeMode = true,
-                    strafeXBoost = 1.44f,
-                    breakBoost = 0.46f
-                )
+                name = "Gốc 13:57 + Keo Siêu Tốc",
+                timestamp = "Chuẩn an toàn",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.STOCK_1357)
             )
         )
     }
@@ -193,6 +148,7 @@ class TouchSwitchRepository(private val context: Context) {
     }
 
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
+        put("daemonSyncVersion", 4)
         put("enabled", c.enabled)
         put("mode", c.mode.key)
         put("weaponPreset", c.weaponPreset.key)
@@ -258,6 +214,50 @@ class TouchSwitchRepository(private val context: Context) {
             put("glooReversalPx", c.gestureGate.glooReversalPx.toDouble())
             put("glooReversalVelPxS", c.gestureGate.glooReversalVelPxS.toDouble())
             put("glooReversalMult", c.gestureGate.glooReversalMult.toDouble())
+        })
+        put("daemon", JSONObject().apply {
+            val d = c.daemon
+            put("activePreset", d.activePreset.key)
+            put("zoneXMin", d.zoneXMin.toDouble())
+            put("gainX", d.gainX.toDouble())
+            put("gainYDown", d.gainYDown.toDouble())
+            put("optDriveCap", d.optDriveCap)
+            put("optSoftBrake", d.optSoftBrake)
+            put("optVelCorridor", d.optVelCorridor)
+            put("tiltDeg", d.tiltDeg.toDouble())
+            put("autoTilt", d.autoTilt)
+            put("kSlope", d.kSlope.toDouble())
+            put("leadGain", d.leadGain.toDouble())
+            put("leadMax", d.leadMax.toDouble())
+            put("breakPx", d.breakPx.toDouble())
+            put("jUnhookPx", d.jUnhookPx.toDouble())
+            put("jSpanPx", d.jSpanPx.toDouble())
+            put("pressureGain", d.pressureGain.toDouble())
+            put("cushionPxFar", d.cushionPxFar.toDouble())
+            put("cushionPxClose", d.cushionPxClose.toDouble())
+            put("cushionGain", d.cushionGain.toDouble())
+            put("headPxFar", d.headPxFar.toDouble())
+            put("headPxClose", d.headPxClose.toDouble())
+            put("brakeRatio", d.brakeRatio.toDouble())
+            put("brakeMinOutPx", d.brakeMinOutPx.toDouble())
+            put("conePower", d.conePower.toDouble())
+            put("sustainDelayS", d.sustainDelayS.toDouble())
+            put("sustainUpClamp", d.sustainUpClamp.toDouble())
+            put("sustainDownDamp", d.sustainDownDamp.toDouble())
+            put("sustainXMicro", d.sustainXMicro.toDouble())
+            put("sustainXGain", d.sustainXGain.toDouble())
+            put("sustainEscapePx", d.sustainEscapePx.toDouble())
+            put("camGainLow", d.camGainLow.toDouble())
+            put("camYLow", d.camYLow.toDouble())
+            put("camVMid", d.camVMid.toDouble())
+            put("camEuroCutoff", d.camEuroCutoff.toDouble())
+            put("camEuroBeta", d.camEuroBeta.toDouble())
+            put("gainYBase", d.gainYBase.toDouble())
+            put("gainYMax", d.gainYMax.toDouble())
+            put("velLowPx", d.velLowPx.toDouble())
+            put("velHighPx", d.velHighPx.toDouble())
+            put("targetDpi", d.targetDpi)
+            put("fps120", d.fps120)
         })
     }
 
@@ -367,34 +367,97 @@ class TouchSwitchRepository(private val context: Context) {
             )
         } else GestureGateConfig()
 
+        val daemonSyncVer = obj.optInt("daemonSyncVersion", 1)
+        if (daemonSyncVer < 4) {
+            // Auto-migrate pre-59-key configs straight to the synced SCOPE_2X_4X daemon preset while keeping user HUD coords!
+            return DaemonPresetFactory.buildConfig(
+                preset = DaemonCombatPreset.SCOPE_2X_4X,
+                preserveFireZone = fireZone,
+                preserveScopeConfig = scopeConfig,
+                preserveGestureGate = gestureGate
+            )
+        }
+
+        val dObj = obj.optJSONObject("daemon")
+        val daemon = if (dObj != null) {
+            val presetKey = dObj.optString("activePreset", DaemonCombatPreset.SCOPE_2X_4X.key)
+            val activePreset = DaemonCombatPreset.entries.find { it.key == presetKey }
+                ?: DaemonCombatPreset.SCOPE_2X_4X
+            val def = DaemonSyncConfig()
+            DaemonSyncConfig(
+                activePreset = activePreset,
+                zoneXMin = dObj.optDouble("zoneXMin", def.zoneXMin.toDouble()).toFloat(),
+                gainX = dObj.optDouble("gainX", def.gainX.toDouble()).toFloat(),
+                gainYDown = dObj.optDouble("gainYDown", def.gainYDown.toDouble()).toFloat(),
+                optDriveCap = dObj.optBoolean("optDriveCap", def.optDriveCap),
+                optSoftBrake = dObj.optBoolean("optSoftBrake", def.optSoftBrake),
+                optVelCorridor = dObj.optBoolean("optVelCorridor", def.optVelCorridor),
+                tiltDeg = dObj.optDouble("tiltDeg", def.tiltDeg.toDouble()).toFloat(),
+                autoTilt = dObj.optBoolean("autoTilt", def.autoTilt),
+                kSlope = dObj.optDouble("kSlope", def.kSlope.toDouble()).toFloat(),
+                leadGain = dObj.optDouble("leadGain", def.leadGain.toDouble()).toFloat(),
+                leadMax = dObj.optDouble("leadMax", def.leadMax.toDouble()).toFloat(),
+                breakPx = dObj.optDouble("breakPx", def.breakPx.toDouble()).toFloat(),
+                jUnhookPx = dObj.optDouble("jUnhookPx", def.jUnhookPx.toDouble()).toFloat(),
+                jSpanPx = dObj.optDouble("jSpanPx", def.jSpanPx.toDouble()).toFloat(),
+                pressureGain = dObj.optDouble("pressureGain", def.pressureGain.toDouble()).toFloat(),
+                cushionPxFar = dObj.optDouble("cushionPxFar", def.cushionPxFar.toDouble()).toFloat(),
+                cushionPxClose = dObj.optDouble("cushionPxClose", def.cushionPxClose.toDouble()).toFloat(),
+                cushionGain = dObj.optDouble("cushionGain", def.cushionGain.toDouble()).toFloat(),
+                headPxFar = dObj.optDouble("headPxFar", def.headPxFar.toDouble()).toFloat(),
+                headPxClose = dObj.optDouble("headPxClose", def.headPxClose.toDouble()).toFloat(),
+                brakeRatio = dObj.optDouble("brakeRatio", def.brakeRatio.toDouble()).toFloat(),
+                brakeMinOutPx = dObj.optDouble("brakeMinOutPx", def.brakeMinOutPx.toDouble()).toFloat(),
+                conePower = dObj.optDouble("conePower", def.conePower.toDouble()).toFloat(),
+                sustainDelayS = dObj.optDouble("sustainDelayS", def.sustainDelayS.toDouble()).toFloat(),
+                sustainUpClamp = dObj.optDouble("sustainUpClamp", def.sustainUpClamp.toDouble()).toFloat(),
+                sustainDownDamp = dObj.optDouble("sustainDownDamp", def.sustainDownDamp.toDouble()).toFloat(),
+                sustainXMicro = dObj.optDouble("sustainXMicro", def.sustainXMicro.toDouble()).toFloat(),
+                sustainXGain = dObj.optDouble("sustainXGain", def.sustainXGain.toDouble()).toFloat(),
+                sustainEscapePx = dObj.optDouble("sustainEscapePx", def.sustainEscapePx.toDouble()).toFloat(),
+                camGainLow = dObj.optDouble("camGainLow", def.camGainLow.toDouble()).toFloat(),
+                camYLow = dObj.optDouble("camYLow", def.camYLow.toDouble()).toFloat(),
+                camVMid = dObj.optDouble("camVMid", def.camVMid.toDouble()).toFloat(),
+                camEuroCutoff = dObj.optDouble("camEuroCutoff", def.camEuroCutoff.toDouble()).toFloat(),
+                camEuroBeta = dObj.optDouble("camEuroBeta", def.camEuroBeta.toDouble()).toFloat(),
+                gainYBase = dObj.optDouble("gainYBase", def.gainYBase.toDouble()).toFloat(),
+                gainYMax = dObj.optDouble("gainYMax", def.gainYMax.toDouble()).toFloat(),
+                velLowPx = dObj.optDouble("velLowPx", def.velLowPx.toDouble()).toFloat(),
+                velHighPx = dObj.optDouble("velHighPx", def.velHighPx.toDouble()).toFloat(),
+                targetDpi = dObj.optInt("targetDpi", def.targetDpi).coerceIn(120, 640),
+                fps120 = dObj.optBoolean("fps120", def.fps120)
+            )
+        } else DaemonSyncConfig()
+
         return EngineConfig(
             enabled = obj.optBoolean("enabled", true),
             mode = mode,
             weaponPreset = weapon,
-            strafeMode = obj.optBoolean("strafeMode", false),
-            gMid = obj.optDouble("gMid", 1.10).toFloat(),
-            breakBoost = obj.optDouble("breakBoost", 0.42).toFloat(),
-            brakeGain = obj.optDouble("brakeGain", 0.84).toFloat(),
-            sustainUpGain = obj.optDouble("sustainUpGain", 1.56).toFloat(),
-            camGainHigh = obj.optDouble("camGainHigh", 1.28).toFloat(),
-            downBoostMax = obj.optDouble("downBoostMax", 2.15).toFloat(),
-            strafeXBoost = obj.optDouble("strafeXBoost", 1.38).toFloat(),
+            strafeMode = obj.optBoolean("strafeMode", true),
+            gMid = obj.optDouble("gMid", 2.15).toFloat(),
+            breakBoost = obj.optDouble("breakBoost", 1.45).toFloat(),
+            brakeGain = obj.optDouble("brakeGain", 1.18).toFloat(),
+            sustainUpGain = obj.optDouble("sustainUpGain", 2.35).toFloat(),
+            camGainHigh = obj.optDouble("camGainHigh", 1.32).toFloat(),
+            downBoostMax = obj.optDouble("downBoostMax", 3.40).toFloat(),
+            strafeXBoost = obj.optDouble("strafeXBoost", 1.85).toFloat(),
             activeModules = mods,
-            syncSpeed = obj.optDouble("syncSpeed", 760.0).toFloat(),
-            syncMotivity = obj.optDouble("syncMotivity", 1.48).toFloat(),
-            syncSmooth = obj.optDouble("syncSmooth", 0.50).toFloat(),
-            headLockStrength = obj.optDouble("headLockStrength", 0.28).toFloat(),
-            headBandWidth = obj.optDouble("headBandWidth", 195.0).toFloat(),
+            syncSpeed = obj.optDouble("syncSpeed", 520.0).toFloat(),
+            syncMotivity = obj.optDouble("syncMotivity", 1.85).toFloat(),
+            syncSmooth = obj.optDouble("syncSmooth", 0.45).toFloat(),
+            headLockStrength = obj.optDouble("headLockStrength", 0.22).toFloat(),
+            headBandWidth = obj.optDouble("headBandWidth", 300.0).toFloat(),
             shotDelayMs = obj.optDouble("shotDelayMs", weapon.shotDelayMs.toDouble()).toFloat(),
             headHoldMs = obj.optDouble("headHoldMs", weapon.headHoldMs.toDouble()).toFloat(),
             jdragValleyBoost = obj.optDouble("jdragValleyBoost", weapon.jdragValleyBoost.toDouble()).toFloat(),
-            driveCapMax = obj.optDouble("driveCapMax", 3.20).toFloat(),
-            corridorXDamp = obj.optDouble("corridorXDamp", 0.58).toFloat(),
-            euroMinCutoff = obj.optDouble("euroMinCutoff", 5.5).toFloat(),
-            euroBeta = obj.optDouble("euroBeta", 0.24).toFloat(),
+            driveCapMax = obj.optDouble("driveCapMax", 4.80).toFloat(),
+            corridorXDamp = obj.optDouble("corridorXDamp", 0.72).toFloat(),
+            euroMinCutoff = obj.optDouble("euroMinCutoff", 9.0).toFloat(),
+            euroBeta = obj.optDouble("euroBeta", 0.42).toFloat(),
             fireZone = fireZone,
             scopeConfig = scopeConfig,
-            gestureGate = gestureGate
+            gestureGate = gestureGate,
+            daemon = daemon
         )
     }
 

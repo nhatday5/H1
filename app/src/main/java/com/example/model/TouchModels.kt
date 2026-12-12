@@ -73,6 +73,41 @@ enum class WeaponPreset(
     )
 }
 
+/**
+ * 1-tap battle presets built 100% on the 59 real keys parsed by /data/adb/auto_touch_accel & 98-auto-dpi.sh.
+ */
+enum class DaemonCombatPreset(
+    val key: String,
+    val label: String,
+    val badge: String,
+    val shortDesc: String
+) {
+    SCOPE_2X_4X(
+        key = "scope_2x_4x",
+        label = "Ống Ngắm 2X/4X",
+        badge = "Bỏ hãm sấy · Phá ngực",
+        shortDesc = "Tắt phanh ngực sớm (cushion 1.08x, clamp 1.75x), đẩy nền 2.15x, mở góc chéo cone 0.30 & keo 1.40x"
+    ),
+    MOVING_ALLROUND(
+        key = "moving_allround",
+        label = "Toàn Diện · Địch Chạy",
+        badge = "Thẳng + Chéo mượt",
+        shortDesc = "Cân bằng bắn thường + ngắm gần, kéo chéo địch chạy không tụt lực Y (cone 0.38, strafe 1.68x)"
+    ),
+    SHOTGUN_JDRAG(
+        key = "shotgun_jdrag",
+        label = "Shotgun · J-Drag",
+        badge = "Móc đáy chữ J",
+        shortDesc = "Kích hoạt j_unhook 14px + lead 0.88x bật tâm one-tap M1887 & kéo keo ngược siêu nhanh"
+    ),
+    STOCK_1357(
+        key = "stock_1357",
+        label = "Gốc 13:57 + Keo",
+        badge = "Core gốc an toàn",
+        shortDesc = "Giữ chuẩn 13:57 nhưng mở khóa sustain_down_damp 1.15x & down_boost 2.80x để đặt keo mượt"
+    )
+}
+
 enum class ScopeRangePreset(
     val key: String,
     val label: String,
@@ -215,61 +250,61 @@ object SliderCatalog {
         SliderSpec(
             key = "g_mid",
             label = "Độ nhạy nền (g_mid)",
-            description = "Hệ số nhân cơ bản ở dải tốc độ kéo tiêu chuẩn.",
-            defaultValue = 1.10f,
+            description = "Hệ số nhân cơ bản của auto_touch_accel (bắn thường 1.1–1.5x, ống ngắm 2X/4X 2.0–2.6x).",
+            defaultValue = 2.15f,
             minValue = 0.50f,
-            defaultMax = 1.80f,
-            hardMax = 3.00f,
-            step = 0.02f
+            defaultMax = 3.20f,
+            hardMax = 5.00f,
+            step = 0.05f
         ),
         SliderSpec(
             key = "break_boost",
-            label = "Bật tâm đầu (break_boost)",
-            description = "Lực đẩy ban đầu giúp kéo tâm tách khỏi ngực lên đầu.",
-            defaultValue = 0.42f,
+            label = "Bật tâm phá ngực (break_boost)",
+            description = "Lực cộng ban đầu trong quãng break_px giúp tâm thoát khỏi nam châm ngực.",
+            defaultValue = 1.45f,
             minValue = 0.00f,
-            defaultMax = 1.00f,
-            hardMax = 2.50f,
-            step = 0.02f
+            defaultMax = 2.20f,
+            hardMax = 3.50f,
+            step = 0.05f
         ),
         SliderSpec(
             key = "brake_gain",
             label = "Hãm vùng đầu (brake_gain)",
-            description = "Giảm tốc nhẹ khi tâm chạm vùng đầu để tránh vọt lố.",
-            defaultValue = 0.84f,
+            description = "Hệ số khi chạm vùng đầu head_px (giữ >= 0.95x cho ống ngắm tránh nặng ngực).",
+            defaultValue = 1.18f,
             minValue = 0.30f,
-            defaultMax = 1.20f,
-            hardMax = 2.00f,
+            defaultMax = 1.80f,
+            hardMax = 2.80f,
             step = 0.02f
         ),
         SliderSpec(
             key = "sustain_up_gain",
-            label = "Giữ kéo Pha 3 (sustain_up_gain)",
-            description = "Lực kéo tiếp sức sau ngưỡng hãm khi địch di chuyển hoặc nhảy.",
-            defaultValue = 1.56f,
+            label = "Giữ kéo sấy Pha 3 (sustain_up_gain)",
+            description = "Lực kéo tiếp sức cho các viên 2–4 khi sấy hoặc địch đang di chuyển.",
+            defaultValue = 2.35f,
             minValue = 0.60f,
-            defaultMax = 2.00f,
-            hardMax = 3.50f,
-            step = 0.02f
+            defaultMax = 3.20f,
+            hardMax = 5.00f,
+            step = 0.05f
         ),
         SliderSpec(
             key = "cam_gain_high",
             label = "Xoay cam nhanh (cam_gain_high)",
             description = "Độ nhạy khi xoay camera tốc độ cao ngoài vùng nút bắn.",
-            defaultValue = 1.28f,
+            defaultValue = 1.32f,
             minValue = 0.60f,
-            defaultMax = 2.00f,
+            defaultMax = 2.20f,
             hardMax = 5.00f,
             step = 0.02f
         ),
         SliderSpec(
             key = "down_boost_max",
-            label = "Kéo xuống đặt keo (down_boost_max)",
-            description = "Lực nền kéo ngược xuống đặt bom keo (đã mở mạnh hơn ở v5.0).",
-            defaultValue = 2.15f,
+            label = "Trần kéo keo xuống (down_boost_max)",
+            description = "Trần lực kéo xuống đặt bom keo trong daemon (gốc 1.60x → 3.40x siêu nhạy).",
+            defaultValue = 3.40f,
             minValue = 1.00f,
-            defaultMax = 3.50f,
-            hardMax = 6.00f,
+            defaultMax = 4.50f,
+            hardMax = 6.50f,
             step = 0.05f
         )
     )
@@ -528,11 +563,11 @@ object SliderCatalog {
     val driveCapSpec = SliderSpec(
         key = "drive_cap_max",
         label = "Trần lực tối đa (drive_cap_max)",
-        description = "Khống chế trần Gain tối đa chống vọt qua đầu khi vuốt gắt.",
-        defaultValue = 3.20f,
+        description = "Khống chế trần Gain tối đa của daemon (ống ngắm 2X/4X nên mở 4.5–5.5x).",
+        defaultValue = 4.80f,
         minValue = 1.60f,
-        defaultMax = 4.20f,
-        hardMax = 5.80f,
+        defaultMax = 5.80f,
+        hardMax = 8.00f,
         step = 0.05f
     )
 
@@ -572,6 +607,136 @@ object SliderCatalog {
         step = 0.02f
     )
 
+    // Real /data/adb/auto_touch_accel daemon critical sliders (directly fix heavy scope, moving targets & slow gloo)
+    val daemonGainYMaxSpec = SliderSpec(
+        key = "gain_y_max",
+        label = "Trần lực kéo Y daemon (gain_y_max)",
+        description = "Mặc định gốc bị khóa 1.55x gây nặng tâm; mở 2.6x–4.2x cho ống ngắm 2X/4X.",
+        defaultValue = 3.80f,
+        minValue = 1.20f,
+        defaultMax = 5.00f,
+        hardMax = 7.50f,
+        step = 0.05f
+    )
+
+    val daemonBreakPxSpec = SliderSpec(
+        key = "break_px",
+        label = "Quãng bung phá ngực (break_px)",
+        description = "Quãng kéo giữ lực break_boost để vượt qua nam châm ngực trước khi giảm tốc.",
+        unit = "px",
+        defaultValue = 64f,
+        minValue = 16f,
+        defaultMax = 120f,
+        hardMax = 180f,
+        step = 2f,
+        decimals = 0
+    )
+
+    val daemonLeadGainSpec = SliderSpec(
+        key = "lead_gain",
+        label = "Bù pha khởi kéo sớm (lead_gain)",
+        description = "Đẩy lực ngay những ms đầu của cú kéo (gốc 0.45 → 0.95 giúp thoát ngực nhanh hơn).",
+        unit = "",
+        defaultValue = 0.95f,
+        minValue = 0.00f,
+        defaultMax = 1.60f,
+        hardMax = 2.50f,
+        step = 0.05f
+    )
+
+    val daemonCushionGainSpec = SliderSpec(
+        key = "cushion_gain",
+        label = "Lực đệm giữa ngực→đầu (cushion_gain)",
+        description = "THỦ PHẠM GÂY NẶNG GỐC (0.46x tại 36px)! Nâng >= 0.95x để không sập lực giữa chừng.",
+        defaultValue = 1.08f,
+        minValue = 0.35f,
+        defaultMax = 1.80f,
+        hardMax = 2.60f,
+        step = 0.02f
+    )
+
+    val daemonSustainUpClampSpec = SliderSpec(
+        key = "sustain_up_clamp",
+        label = "Trần sấy viên 2–4 (sustain_up_clamp)",
+        description = "THỦ PHẠM NẶNG VIÊN SAU (gốc 0.68x)! Nâng 1.35x–2.00x để viên sau kéo lên đầu dễ.",
+        defaultValue = 1.75f,
+        minValue = 0.50f,
+        defaultMax = 2.80f,
+        hardMax = 4.20f,
+        step = 0.05f
+    )
+
+    val daemonConePowerSpec = SliderSpec(
+        key = "cone_power",
+        label = "Giảm phạt góc kéo chéo (cone_power)",
+        description = "Gốc 1.60 làm sụt 60% lực Y khi kéo chéo địch chạy! Hạ 0.25–0.45 để bám chéo cực ngọt.",
+        unit = "",
+        defaultValue = 0.30f,
+        minValue = 0.10f,
+        defaultMax = 1.80f,
+        hardMax = 2.50f,
+        step = 0.05f
+    )
+
+    val daemonSustainXGainSpec = SliderSpec(
+        key = "sustain_x_gain",
+        label = "Lực lia ngang khi sấy (sustain_x_gain)",
+        description = "Tăng độ bám ngang X lúc sấy địch đang chạy (gốc 1.12x → 1.85x bám dính đầu).",
+        defaultValue = 1.85f,
+        minValue = 0.80f,
+        defaultMax = 2.80f,
+        hardMax = 4.00f,
+        step = 0.05f
+    )
+
+    val daemonSustainDownDampSpec = SliderSpec(
+        key = "sustain_down_damp",
+        label = "Mở khóa kéo keo sau bắn (sustain_down_damp)",
+        description = "THỦ PHẠM KÉO KEO CHẬM (gốc 0.45x cắt mất nửa tốc)! Nâng 1.20x–1.80x kéo cực nhạy.",
+        defaultValue = 1.40f,
+        minValue = 0.40f,
+        defaultMax = 2.20f,
+        hardMax = 3.50f,
+        step = 0.05f
+    )
+
+    val daemonGainYDownSpec = SliderSpec(
+        key = "gain_y_down",
+        label = "Lực kéo xuống nền (gain_y_down)",
+        description = "Hệ số kéo xuống đặt bom keo cơ bản trong auto_touch_accel (gốc 1.45x → 2.60x).",
+        defaultValue = 2.60f,
+        minValue = 1.00f,
+        defaultMax = 3.80f,
+        hardMax = 5.50f,
+        step = 0.05f
+    )
+
+    val daemonJUnhookPxSpec = SliderSpec(
+        key = "j_unhook_px",
+        label = "Độ nhạy móc đáy chữ J (j_unhook_px)",
+        description = "Nhận diện kéo xuống/chéo lấy đà rồi móc lên đầu (0 = tắt, 10–16px = J-Drag thực chiến).",
+        unit = "px",
+        defaultValue = 10f,
+        minValue = 0f,
+        defaultMax = 30f,
+        hardMax = 50f,
+        step = 1f,
+        decimals = 0
+    )
+
+    val daemonCriticalSpecs: List<SliderSpec> = listOf(
+        daemonGainYMaxSpec,
+        daemonCushionGainSpec,
+        daemonSustainUpClampSpec,
+        daemonConePowerSpec,
+        daemonSustainXGainSpec,
+        daemonLeadGainSpec,
+        daemonBreakPxSpec,
+        daemonSustainDownDampSpec,
+        daemonGainYDownSpec,
+        daemonJUnhookPxSpec
+    )
+
     val scopeSpecs: List<SliderSpec> = listOf(
         scopeBaseGainSpec,
         scopeBreakBoostSpec,
@@ -587,7 +752,7 @@ object SliderCatalog {
         scopeDerivKickSpec
     )
 
-    val allSpecs: List<SliderSpec> = coreSpecs + scopeSpecs + listOf(
+    val allSpecs: List<SliderSpec> = coreSpecs + daemonCriticalSpecs + scopeSpecs + listOf(
         strafeSpec,
         glooReversalMultSpec,
         syncSpeedSpec,
@@ -652,34 +817,87 @@ data class GestureGateConfig(
     val glooReversalMult: Float = 1.85f
 )
 
+/**
+ * Exact 1:1 mirror of all additional real keys parsed by /data/adb/auto_touch_accel & 98-auto-dpi.sh (write_tconf).
+ */
+data class DaemonSyncConfig(
+    val activePreset: DaemonCombatPreset = DaemonCombatPreset.SCOPE_2X_4X,
+    val zoneXMin: Float = 0.45f,
+    val gainX: Float = 1.45f,
+    val gainYDown: Float = 2.60f,
+    val optDriveCap: Boolean = true,
+    val optSoftBrake: Boolean = false,
+    val optVelCorridor: Boolean = false,
+    val tiltDeg: Float = 0.0f,
+    val autoTilt: Boolean = false,
+    val kSlope: Float = 1.55f,
+    val leadGain: Float = 0.95f,
+    val leadMax: Float = 0.65f,
+    val breakPx: Float = 64.0f,
+    val jUnhookPx: Float = 10.0f,
+    val jSpanPx: Float = 34.0f,
+    val pressureGain: Float = 0.0f,
+    val cushionPxFar: Float = 95.0f,
+    val cushionPxClose: Float = 210.0f,
+    val cushionGain: Float = 1.08f,
+    val headPxFar: Float = 140.0f,
+    val headPxClose: Float = 300.0f,
+    val brakeRatio: Float = 0.92f,
+    val brakeMinOutPx: Float = 95.0f,
+    val conePower: Float = 0.30f,
+    val sustainDelayS: Float = 0.34f,
+    val sustainUpClamp: Float = 1.75f,
+    val sustainDownDamp: Float = 1.40f,
+    val sustainXMicro: Float = 1.05f,
+    val sustainXGain: Float = 1.85f,
+    val sustainEscapePx: Float = 180f,
+    val camGainLow: Float = 1.08f,
+    val camYLow: Float = 1.08f,
+    val camVMid: Float = 680f,
+    val camEuroCutoff: Float = 6.5f,
+    val camEuroBeta: Float = 0.32f,
+    val gainYBase: Float = 2.15f,
+    val gainYMax: Float = 3.80f,
+    val velLowPx: Float = 120f,
+    val velHighPx: Float = 900f,
+    val targetDpi: Int = 480,
+    val fps120: Boolean = false
+)
+
 data class EngineConfig(
     val enabled: Boolean = true,
-    val mode: EngineMode = EngineMode.CORE,
+    val mode: EngineMode = EngineMode.CUSTOM,
     val weaponPreset: WeaponPreset = WeaponPreset.AR,
-    val strafeMode: Boolean = false,
-    val gMid: Float = 1.10f,
-    val breakBoost: Float = 0.42f,
-    val brakeGain: Float = 0.84f,
-    val sustainUpGain: Float = 1.56f,
-    val camGainHigh: Float = 1.28f,
-    val downBoostMax: Float = 2.15f,
-    val strafeXBoost: Float = 1.38f,
-    val activeModules: Set<CustomModuleId> = emptySet(),
-    val syncSpeed: Float = 760f,
-    val syncMotivity: Float = 1.48f,
-    val syncSmooth: Float = 0.50f,
-    val headLockStrength: Float = 0.28f,
-    val headBandWidth: Float = 195f,
+    val strafeMode: Boolean = true,
+    val gMid: Float = 2.15f,
+    val breakBoost: Float = 1.45f,
+    val brakeGain: Float = 1.18f,
+    val sustainUpGain: Float = 2.35f,
+    val camGainHigh: Float = 1.32f,
+    val downBoostMax: Float = 3.40f,
+    val strafeXBoost: Float = 1.85f,
+    val activeModules: Set<CustomModuleId> = setOf(
+        CustomModuleId.SYNC_TANH,
+        CustomModuleId.JDRAG_BULLET_SYNC,
+        CustomModuleId.CAP_CORRIDOR,
+        CustomModuleId.EURO_FILTER
+    ),
+    val syncSpeed: Float = 520f,
+    val syncMotivity: Float = 1.85f,
+    val syncSmooth: Float = 0.45f,
+    val headLockStrength: Float = 0.22f,
+    val headBandWidth: Float = 300f,
     val shotDelayMs: Float = 65f,
     val headHoldMs: Float = 150f,
-    val jdragValleyBoost: Float = 1.24f,
-    val driveCapMax: Float = 3.20f,
-    val corridorXDamp: Float = 0.58f,
-    val euroMinCutoff: Float = 5.5f,
-    val euroBeta: Float = 0.24f,
+    val jdragValleyBoost: Float = 1.32f,
+    val driveCapMax: Float = 4.80f,
+    val corridorXDamp: Float = 0.72f,
+    val euroMinCutoff: Float = 9.0f,
+    val euroBeta: Float = 0.42f,
     val fireZone: FireZoneConfig = FireZoneConfig(),
     val scopeConfig: ScopeModeConfig = ScopeModeConfig(),
-    val gestureGate: GestureGateConfig = GestureGateConfig()
+    val gestureGate: GestureGateConfig = GestureGateConfig(),
+    val daemon: DaemonSyncConfig = DaemonSyncConfig()
 ) {
     fun valueFor(key: String): Float = when (key) {
         "g_mid" -> gMid
@@ -690,6 +908,16 @@ data class EngineConfig(
         "down_boost_max" -> downBoostMax
         "strafe_x_boost" -> strafeXBoost
         "gloo_reversal_mult" -> gestureGate.glooReversalMult
+        "gain_y_max" -> daemon.gainYMax
+        "break_px" -> daemon.breakPx
+        "lead_gain" -> daemon.leadGain
+        "cushion_gain" -> daemon.cushionGain
+        "sustain_up_clamp" -> daemon.sustainUpClamp
+        "cone_power" -> daemon.conePower
+        "sustain_x_gain" -> daemon.sustainXGain
+        "sustain_down_damp" -> daemon.sustainDownDamp
+        "gain_y_down" -> daemon.gainYDown
+        "j_unhook_px" -> daemon.jUnhookPx
         "scope_base_gain" -> scopeConfig.baseGain
         "scope_break_boost" -> scopeConfig.breakBoost
         "scope_head_brake" -> scopeConfig.headBrake
@@ -717,7 +945,7 @@ data class EngineConfig(
     }
 
     fun withValue(key: String, value: Float): EngineConfig = when (key) {
-        "g_mid" -> copy(gMid = value)
+        "g_mid" -> copy(gMid = value, daemon = daemon.copy(gainYBase = value))
         "break_boost" -> copy(breakBoost = value)
         "brake_gain" -> copy(brakeGain = value)
         "sustain_up_gain" -> copy(sustainUpGain = value)
@@ -725,6 +953,16 @@ data class EngineConfig(
         "down_boost_max" -> copy(downBoostMax = value)
         "strafe_x_boost" -> copy(strafeXBoost = value)
         "gloo_reversal_mult" -> copy(gestureGate = gestureGate.copy(glooReversalMult = value))
+        "gain_y_max" -> copy(daemon = daemon.copy(gainYMax = value))
+        "break_px" -> copy(daemon = daemon.copy(breakPx = value))
+        "lead_gain" -> copy(daemon = daemon.copy(leadGain = value))
+        "cushion_gain" -> copy(daemon = daemon.copy(cushionGain = value))
+        "sustain_up_clamp" -> copy(daemon = daemon.copy(sustainUpClamp = value))
+        "cone_power" -> copy(daemon = daemon.copy(conePower = value))
+        "sustain_x_gain" -> copy(daemon = daemon.copy(sustainXGain = value))
+        "sustain_down_damp" -> copy(daemon = daemon.copy(sustainDownDamp = value))
+        "gain_y_down" -> copy(daemon = daemon.copy(gainYDown = value))
+        "j_unhook_px" -> copy(daemon = daemon.copy(jUnhookPx = value))
         "scope_base_gain" -> copy(scopeConfig = scopeConfig.copy(baseGain = value))
         "scope_break_boost" -> copy(scopeConfig = scopeConfig.copy(breakBoost = value))
         "scope_head_brake" -> copy(scopeConfig = scopeConfig.copy(headBrake = value))
@@ -741,7 +979,7 @@ data class EngineConfig(
         "sync_motivity" -> copy(syncMotivity = value)
         "sync_smooth" -> copy(syncSmooth = value)
         "head_lock_strength" -> copy(headLockStrength = value)
-        "head_band_width" -> copy(headBandWidth = value)
+        "head_band_width" -> copy(headBandWidth = value, daemon = daemon.copy(headPxClose = value))
         "shot_delay_ms" -> copy(shotDelayMs = value)
         "jdrag_valley_boost" -> copy(jdragValleyBoost = value)
         "drive_cap_max" -> copy(driveCapMax = value)
@@ -830,3 +1068,270 @@ data class SandboxTelemetry(
     ),
     val gainSample: GainSample = GainSample(1.0f, 1.0f, "Chờ thao tác")
 )
+
+object DaemonPresetFactory {
+    fun buildConfig(
+        preset: DaemonCombatPreset,
+        preserveFireZone: FireZoneConfig = FireZoneConfig(),
+        preserveScopeConfig: ScopeModeConfig = ScopeModeConfig(),
+        preserveGestureGate: GestureGateConfig = GestureGateConfig(),
+        preserveDpi: Int = 480,
+        preserveFps120: Boolean = false
+    ): EngineConfig = when (preset) {
+        DaemonCombatPreset.SCOPE_2X_4X -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CUSTOM,
+            weaponPreset = WeaponPreset.AR,
+            strafeMode = true,
+            gMid = 2.15f,
+            breakBoost = 1.45f,
+            brakeGain = 1.18f,
+            sustainUpGain = 2.35f,
+            camGainHigh = 1.32f,
+            downBoostMax = 3.40f,
+            strafeXBoost = 1.85f,
+            activeModules = setOf(
+                CustomModuleId.SYNC_TANH,
+                CustomModuleId.JDRAG_BULLET_SYNC,
+                CustomModuleId.CAP_CORRIDOR,
+                CustomModuleId.EURO_FILTER
+            ),
+            syncSpeed = 520f,
+            syncMotivity = 1.85f,
+            syncSmooth = 0.45f,
+            headBandWidth = 300f,
+            driveCapMax = 4.80f,
+            corridorXDamp = 0.72f,
+            euroMinCutoff = 9.0f,
+            euroBeta = 0.42f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig,
+            gestureGate = preserveGestureGate,
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                gainX = 1.45f,
+                gainYDown = 2.60f,
+                optDriveCap = true,
+                optSoftBrake = false,
+                optVelCorridor = false,
+                kSlope = 1.55f,
+                leadGain = 0.95f,
+                leadMax = 0.65f,
+                breakPx = 64.0f,
+                jUnhookPx = 10.0f,
+                jSpanPx = 34.0f,
+                cushionPxFar = 95.0f,
+                cushionPxClose = 210.0f,
+                cushionGain = 1.08f,
+                headPxFar = 140.0f,
+                headPxClose = 300.0f,
+                brakeRatio = 0.92f,
+                brakeMinOutPx = 95.0f,
+                conePower = 0.30f,
+                sustainDelayS = 0.34f,
+                sustainUpClamp = 1.75f,
+                sustainDownDamp = 1.40f,
+                sustainXMicro = 1.05f,
+                sustainXGain = 1.85f,
+                sustainEscapePx = 180f,
+                gainYBase = 2.15f,
+                gainYMax = 3.80f,
+                velLowPx = 120f,
+                velHighPx = 900f,
+                targetDpi = preserveDpi,
+                fps120 = preserveFps120
+            )
+        )
+
+        DaemonCombatPreset.MOVING_ALLROUND -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CUSTOM,
+            weaponPreset = WeaponPreset.AR,
+            strafeMode = true,
+            gMid = 1.48f,
+            breakBoost = 0.92f,
+            brakeGain = 1.02f,
+            sustainUpGain = 1.98f,
+            camGainHigh = 1.30f,
+            downBoostMax = 3.20f,
+            strafeXBoost = 1.68f,
+            activeModules = setOf(
+                CustomModuleId.SYNC_TANH,
+                CustomModuleId.JDRAG_BULLET_SYNC,
+                CustomModuleId.CAP_CORRIDOR,
+                CustomModuleId.EURO_FILTER
+            ),
+            syncSpeed = 620f,
+            syncMotivity = 1.68f,
+            syncSmooth = 0.48f,
+            headBandWidth = 240f,
+            driveCapMax = 3.90f,
+            corridorXDamp = 0.68f,
+            euroMinCutoff = 7.5f,
+            euroBeta = 0.34f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig,
+            gestureGate = preserveGestureGate,
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                gainX = 1.24f,
+                gainYDown = 2.45f,
+                optDriveCap = true,
+                optSoftBrake = false,
+                optVelCorridor = false,
+                kSlope = 1.45f,
+                leadGain = 0.78f,
+                leadMax = 0.45f,
+                breakPx = 48.0f,
+                jUnhookPx = 8.0f,
+                jSpanPx = 30.0f,
+                cushionPxFar = 72.0f,
+                cushionPxClose = 165.0f,
+                cushionGain = 0.92f,
+                headPxFar = 105.0f,
+                headPxClose = 240.0f,
+                brakeRatio = 0.90f,
+                brakeMinOutPx = 68.0f,
+                conePower = 0.38f,
+                sustainDelayS = 0.28f,
+                sustainUpClamp = 1.35f,
+                sustainDownDamp = 1.30f,
+                sustainXMicro = 0.96f,
+                sustainXGain = 1.62f,
+                sustainEscapePx = 220f,
+                gainYBase = 1.48f,
+                gainYMax = 2.75f,
+                velLowPx = 160f,
+                velHighPx = 1050f,
+                targetDpi = preserveDpi,
+                fps120 = preserveFps120
+            )
+        )
+
+        DaemonCombatPreset.SHOTGUN_JDRAG -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CUSTOM,
+            weaponPreset = WeaponPreset.SHOTGUN,
+            shotDelayMs = WeaponPreset.SHOTGUN.shotDelayMs,
+            headHoldMs = WeaponPreset.SHOTGUN.headHoldMs,
+            jdragValleyBoost = WeaponPreset.SHOTGUN.jdragValleyBoost,
+            strafeMode = true,
+            gMid = 1.62f,
+            breakBoost = 1.18f,
+            brakeGain = 0.96f,
+            sustainUpGain = 1.90f,
+            camGainHigh = 1.36f,
+            downBoostMax = 3.40f,
+            strafeXBoost = 1.65f,
+            activeModules = setOf(
+                CustomModuleId.SYNC_TANH,
+                CustomModuleId.JDRAG_BULLET_SYNC,
+                CustomModuleId.EURO_FILTER
+            ),
+            syncSpeed = 580f,
+            syncMotivity = 1.72f,
+            headBandWidth = 220f,
+            driveCapMax = 4.20f,
+            corridorXDamp = 0.65f,
+            euroMinCutoff = 8.5f,
+            euroBeta = 0.40f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig,
+            gestureGate = preserveGestureGate,
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                gainX = 1.25f,
+                gainYDown = 2.55f,
+                optDriveCap = true,
+                optSoftBrake = false,
+                optVelCorridor = false,
+                kSlope = 1.50f,
+                leadGain = 0.88f,
+                leadMax = 0.55f,
+                breakPx = 54.0f,
+                jUnhookPx = 14.0f,
+                jSpanPx = 38.0f,
+                cushionPxFar = 80.0f,
+                cushionPxClose = 180.0f,
+                cushionGain = 0.95f,
+                headPxFar = 110.0f,
+                headPxClose = 220.0f,
+                brakeRatio = 0.88f,
+                brakeMinOutPx = 72.0f,
+                conePower = 0.35f,
+                sustainDelayS = 0.25f,
+                sustainUpClamp = 1.30f,
+                sustainDownDamp = 1.35f,
+                sustainXMicro = 0.92f,
+                sustainXGain = 1.55f,
+                sustainEscapePx = 200f,
+                gainYBase = 1.62f,
+                gainYMax = 3.10f,
+                velLowPx = 140f,
+                velHighPx = 980f,
+                targetDpi = preserveDpi,
+                fps120 = preserveFps120
+            )
+        )
+
+        DaemonCombatPreset.STOCK_1357 -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CORE,
+            weaponPreset = WeaponPreset.AR,
+            strafeMode = false,
+            gMid = 1.10f,
+            breakBoost = 0.42f,
+            brakeGain = 0.84f,
+            sustainUpGain = 1.56f,
+            camGainHigh = 1.28f,
+            downBoostMax = 2.80f,
+            strafeXBoost = 1.38f,
+            activeModules = emptySet(),
+            syncSpeed = 760f,
+            syncMotivity = 1.48f,
+            syncSmooth = 0.50f,
+            headBandWidth = 195f,
+            driveCapMax = 3.20f,
+            corridorXDamp = 0.58f,
+            euroMinCutoff = 5.5f,
+            euroBeta = 0.24f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig,
+            gestureGate = preserveGestureGate,
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                gainX = 1.00f,
+                gainYDown = 2.10f,
+                optDriveCap = false,
+                optSoftBrake = false,
+                optVelCorridor = false,
+                kSlope = 1.35f,
+                leadGain = 0.45f,
+                leadMax = 0.20f,
+                breakPx = 32.0f,
+                jUnhookPx = 0.0f,
+                jSpanPx = 24.0f,
+                cushionPxFar = 36.0f,
+                cushionPxClose = 110.0f,
+                cushionGain = 0.65f,
+                headPxFar = 52.0f,
+                headPxClose = 195.0f,
+                brakeRatio = 0.84f,
+                brakeMinOutPx = 28.0f,
+                conePower = 1.10f,
+                sustainDelayS = 0.19f,
+                sustainUpClamp = 0.92f,
+                sustainDownDamp = 1.15f,
+                sustainXMicro = 0.72f,
+                sustainXGain = 1.20f,
+                sustainEscapePx = 420f,
+                gainYBase = 1.10f,
+                gainYMax = 1.85f,
+                velLowPx = 220f,
+                velHighPx = 1200f,
+                targetDpi = preserveDpi,
+                fps120 = preserveFps120
+            )
+        )
+    }
+}

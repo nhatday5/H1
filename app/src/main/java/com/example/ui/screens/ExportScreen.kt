@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +45,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,6 +76,8 @@ fun ExportScreen(
     onSaveProfile: (String) -> Unit,
     onLoadProfile: (SavedProfile) -> Unit,
     onDeleteProfile: (String) -> Unit,
+    onSetTargetDpi: (Int) -> Unit,
+    onToggleFps120: (Boolean) -> Unit,
     onLogAction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,12 +113,12 @@ fun ExportScreen(
         item(key = "export_header") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Xuất Cấu Hình & Profile",
+                    text = "Xuất Cấu Hình 59 Khóa & Root Shell",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Lưu nhiều cấu hình nhanh và xuất file touch_accel.conf sạch không sót khóa cũ",
+                    text = "Đồng bộ chuẩn 100% /data/adb/auto_touch_accel & 98-auto-dpi.sh (chỉ xuất khóa thật, kèm accel on)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -291,11 +297,19 @@ fun ExportScreen(
                             tint = primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text(
-                            text = "touch_accel.conf (Sẵn sàng xuất)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "touch_accel.conf · Khớp 59 khóa thật",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Preset: ${cfg.daemon.activePreset.label} · enabled=${if (cfg.enabled) 1 else 0} · mode=${cfg.mode.key}",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = StatusPassGreen
+                            )
+                        }
                     }
 
                     Text(
@@ -383,17 +397,18 @@ fun ExportScreen(
             }
         }
 
-        // One-line daemon command for 98-auto-dpi.sh
+        // One-line daemon command for 98-auto-dpi.sh (preset + numeric-only tune + accel on + optional DPI/FPS)
         item(key = "shell_command_card") {
+            val d = cfg.daemon
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+                border = BorderStroke(1.2.dp, TelemetryCyan.copy(alpha = 0.65f))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -410,13 +425,89 @@ fun ExportScreen(
                                 tint = TelemetryCyan,
                                 modifier = Modifier.size(18.dp)
                             )
+                            Column {
+                                Text(
+                                    text = "Lệnh 98-auto-dpi.sh (1 dòng · Kèm accel ${if (cfg.enabled) "on" else "off"})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Đúng chuẩn giá trị số [0-9.-] · Tự bật auto_touch_accel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusPassGreen
+                                )
+                            }
+                        }
+                    }
+
+                    // Optional DPI (com.garena.ffvn 120..640) + FPS 120 controls for 98-auto-dpi.sh
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
-                                text = "Lệnh áp dụng nhanh (98-auto-dpi.sh)",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "DPI game com.garena.ffvn (120–640)",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (d.targetDpi == 480) "480 (Mặc định)" else "${d.targetDpi} DPI",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TelemetryCyan
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(480, 520, 560, 600).forEach { dpiPreset ->
+                                val selected = d.targetDpi == dpiPreset
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSetTargetDpi(dpiPreset) },
+                                    label = {
+                                        Text(
+                                            text = "$dpiPreset",
+                                            fontFamily = MonoFontFamily,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dpi_chip_$dpiPreset"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
+                                        selectedLabelColor = TelemetryCyan
+                                    )
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Kèm lệnh khóa FPS 120 (fps 120)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Switch(
+                                checked = d.fps120,
+                                onCheckedChange = onToggleFps120,
+                                modifier = Modifier.testTag("fps_120_switch"),
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                    checkedTrackColor = TelemetryCyan
+                                )
                             )
                         }
                     }
+
                     Text(
                         text = shellCommand,
                         fontFamily = MonoFontFamily,
@@ -428,28 +519,30 @@ fun ExportScreen(
                             .background(Color(0xFF070B14))
                             .padding(10.dp)
                     )
-                    OutlinedButton(
+                    Button(
                         onClick = {
                             copyToClipboard(context, "touchswitch_cmd", shellCommand)
-                            onLogAction("Đã sao chép lệnh shell 98-auto-dpi.sh")
+                            onLogAction("Đã sao chép lệnh 98-auto-dpi.sh (59 khóa + accel ${if (cfg.enabled) "on" else "off"})")
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("copy_shell_cmd_button"),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        colors = ButtonDefaults.buttonColors(containerColor = TelemetryCyan)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = null,
+                            tint = Color(0xFF070B14),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Sao chép lệnh áp dụng sạch khóa",
+                            text = "Sao chép lệnh 98-auto-dpi.sh (59 khóa + accel on)",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF070B14)
                         )
                     }
                 }

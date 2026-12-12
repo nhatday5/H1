@@ -253,39 +253,81 @@ class TouchCurveEngineTest {
     }
 
     @Test
-    fun consolidatedFiveModulesAndScopeStictionSerializeCleanly() {
-        val cfg = EngineConfig(
-            mode = EngineMode.CUSTOM,
-            activeModules = setOf(
-                CustomModuleId.SYNC_TANH,
-                CustomModuleId.HEAD_BRAKE_PRO,
-                CustomModuleId.JDRAG_BULLET_SYNC
-            )
+    fun exact59RealDaemonKeysAndNumericOnlyShellCommandValidate100Percent() {
+        val expectedKeys = listOf(
+            "enabled", "mode",
+            "fire_x_min", "fire_x_max", "fire_y_min", "fire_y_max", "zone_x_min",
+            "gain_x", "gain_y_down", "down_boost_max", "strafe_mode", "strafe_x_boost",
+            "opt_drive_cap", "drive_cap_max", "opt_soft_brake", "opt_vel_corridor",
+            "euro_min_cutoff", "euro_beta", "tilt_deg", "auto_tilt",
+            "g_mid", "motivity", "k_slope", "v_mid",
+            "lead_gain", "lead_max", "break_boost", "break_px", "j_unhook_px", "j_span_px", "pressure_gain",
+            "cushion_px_far", "cushion_px_close", "cushion_gain",
+            "head_px_far", "head_px_close", "brake_ratio", "brake_gain", "brake_min_out_px",
+            "cone_power", "corridor_x_damp",
+            "sustain_delay_s", "sustain_up_gain", "sustain_up_clamp", "sustain_down_damp",
+            "sustain_x_micro", "sustain_x_gain", "sustain_escape_px",
+            "cam_gain_low", "cam_gain_high", "cam_y_low", "cam_y_high", "cam_v_mid", "cam_euro_cutoff", "cam_euro_beta",
+            "gain_y_base", "gain_y_max", "vel_low_px", "vel_high_px"
         )
-        assertEquals(5, CustomModuleId.entries.size)
+        assertEquals(59, expectedKeys.size)
 
-        val slow = TouchCurveEngine.sampleGainCurve(cfg, velocityPxS = 220f, travelPx = 20f, elapsedMs = 35L).gainY
-        val mid = TouchCurveEngine.sampleGainCurve(cfg, velocityPxS = 760f, travelPx = 20f, elapsedMs = 35L).gainY
-        val fast = TouchCurveEngine.sampleGainCurve(cfg, velocityPxS = 1600f, travelPx = 20f, elapsedMs = 35L).gainY
-        assertTrue(slow < mid)
-        assertTrue(mid < fast)
+        val cfg = com.example.model.DaemonPresetFactory.buildConfig(
+            preset = com.example.model.DaemonCombatPreset.SCOPE_2X_4X,
+            preserveDpi = 560,
+            preserveFps120 = true
+        )
 
+        // Verify monotonic velocity response without CAP_CORRIDOR clipping
+        val curveCfg = cfg.copy(activeModules = setOf(CustomModuleId.SYNC_TANH, CustomModuleId.JDRAG_BULLET_SYNC))
+        val slow = TouchCurveEngine.sampleGainCurve(curveCfg, velocityPxS = 220f, travelPx = 20f, elapsedMs = 35L).gainY
+        val mid = TouchCurveEngine.sampleGainCurve(curveCfg, velocityPxS = 760f, travelPx = 20f, elapsedMs = 35L).gainY
+        val fast = TouchCurveEngine.sampleGainCurve(curveCfg, velocityPxS = 1600f, travelPx = 20f, elapsedMs = 35L).gainY
+        assertTrue("slow ($slow) < mid ($mid)", slow < mid)
+        assertTrue("mid ($mid) < fast ($fast)", mid < fast)
+
+        // 1. Verify .conf has EXACTLY the 59 real keys in write_tconf order and ZERO unrecognized keys
         val conf = TouchCurveEngine.generateConfText(cfg)
-        assertTrue(conf.contains("weapon_preset=ar"))
-        assertTrue(conf.contains("opt_sync_tanh=1"))
-        assertTrue(conf.contains("opt_head_brake_pro=1"))
-        assertTrue(conf.contains("opt_jdrag_sync=1"))
-        assertTrue(conf.contains("scope_formula=stribeck_v6"))
-        assertTrue(conf.contains("scope_zone_nx=0.245"))
-        assertTrue(conf.contains("scope_zero_gate=1"))
-        assertTrue(conf.contains("scope_stiction_kick=68"))
-        assertTrue(conf.contains("scope_sublinear_exp=0.68"))
-        assertTrue(conf.contains("scope_head_budget_px=300"))
-        assertTrue(conf.contains("scope_x_rail=0.48"))
-        assertTrue(conf.contains("scope_moving_x=1.12"))
-        assertTrue(conf.contains("scope_diag_y_comp=0.45"))
-        assertTrue(conf.contains("scope_bypass_euro_ms=35"))
-        assertTrue(conf.contains("scope_auto_off_on_gloo=1"))
-        assertTrue(conf.contains("gloo_reversal_mult=1.85"))
+        val parsedLines = conf.lines().filter { it.isNotBlank() && !it.startsWith("#") }
+        val actualKeys = parsedLines.map { it.substringBefore("=") }
+        assertEquals("touch_accel.conf must match exact 59 real daemon keys in order", expectedKeys, actualKeys)
+        assertFalse(conf.contains("scope_formula="))
+        assertFalse(conf.contains("weapon_preset="))
+        assertFalse(conf.contains("fire_zone_nx="))
+        assertFalse(conf.contains("opt_sync_tanh="))
+
+        // Verify SCOPE_2X_4X fixes all 4 daemon culprits
+        assertTrue(conf.contains("enabled=1"))
+        assertTrue(conf.contains("mode=custom"))
+        assertTrue(conf.contains("cushion_gain=1.08"))
+        assertTrue(conf.contains("sustain_up_clamp=1.75"))
+        assertTrue(conf.contains("sustain_down_damp=1.40"))
+        assertTrue(conf.contains("cone_power=0.30"))
+        assertTrue(conf.contains("gain_y_max=3.80"))
+
+        // 2. Verify 98-auto-dpi.sh command: preset + strictly numeric tune + accel on + optional DPI/FPS
+        val cmd = TouchCurveEngine.generateShellCommand(cfg)
+        assertTrue(cmd.contains("sh /data/adb/service.d/98-auto-dpi.sh preset custom"))
+        assertTrue(cmd.contains("sh /data/adb/service.d/98-auto-dpi.sh accel on"))
+        assertTrue(cmd.contains("sh /data/adb/service.d/98-auto-dpi.sh set com.garena.ffvn 560"))
+        assertTrue(cmd.contains("sh /data/adb/service.d/98-auto-dpi.sh fps 120"))
+
+        val tuneSegment = cmd.substringAfter("98-auto-dpi.sh tune ").substringBefore(" &&")
+        val tuneTokens = tuneSegment.trim().split(" ")
+        assertEquals("tune must pass all 57 numeric daemon keys", 57, tuneTokens.size)
+        val numericPairRegex = Regex("^[a-zA-Z0-9_]+=[0-9.-]+$")
+        for (token in tuneTokens) {
+            assertTrue("Invalid non-numeric tune token for 98-auto-dpi.sh: $token", numericPairRegex.matches(token))
+        }
+
+        // 3. Verify all 4 combat presets generate valid 59-key configs
+        for (preset in com.example.model.DaemonCombatPreset.entries) {
+            val pCfg = com.example.model.DaemonPresetFactory.buildConfig(preset)
+            val pKeys = TouchCurveEngine.generateConfText(pCfg)
+                .lines()
+                .filter { it.isNotBlank() && !it.startsWith("#") }
+                .map { it.substringBefore("=") }
+            assertEquals("Preset ${preset.key} must emit exact 59 keys", expectedKeys, pKeys)
+        }
     }
 }
