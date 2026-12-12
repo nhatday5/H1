@@ -296,14 +296,16 @@ class TouchCurveEngineTest {
         assertFalse(conf.contains("fire_zone_nx="))
         assertFalse(conf.contains("opt_sync_tanh="))
 
-        // Verify SCOPE_2X_4X fixes all 4 daemon culprits
+        // Verify SCOPE_2X_4X fixes all daemon culprits & delivers ultra-light scoped torque
         assertTrue(conf.contains("enabled=1"))
         assertTrue(conf.contains("mode=custom"))
-        assertTrue(conf.contains("cushion_gain=1.08"))
-        assertTrue(conf.contains("sustain_up_clamp=1.75"))
-        assertTrue(conf.contains("sustain_down_damp=1.40"))
-        assertTrue(conf.contains("cone_power=0.30"))
-        assertTrue(conf.contains("gain_y_max=3.80"))
+        assertTrue(conf.contains("g_mid=2.85"))
+        assertTrue(conf.contains("cushion_gain=1.42"))
+        assertTrue(conf.contains("sustain_up_clamp=2.35"))
+        assertTrue(conf.contains("sustain_down_damp=1.45"))
+        assertTrue(conf.contains("cone_power=0.22"))
+        assertTrue(conf.contains("gain_y_max=5.40"))
+        assertTrue(conf.contains("drive_cap_max=6.20"))
 
         // 2. Verify 98-auto-dpi.sh command: preset + strictly numeric tune + accel on + optional DPI/FPS
         val cmd = TouchCurveEngine.generateShellCommand(cfg)
@@ -329,5 +331,44 @@ class TouchCurveEngineTest {
                 .map { it.substringBefore("=") }
             assertEquals("Preset ${preset.key} must emit exact 59 keys", expectedKeys, pKeys)
         }
+    }
+
+    @Test
+    fun evdevCoordMapperAndSlot9QuickScopeSettingsValidate() {
+        val maxRawX = 1219
+        val maxRawY = 2711
+        val testPoints = listOf(0.245f to 0.165f, 0.815f to 0.915f, 0.50f to 0.50f)
+        for (rot in listOf(0, 90, 180, 270)) {
+            for ((nx, ny) in testPoints) {
+                val (rawX, rawY) = com.example.overlay.EvdevCoordMapper.hudNormToRaw(nx, ny, maxRawX, maxRawY, rot)
+                val (backX, backY) = com.example.overlay.EvdevCoordMapper.rawToHudNorm(rawX, rawY, maxRawX, maxRawY, rot)
+                assertEquals("rot=$rot X round-trip", nx, backX, 0.004f)
+                assertEquals("rot=$rot Y round-trip", ny, backY, 0.004f)
+            }
+        }
+
+        // Verify 64-bit ARM64 struct input_event packet lengths (24 bytes/event) & Slot 9 -> Slot 0 restore
+        val downPkt = com.example.overlay.EvdevCoordMapper.buildSlot9DownPacket(
+            rawX = 448,
+            rawY = 665,
+            trackingId = 9001,
+            restoreSlot = 0
+        )
+        assertEquals(8 * 24, downPkt.size)
+        val upPkt = com.example.overlay.EvdevCoordMapper.buildSlot9UpPacket(restoreSlot = 0)
+        assertEquals(5 * 24, upPkt.size)
+
+        // Verify QuickScope tunable slider keys round-trip cleanly
+        val updated = EngineConfig()
+            .withValue("qs_delay_ms", 4f)
+            .withValue("qs_hold_ms", 12f)
+            .withValue("qs_trigger_px", 2f)
+            .withValue("qs_cooldown_ms", 180f)
+        assertEquals(4f, updated.valueFor("qs_delay_ms"), 0.001f)
+        assertEquals(12f, updated.valueFor("qs_hold_ms"), 0.001f)
+        assertEquals(2f, updated.valueFor("qs_trigger_px"), 0.001f)
+        assertEquals(180f, updated.valueFor("qs_cooldown_ms"), 0.001f)
+        assertEquals(4, updated.quickScope.triggerDelayMs)
+        assertEquals(12, updated.quickScope.tapHoldMs)
     }
 }

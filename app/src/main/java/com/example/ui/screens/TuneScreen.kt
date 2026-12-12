@@ -28,10 +28,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -88,6 +90,10 @@ fun TuneScreen(
     onOpenSettings: () -> Unit,
     onSelectMode: (EngineMode) -> Unit,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
+    onToggleFloatingOverlay: () -> Unit,
+    onToggleQuickScopeArmed: (Boolean) -> Unit,
+    onToggleQuickScopeAutoPreset: (Boolean) -> Unit,
+    onApplyQuickScopeSpeed: (String, Int, Int, Int) -> Unit,
     onSelectWeaponPreset: (WeaponPreset) -> Unit,
     onToggleStrafe: (Boolean) -> Unit,
     onToggleScopeMode: (Boolean) -> Unit,
@@ -109,6 +115,7 @@ fun TuneScreen(
     val compact = uiState.uiSettings.compactSliders
     var scopeExpanded by remember { mutableStateOf(false) }
     var daemonKeysExpanded by remember { mutableStateOf(false) }
+    var quickScopeSlidersExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -129,6 +136,242 @@ fun TuneScreen(
                 selectedMode = cfg.mode,
                 onSelectMode = onSelectMode
             )
+        }
+
+        // Floating Macro Icon + Ultra-Fast Quick-Scope Auto-Trigger Card
+        item(key = "floating_quickscope_card") {
+            val qs = cfg.quickScope
+            val rt = uiState.overlayRuntime
+            val isRunning = rt.isOverlayRunning
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("floating_quickscope_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.4.dp,
+                    if (isRunning && qs.quickScopeArmed) ScopeAccentPurple else TelemetryCyan.copy(alpha = 0.7f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(
+                                        (if (qs.quickScopeArmed) ScopeAccentPurple else TelemetryCyan).copy(alpha = 0.20f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = if (qs.quickScopeArmed) ScopeAccentPurple else TelemetryCyan,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Icon Nổi Màn Hình · Bật Ngắm Siêu Tốc",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (qs.quickScopeArmed) ScopeAccentPurple else TelemetryCyan
+                                )
+                                Text(
+                                    text = if (isRunning) {
+                                        "${rt.lastStatus} · #${rt.triggerCount}"
+                                    } else {
+                                        "Lia nút bắn → tự bấm nút 2X sau ${qs.triggerDelayMs}ms (giữ ${qs.tapHoldMs}ms)"
+                                    },
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isRunning && rt.rootAvailable == true) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Primary button to launch/stop the floating HUD bubble over games
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onToggleFloatingOverlay,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("toggle_floating_overlay_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isRunning) MaterialTheme.colorScheme.error else TelemetryCyan
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Layers,
+                                contentDescription = null,
+                                tint = if (isRunning) MaterialTheme.colorScheme.onError else Color(0xFF070B14),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isRunning) "Tắt Icon Nổi" else "Bật Icon Nổi Màn Hình",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isRunning) MaterialTheme.colorScheme.onError else Color(0xFF070B14)
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { onToggleQuickScopeArmed(!qs.quickScopeArmed) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("quickscope_arm_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (qs.quickScopeArmed) ScopeAccentPurple else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Text(
+                                text = if (qs.quickScopeArmed) "2X⚡ BẬT" else "2X TẮT",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (qs.quickScopeArmed) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    // Ultra-fast 1-tap timing speed chips
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val speeds = listOf(
+                            Triple("Siêu tốc 0ms", 0, 12) to 2,
+                            Triple("Chuẩn Đầu 6ms", 6, 14) to 3,
+                            Triple("Chắc Nhịp 12ms", 12, 16) to 4,
+                            Triple("Chạm Là Ngắm", 4, 14) to 0
+                        )
+                        items(items = speeds, key = { it.first.first }) { (spec, dragPx) ->
+                            val (label, delayMs, holdMs) = spec
+                            val selected = qs.triggerDelayMs == delayMs && qs.triggerDragPx == dragPx
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onApplyQuickScopeSpeed(label, delayMs, holdMs, dragPx) },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                modifier = Modifier.testTag("qs_speed_${delayMs}_${dragPx}"),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.24f),
+                                    selectedLabelColor = ScopeAccentPurple
+                                )
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tự nạp preset Ống Ngắm 2X/4X khi chạm icon nổi",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Tự chạy 98-auto-dpi.sh chuyển nhẹ tâm ngắm ↔ địch chạy",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = qs.autoSwitchDaemonPreset,
+                            onCheckedChange = onToggleQuickScopeAutoPreset,
+                            modifier = Modifier.testTag("qs_auto_preset_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = ScopeAccentPurple
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { quickScopeSlidersExpanded = !quickScopeSlidersExpanded },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("toggle_qs_sliders_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.55f))
+                        ) {
+                            Icon(
+                                imageVector = if (quickScopeSlidersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = TelemetryCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = if (quickScopeSlidersExpanded) "Thu gọn ms" else "Chỉnh tốc độ (ms)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TelemetryCyan
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onJumpToCalibrateScope,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("qs_calibrate_2x_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "Căn nút 2X",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ScopeAccentPurple
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = quickScopeSlidersExpanded,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SliderCatalog.quickScopeSpecs.forEach { spec ->
+                                TuningSliderCard(
+                                    spec = spec,
+                                    value = cfg.valueFor(spec.key),
+                                    maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                                    compact = compact,
+                                    onValueChange = { onSliderChange(spec.key, it) },
+                                    onStepDelta = { onStepSlider(spec.key, it) },
+                                    onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // 1-Tap Real 59-Key Daemon Presets (/data/adb/auto_touch_accel & 98-auto-dpi.sh)

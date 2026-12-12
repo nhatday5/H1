@@ -17,6 +17,7 @@ import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.FireZoneConfig
 import com.example.model.GestureGateConfig
+import com.example.model.QuickScopeMacroConfig
 import com.example.model.SavedProfile
 import com.example.model.ScopeModeConfig
 import com.example.model.ScopeRangePreset
@@ -148,7 +149,7 @@ class TouchSwitchRepository(private val context: Context) {
     }
 
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
-        put("daemonSyncVersion", 4)
+        put("daemonSyncVersion", 5)
         put("enabled", c.enabled)
         put("mode", c.mode.key)
         put("weaponPreset", c.weaponPreset.key)
@@ -259,6 +260,15 @@ class TouchSwitchRepository(private val context: Context) {
             put("targetDpi", d.targetDpi)
             put("fps120", d.fps120)
         })
+        put("quickScope", JSONObject().apply {
+            val qs = c.quickScope
+            put("quickScopeArmed", qs.quickScopeArmed)
+            put("triggerDelayMs", qs.triggerDelayMs)
+            put("tapHoldMs", qs.tapHoldMs)
+            put("triggerDragPx", qs.triggerDragPx)
+            put("cooldownMs", qs.cooldownMs)
+            put("autoSwitchDaemonPreset", qs.autoSwitchDaemonPreset)
+        })
     }
 
     private fun decodeConfig(jsonStr: String): EngineConfig = try {
@@ -367,14 +377,27 @@ class TouchSwitchRepository(private val context: Context) {
             )
         } else GestureGateConfig()
 
+        val qsObj = obj.optJSONObject("quickScope")
+        val quickScope = if (qsObj != null) {
+            QuickScopeMacroConfig(
+                quickScopeArmed = qsObj.optBoolean("quickScopeArmed", false),
+                triggerDelayMs = qsObj.optInt("triggerDelayMs", 6).coerceIn(0, 120),
+                tapHoldMs = qsObj.optInt("tapHoldMs", 14).coerceIn(6, 80),
+                triggerDragPx = qsObj.optInt("triggerDragPx", 3).coerceIn(0, 48),
+                cooldownMs = qsObj.optInt("cooldownMs", 220).coerceIn(80, 800),
+                autoSwitchDaemonPreset = qsObj.optBoolean("autoSwitchDaemonPreset", true)
+            )
+        } else QuickScopeMacroConfig()
+
         val daemonSyncVer = obj.optInt("daemonSyncVersion", 1)
-        if (daemonSyncVer < 4) {
-            // Auto-migrate pre-59-key configs straight to the synced SCOPE_2X_4X daemon preset while keeping user HUD coords!
+        if (daemonSyncVer < 5) {
+            // Auto-migrate to lighter SCOPE_2X_4X v5 preset while keeping user HUD coords & quick-scope timings!
             return DaemonPresetFactory.buildConfig(
                 preset = DaemonCombatPreset.SCOPE_2X_4X,
                 preserveFireZone = fireZone,
                 preserveScopeConfig = scopeConfig,
-                preserveGestureGate = gestureGate
+                preserveGestureGate = gestureGate,
+                preserveQuickScope = quickScope
             )
         }
 
@@ -434,30 +457,31 @@ class TouchSwitchRepository(private val context: Context) {
             mode = mode,
             weaponPreset = weapon,
             strafeMode = obj.optBoolean("strafeMode", true),
-            gMid = obj.optDouble("gMid", 2.15).toFloat(),
-            breakBoost = obj.optDouble("breakBoost", 1.45).toFloat(),
-            brakeGain = obj.optDouble("brakeGain", 1.18).toFloat(),
-            sustainUpGain = obj.optDouble("sustainUpGain", 2.35).toFloat(),
-            camGainHigh = obj.optDouble("camGainHigh", 1.32).toFloat(),
-            downBoostMax = obj.optDouble("downBoostMax", 3.40).toFloat(),
-            strafeXBoost = obj.optDouble("strafeXBoost", 1.85).toFloat(),
+            gMid = obj.optDouble("gMid", 2.85).toFloat(),
+            breakBoost = obj.optDouble("breakBoost", 1.75).toFloat(),
+            brakeGain = obj.optDouble("brakeGain", 1.32).toFloat(),
+            sustainUpGain = obj.optDouble("sustainUpGain", 2.95).toFloat(),
+            camGainHigh = obj.optDouble("camGainHigh", 1.34).toFloat(),
+            downBoostMax = obj.optDouble("downBoostMax", 3.55).toFloat(),
+            strafeXBoost = obj.optDouble("strafeXBoost", 2.15).toFloat(),
             activeModules = mods,
-            syncSpeed = obj.optDouble("syncSpeed", 520.0).toFloat(),
-            syncMotivity = obj.optDouble("syncMotivity", 1.85).toFloat(),
-            syncSmooth = obj.optDouble("syncSmooth", 0.45).toFloat(),
-            headLockStrength = obj.optDouble("headLockStrength", 0.22).toFloat(),
-            headBandWidth = obj.optDouble("headBandWidth", 300.0).toFloat(),
+            syncSpeed = obj.optDouble("syncSpeed", 440.0).toFloat(),
+            syncMotivity = obj.optDouble("syncMotivity", 2.10).toFloat(),
+            syncSmooth = obj.optDouble("syncSmooth", 0.42).toFloat(),
+            headLockStrength = obj.optDouble("headLockStrength", 0.20).toFloat(),
+            headBandWidth = obj.optDouble("headBandWidth", 340.0).toFloat(),
             shotDelayMs = obj.optDouble("shotDelayMs", weapon.shotDelayMs.toDouble()).toFloat(),
             headHoldMs = obj.optDouble("headHoldMs", weapon.headHoldMs.toDouble()).toFloat(),
             jdragValleyBoost = obj.optDouble("jdragValleyBoost", weapon.jdragValleyBoost.toDouble()).toFloat(),
-            driveCapMax = obj.optDouble("driveCapMax", 4.80).toFloat(),
-            corridorXDamp = obj.optDouble("corridorXDamp", 0.72).toFloat(),
-            euroMinCutoff = obj.optDouble("euroMinCutoff", 9.0).toFloat(),
-            euroBeta = obj.optDouble("euroBeta", 0.42).toFloat(),
+            driveCapMax = obj.optDouble("driveCapMax", 6.20).toFloat(),
+            corridorXDamp = obj.optDouble("corridorXDamp", 0.78).toFloat(),
+            euroMinCutoff = obj.optDouble("euroMinCutoff", 11.0).toFloat(),
+            euroBeta = obj.optDouble("euroBeta", 0.55).toFloat(),
             fireZone = fireZone,
             scopeConfig = scopeConfig,
             gestureGate = gestureGate,
-            daemon = daemon
+            daemon = daemon,
+            quickScope = quickScope
         )
     }
 

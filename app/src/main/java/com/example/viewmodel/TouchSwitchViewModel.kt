@@ -25,6 +25,8 @@ import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
 import com.example.model.UiSettings
 import com.example.model.WeaponPreset
+import com.example.overlay.OverlayRuntimeBridge
+import com.example.overlay.OverlayRuntimeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,7 +60,8 @@ data class TouchSwitchUiState(
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
     val editingMaxCapKey: String? = null,
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val overlayRuntime: OverlayRuntimeState = OverlayRuntimeState()
 )
 
 class TouchSwitchViewModel(application: Application) : AndroidViewModel(application) {
@@ -68,8 +71,19 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     val uiState: StateFlow<TouchSwitchUiState> = _uiState.asStateFlow()
 
     init {
+        OverlayRuntimeBridge.onConfigMutatedFromOverlay = { overlayCfg ->
+            _uiState.update { current ->
+                current.copy(
+                    config = overlayCfg,
+                    conflicts = TouchCurveEngine.evaluateConflicts(overlayCfg)
+                )
+            }
+            viewModelScope.launch { repository.saveConfig(overlayCfg) }
+        }
+
         viewModelScope.launch {
             repository.persistedState.collect { persisted ->
+                OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
                 _uiState.update { current ->
                     current.copy(
                         isLoaded = true,
@@ -82,6 +96,17 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         }
+
+        viewModelScope.launch {
+            OverlayRuntimeBridge.state.collect { rt ->
+                _uiState.update { it.copy(overlayRuntime = rt) }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        OverlayRuntimeBridge.onConfigMutatedFromOverlay = null
+        super.onCleared()
     }
 
     fun selectTab(tab: MainTab) {
@@ -104,6 +129,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
+            preserveQuickScope = cur.quickScope,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
@@ -117,6 +143,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 capsChanged = true
             }
         }
+        OverlayRuntimeBridge.syncConfigFromApp(built)
         _uiState.update {
             it.copy(
                 config = built,
@@ -130,6 +157,32 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             repository.saveConfig(built)
             if (capsChanged) repository.saveMaxCaps(caps)
         }
+    }
+
+    fun toggleQuickScopeArmed(armed: Boolean) {
+        mutateConfig("Chế độ Lia bắn -> Bật ngắm nhanh: ${if (armed) "BẬT" else "TẮT"}") {
+            it.copy(quickScope = it.quickScope.copy(quickScopeArmed = armed))
+        }
+        showToast(if (armed) "ĐÃ BẬT: Lia nút bắn sẽ tự bấm ngắm 2X (${_uiState.value.config.quickScope.triggerDelayMs}ms)" else "Đã tắt chế độ tự bật ngắm")
+    }
+
+    fun toggleQuickScopeAutoPreset(enabled: Boolean) {
+        mutateConfig("Tự chuyển preset Ngắm khi bật icon nổi -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(quickScope = it.quickScope.copy(autoSwitchDaemonPreset = enabled))
+        }
+    }
+
+    fun applyQuickScopeSpeedPreset(label: String, delayMs: Int, holdMs: Int, triggerPx: Int) {
+        mutateConfig("Tốc độ bật ngắm -> $label (${delayMs}ms / giữ ${holdMs}ms / nhích ${triggerPx}px)") {
+            it.copy(
+                quickScope = it.quickScope.copy(
+                    triggerDelayMs = delayMs,
+                    tapHoldMs = holdMs,
+                    triggerDragPx = triggerPx
+                )
+            )
+        }
+        showToast("Tốc độ bật ngắm: $label (${delayMs}ms)")
     }
 
     fun setTargetDpi(dpi: Int) {
@@ -262,6 +315,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
+            preserveQuickScope = cur.quickScope,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
@@ -770,6 +824,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun mutateConfig(logEntry: String?, transform: (EngineConfig) -> EngineConfig) {
         val updated = transform(_uiState.value.config)
+        OverlayRuntimeBridge.syncConfigFromApp(updated)
         _uiState.update {
             it.copy(
                 config = updated,

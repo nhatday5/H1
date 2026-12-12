@@ -1,12 +1,19 @@
 package com.example
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,12 +49,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.MainTab
 import com.example.model.SliderCatalog
+import com.example.overlay.FloatingMacroService
+import com.example.overlay.OverlayRuntimeBridge
 import com.example.ui.components.MaxCapEditorDialog
 import com.example.ui.components.ModulePickerDialog
 import com.example.ui.components.SettingsDialog
@@ -192,6 +202,51 @@ private fun TouchSwitchTabContent(
     uiState: TouchSwitchUiState,
     viewModel: TouchSwitchViewModel
 ) {
+    val context = LocalContext.current
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Proceed to launch floating overlay whether notification is granted or not
+        if (FloatingMacroService.canDrawOverlays(context)) {
+            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
+            FloatingMacroService.start(context)
+        }
+    }
+
+    val overlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (FloatingMacroService.canDrawOverlays(context)) {
+            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
+            FloatingMacroService.start(context)
+            viewModel.logExportAction("Đã bật Icon Nổi Màn Hình (chạm icon để Bật/Tắt tự ngắm 2X)")
+        } else {
+            viewModel.logExportAction("Cần bật quyền Hiển thị trên ứng dụng khác để hiện Icon Nổi")
+        }
+    }
+
+    val onToggleFloatingOverlay: () -> Unit = {
+        if (uiState.overlayRuntime.isOverlayRunning) {
+            FloatingMacroService.stop(context)
+            viewModel.logExportAction("Đã tắt Icon Nổi Màn Hình")
+        } else if (!FloatingMacroService.canDrawOverlays(context)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            overlayPermissionLauncher.launch(intent)
+            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác")
+        } else {
+            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                FloatingMacroService.start(context)
+            }
+            viewModel.logExportAction("Đã bật Icon Nổi Màn Hình (chạm icon để Bật/Tắt tự ngắm 2X)")
+        }
+    }
+
     when (uiState.selectedTab) {
         MainTab.TUNE -> TuneScreen(
             uiState = uiState,
@@ -199,6 +254,10 @@ private fun TouchSwitchTabContent(
             onOpenSettings = { viewModel.openSettings(true) },
             onSelectMode = viewModel::selectMode,
             onSelectDaemonPreset = viewModel::selectDaemonCombatPreset,
+            onToggleFloatingOverlay = onToggleFloatingOverlay,
+            onToggleQuickScopeArmed = viewModel::toggleQuickScopeArmed,
+            onToggleQuickScopeAutoPreset = viewModel::toggleQuickScopeAutoPreset,
+            onApplyQuickScopeSpeed = viewModel::applyQuickScopeSpeedPreset,
             onSelectWeaponPreset = viewModel::selectWeaponPreset,
             onToggleStrafe = viewModel::toggleStrafeMode,
             onToggleScopeMode = viewModel::toggleScopeModeEnabled,

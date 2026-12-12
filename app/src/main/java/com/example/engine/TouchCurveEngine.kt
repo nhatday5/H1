@@ -520,7 +520,7 @@ object TouchCurveEngine {
         }
 
         return GainSample(
-            gainY = gainY.coerceIn(0.40f, 10.50f),
+            gainY = gainY.coerceIn(0.40f, 24.0f),
             gainX = gainX.coerceIn(0.35f, 4.50f),
             phaseLabel = phaseLabel
         )
