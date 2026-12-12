@@ -193,7 +193,8 @@ fun TuneScreen(
                                 )
                                 Text(
                                     text = if (isRunning) {
-                                        "${rt.lastStatus} · #${rt.triggerCount}"
+                                        val dbg = if (rt.lastTouchDebug.isNotBlank()) "\n${rt.lastTouchDebug}" else ""
+                                        "${rt.lastStatus} · #${rt.triggerCount}$dbg"
                                     } else {
                                         "Lia nút bắn → tự bấm nút 2X sau ${qs.triggerDelayMs}ms (giữ ${qs.tapHoldMs}ms)"
                                     },

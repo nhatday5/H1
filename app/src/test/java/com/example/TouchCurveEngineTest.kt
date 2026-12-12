@@ -355,8 +355,27 @@ class TouchCurveEngineTest {
             restoreSlot = 0
         )
         assertEquals(8 * 24, downPkt.size)
+        val firstEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(downPkt, 0, is64Bit = true)
+        assertEquals(Triple(0x03, 0x2f, 9), firstEv)
+        val xEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(downPkt, 2 * 24, is64Bit = true)
+        assertEquals(Triple(0x03, 0x35, 448), xEv)
+        val restoreEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(downPkt, 6 * 24, is64Bit = true)
+        assertEquals(Triple(0x03, 0x2f, 0), restoreEv)
+
         val upPkt = com.example.overlay.EvdevCoordMapper.buildSlot9UpPacket(restoreSlot = 0)
         assertEquals(5 * 24, upPkt.size)
+
+        // Verify standalone Test 2X packet includes BTN_TOUCH = 1/0 (and works in 32-bit 16B mode too)
+        val testDown = com.example.overlay.EvdevCoordMapper.buildSlot9DownPacket(
+            rawX = 448,
+            rawY = 665,
+            trackingId = 9002,
+            includeBtnTouch = true,
+            is64Bit = false
+        )
+        assertEquals(9 * 16, testDown.size)
+        val btnTouchEv = com.example.overlay.EvdevCoordMapper.decodeInputEvent(testDown, 5 * 16, is64Bit = false)
+        assertEquals(Triple(0x01, 0x14a, 1), btnTouchEv)
 
         // Verify QuickScope tunable slider keys round-trip cleanly
         val updated = EngineConfig()

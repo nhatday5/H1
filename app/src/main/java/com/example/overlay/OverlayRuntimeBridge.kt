@@ -13,12 +13,14 @@ data class OverlayRuntimeState(
     val detectedTouchDevice: String? = null,
     val triggerCount: Int = 0,
     val lastStatus: String = "Icon nổi chưa bật",
+    val lastTouchDebug: String = "",
     val activeConfig: EngineConfig = EngineConfig()
 )
 
 /**
  * Process-local live state bridge keeping MainActivity/ViewModel and FloatingMacroService
- * 100% synchronized in real time when the user tweaks ms timings or toggles Quick-Scope in-game.
+ * 100% synchronized in real time when the user tweaks ms timings, pins 2X/Fire markers,
+ * or toggles Quick-Scope in-game.
  */
 object OverlayRuntimeBridge {
     private val _state = MutableStateFlow(OverlayRuntimeState())
@@ -37,8 +39,7 @@ object OverlayRuntimeBridge {
     }
 
     fun updateFromOverlay(transform: (OverlayRuntimeState) -> OverlayRuntimeState) {
-        val updated = transform(_state.value)
-        _state.value = updated
+        _state.update(transform)
     }
 
     fun emitOverlayConfigMutation(updatedConfig: EngineConfig) {
