@@ -110,9 +110,11 @@ class FloatingMacroService : Service() {
     private var panelCoordsText: TextView? = null
     private var panelDebugText: TextView? = null
     private var panelArmButton: TextView? = null
+    private var panelSteadyClimbButton: TextView? = null
     private var panelDelayValue: TextView? = null
     private var panelHoldValue: TextView? = null
     private var panelDragValue: TextView? = null
+    private var panelSteadySpeedValue: TextView? = null
     private val panelModeButtons = LinkedHashMap<QuickScopeInjectionMode, TextView>()
 
     private var panelVisible = false
@@ -467,7 +469,7 @@ class FloatingMacroService : Service() {
             val targetPreset = if (nextArmed) {
                 DaemonCombatPreset.SCOPE_2X_4X
             } else {
-                DaemonCombatPreset.MOVING_ALLROUND
+                DaemonCombatPreset.SMG_STEADY_SPRAY
             }
             nextCfg = DaemonPresetFactory.buildConfig(
                 preset = targetPreset,
@@ -475,6 +477,8 @@ class FloatingMacroService : Service() {
                 preserveScopeConfig = cur.scopeConfig,
                 preserveGestureGate = cur.gestureGate,
                 preserveQuickScope = nextCfg.quickScope,
+                preserveSteadyClimb = cur.steadyClimb,
+                preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
                 preserveDpi = cur.daemon.targetDpi,
                 preserveFps120 = cur.daemon.fps120
             )
@@ -482,6 +486,16 @@ class FloatingMacroService : Service() {
         }
 
         persistOverlayMutation(nextCfg)
+    }
+
+    private fun toggleSteadyClimbFromOverlay() {
+        val cur = OverlayRuntimeBridge.state.value.activeConfig
+        val nextEnabled = !cur.steadyClimb.enabled
+        val updated = cur.copy(steadyClimb = cur.steadyClimb.copy(enabled = nextEnabled))
+        persistOverlayMutation(updated)
+        OverlayRuntimeBridge.updateFromOverlay {
+            it.copy(lastStatus = if (nextEnabled) "Đã BẬT Bù Kéo Đều 100Hz (${updated.steadyClimb.speedPxS} px/s)" else "Đã TẮT Bù Kéo Đều 100Hz")
+        }
     }
 
     private fun toggleControlPanel() {
@@ -576,32 +590,51 @@ class FloatingMacroService : Service() {
 
         // Primary Quick-Scope ARM toggle button
         val armBtn = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(10), dp(7), dp(10), dp(7))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(6) }
+            ).apply { bottomMargin = dp(5) }
             setOnClickListener { toggleQuickScopeArmed() }
         }
         panelArmButton = armBtn
         root.addView(armBtn)
 
-        // Full-width prominent Test 2X button (flashes purple hit ring at calibrated Vùng bắn 2X spot)
-        val testBtn = TextView(this).apply {
-            text = "⚡ Test bấm nút 2X (nháy tím kiểm chứng)"
+        // Active 100Hz Steady-Climb toggle button (Bullets #2-#15 anti-chest-drop)
+        val steadyBtn = TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0B1220"))
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = roundedBg(Color.parseColor("#38BDF8"), Color.parseColor("#7DD3FC"), 9f, 1)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            setOnClickListener { toggleSteadyClimbFromOverlay() }
+        }
+        panelSteadyClimbButton = steadyBtn
+        root.addView(steadyBtn)
+
+        // Dual Action Test Row: Test 2X + Test Kéo Đều 100Hz
+        val testRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(7) }
+        }
+        val testBtn = TextView(this).apply {
+            text = "⚡ Test 2X"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#0B1220"))
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            background = roundedBg(Color.parseColor("#38BDF8"), Color.parseColor("#7DD3FC"), 9f, 1)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
                 OverlayRuntimeBridge.updateFromOverlay {
                     it.copy(lastStatus = "Đang test bấm vào tâm 2X từ Vùng bắn...")
@@ -609,7 +642,27 @@ class FloatingMacroService : Service() {
                 rootEngine?.fireTestScopeTap()
             }
         }
-        root.addView(testBtn)
+        val testGlideBtn = TextView(this).apply {
+            text = "⚡ Test Kéo Đều"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#0B1220"))
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(7), dp(6), dp(7))
+            background = roundedBg(Color.parseColor("#34D399"), Color.parseColor("#6EE7B7"), 9f, 1)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(5)
+            }
+            setOnClickListener {
+                OverlayRuntimeBridge.updateFromOverlay {
+                    it.copy(lastStatus = "Đang test Bù Kéo Đều 100Hz lên mượt...")
+                }
+                rootEngine?.fireTestSteadyGlide()
+            }
+        }
+        testRow.addView(testBtn)
+        testRow.addView(testGlideBtn)
+        root.addView(testRow)
 
         // Injection Channel Selector (Tự động / Input 1ms / Stylus 1ms / Evdev)
         val modeLabel = TextView(this).apply {
@@ -675,7 +728,15 @@ class FloatingMacroService : Service() {
         panelDragValue = dragRow.second
         root.addView(dragRow.first)
 
-        // Quick 98-auto-dpi.sh Preset Row
+        val steadySpeedRow = buildStepperRow(
+            label = "Kéo đều 100Hz",
+            onMinus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS - 20).coerceAtLeast(60)) } },
+            onPlus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS + 20).coerceAtMost(750)) } }
+        )
+        panelSteadySpeedValue = steadySpeedRow.second
+        root.addView(steadySpeedRow.first)
+
+        // Quick 98-auto-dpi.sh Preset Row (4 presets including Tiểu Liên Sấy Đầu)
         val presetLabel = TextView(this).apply {
             text = "Nạp nhanh 59 khóa (98-auto-dpi.sh):"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
@@ -692,20 +753,21 @@ class FloatingMacroService : Service() {
             )
         }
         listOf(
+            "Tiểu Liên" to DaemonCombatPreset.SMG_STEADY_SPRAY,
             "Ngắm 2X" to DaemonCombatPreset.SCOPE_2X_4X,
             "Địch Chạy" to DaemonCombatPreset.MOVING_ALLROUND,
             "Shotgun" to DaemonCombatPreset.SHOTGUN_JDRAG
         ).forEachIndexed { idx, (shortName, preset) ->
             val btn = TextView(this).apply {
                 text = shortName
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#F8FAFC"))
                 gravity = Gravity.CENTER
-                setPadding(dp(6), dp(7), dp(6), dp(7))
+                setPadding(dp(4), dp(7), dp(4), dp(7))
                 background = roundedBg(Color.parseColor("#1E293B"), Color.parseColor("#475569"), 8f, 1)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx > 0) marginStart = dp(5)
+                    if (idx > 0) marginStart = dp(4)
                 }
                 setOnClickListener { applyPresetFromOverlay(preset) }
             }
@@ -793,6 +855,12 @@ class FloatingMacroService : Service() {
         persistOverlayMutation(updated)
     }
 
+    private fun adjustSteadyClimb(transform: (com.example.model.SteadyClimbMacroConfig) -> com.example.model.SteadyClimbMacroConfig) {
+        val cur = OverlayRuntimeBridge.state.value.activeConfig
+        val updated = cur.copy(steadyClimb = transform(cur.steadyClimb))
+        persistOverlayMutation(updated)
+    }
+
     private fun applyPresetFromOverlay(preset: DaemonCombatPreset) {
         val cur = OverlayRuntimeBridge.state.value.activeConfig
         val built = DaemonPresetFactory.buildConfig(
@@ -801,6 +869,8 @@ class FloatingMacroService : Service() {
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
             preserveQuickScope = cur.quickScope,
+            preserveSteadyClimb = cur.steadyClimb,
+            preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
@@ -816,9 +886,11 @@ class FloatingMacroService : Service() {
         panelCoordsText = null
         panelDebugText = null
         panelArmButton = null
+        panelSteadyClimbButton = null
         panelDelayValue = null
         panelHoldValue = null
         panelDragValue = null
+        panelSteadySpeedValue = null
         panelModeButtons.clear()
         panelVisible = false
     }
@@ -833,29 +905,55 @@ class FloatingMacroService : Service() {
 
     private fun renderBubbleState(state: OverlayRuntimeState) {
         val armed = state.quickScopeArmed
-        val bgColor = if (armed) Color.parseColor("#EB3B0764") else Color.parseColor("#DE0F172A")
-        val strokeColor = if (armed) Color.parseColor("#C084FC") else Color.parseColor("#F59E0B")
+        val steadyOn = state.activeConfig.steadyClimb.enabled
+        val bgColor = when {
+            armed -> Color.parseColor("#EB3B0764")
+            steadyOn -> Color.parseColor("#EB064E3B")
+            else -> Color.parseColor("#DE0F172A")
+        }
+        val strokeColor = when {
+            armed -> Color.parseColor("#C084FC")
+            steadyOn -> Color.parseColor("#34D399")
+            else -> Color.parseColor("#F59E0B")
+        }
         val drawable = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(bgColor)
-            setStroke(dp(if (armed) 3 else 2), strokeColor)
+            setStroke(dp(if (armed || steadyOn) 3 else 2), strokeColor)
         }
         bubbleCircleView?.background = drawable
-        bubbleTitleText?.text = if (armed) "2X⚡" else "QS"
-        bubbleTitleText?.setTextColor(if (armed) Color.parseColor("#E9D5FF") else Color.parseColor("#F59E0B"))
+        bubbleTitleText?.text = when {
+            armed -> "2X⚡"
+            steadyOn -> "SẤY⚡"
+            else -> "QS"
+        }
+        bubbleTitleText?.setTextColor(
+            when {
+                armed -> Color.parseColor("#E9D5FF")
+                steadyOn -> Color.parseColor("#6EE7B7")
+                else -> Color.parseColor("#F59E0B")
+            }
+        )
         val delayMs = state.activeConfig.quickScope.triggerDelayMs
-        bubbleSubText?.text = if (armed) "${delayMs}ms" else "TẮT"
-        bubbleSubText?.setTextColor(if (armed) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
+        val steadySpd = state.activeConfig.steadyClimb.speedPxS
+        bubbleSubText?.text = when {
+            armed && steadyOn -> "${delayMs}ms+"
+            armed -> "${delayMs}ms"
+            steadyOn -> "${steadySpd}px"
+            else -> "TẮT"
+        }
+        bubbleSubText?.setTextColor(if (armed || steadyOn) Color.parseColor("#34D399") else Color.parseColor("#94A3B8"))
     }
 
     private fun renderPanelState(state: OverlayRuntimeState) {
         if (!panelVisible) return
         val qs = state.activeConfig.quickScope
+        val scClimb = state.activeConfig.steadyClimb
         val fz = state.activeConfig.fireZone
         val sc = state.activeConfig.scopeConfig
         val armed = state.quickScopeArmed
 
-        panelStatusText?.text = "${state.lastStatus} · #${state.triggerCount}"
+        panelStatusText?.text = "${state.lastStatus} · 2X#${state.triggerCount} · Đều#${state.steadyClimbTriggerCount}"
         panelCoordsText?.text = String.format(
             Locale.US,
             "Vùng bắn: Bắn(%.0f%%,%.0f%%) · 2X(%.0f%%,%.0f%%)",
@@ -871,11 +969,26 @@ class FloatingMacroService : Service() {
         }
 
         panelArmButton?.apply {
-            text = if (armed) "⚡ ĐANG BẬT: Lia bắn → Bật ngắm ${qs.triggerDelayMs}ms" else "BẬT CHẾ ĐỘ LIA BẮN TỰ NGẮM"
+            text = if (armed) "⚡ ĐANG BẬT: Lia bắn → Bật ngắm ${qs.triggerDelayMs}ms" else "BẬT CHẾ ĐỘ LIA BẮN TỰ NGẮM 2X"
             setTextColor(if (armed) Color.parseColor("#0B1220") else Color.parseColor("#F8FAFC"))
             background = roundedBg(
                 fill = if (armed) Color.parseColor("#C084FC") else Color.parseColor("#1E293B"),
                 stroke = if (armed) Color.parseColor("#E9D5FF") else Color.parseColor("#C084FC"),
+                radiusDp = 10f,
+                strokeDp = 1
+            )
+        }
+
+        panelSteadyClimbButton?.apply {
+            text = if (scClimb.enabled) {
+                "🔥 BÙ KÉO ĐỀU 100Hz: BẬT (${scClimb.speedPxS} px/s)"
+            } else {
+                "BÙ KÉO ĐỀU 100Hz: ĐANG TẮT"
+            }
+            setTextColor(if (scClimb.enabled) Color.parseColor("#0B1220") else Color.parseColor("#CBD5E1"))
+            background = roundedBg(
+                fill = if (scClimb.enabled) Color.parseColor("#34D399") else Color.parseColor("#1E293B"),
+                stroke = if (scClimb.enabled) Color.parseColor("#6EE7B7") else Color.parseColor("#475569"),
                 radiusDp = 10f,
                 strokeDp = 1
             )
@@ -895,6 +1008,7 @@ class FloatingMacroService : Service() {
         panelDelayValue?.text = "${qs.triggerDelayMs}ms"
         panelHoldValue?.text = "${qs.tapHoldMs}ms"
         panelDragValue?.text = if (qs.triggerDragPx == 0) "0px" else "${qs.triggerDragPx}px"
+        panelSteadySpeedValue?.text = "${scClimb.speedPxS}px"
     }
 
     private fun roundedBg(fill: Int, stroke: Int, radiusDp: Float, strokeDp: Int): GradientDrawable =

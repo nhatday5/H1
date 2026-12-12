@@ -23,10 +23,15 @@ import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
 import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
+import com.example.model.SteadySprayTier
 import com.example.model.UiSettings
 import com.example.model.WeaponPreset
+import com.example.overlay.DaemonRootStatus
 import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
+import com.example.overlay.RootDaemonSync
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,14 +59,15 @@ data class TouchSwitchUiState(
     val showFullScreenCalibrator: Boolean = false,
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
-        "[Root 59-Key] Đồng bộ 100% auto_touch_accel & 98-auto-dpi.sh (kèm accel on)",
-        "[Preset] Ống Ngắm 2X/4X · Bỏ hãm cushion/sustain · Mở cone 0.30 & keo 1.40x"
+        "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
+        "[Preset] Tiểu Liên Sấy Đầu · Cao nguyên lực đều v_mid 195 · Khóa tụt ngực 0.22 + Bù Kéo Đều 100Hz"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
     val editingMaxCapKey: String? = null,
     val toastMessage: String? = null,
-    val overlayRuntime: OverlayRuntimeState = OverlayRuntimeState()
+    val overlayRuntime: OverlayRuntimeState = OverlayRuntimeState(),
+    val daemonRootStatus: DaemonRootStatus = DaemonRootStatus()
 )
 
 class TouchSwitchViewModel(application: Application) : AndroidViewModel(application) {
@@ -69,6 +75,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private val repository = TouchSwitchRepository(application.applicationContext)
     private val _uiState = MutableStateFlow(TouchSwitchUiState())
     val uiState: StateFlow<TouchSwitchUiState> = _uiState.asStateFlow()
+
+    private var rootAutoApplyJob: Job? = null
 
     init {
         OverlayRuntimeBridge.onConfigMutatedFromOverlay = { overlayCfg ->
@@ -79,6 +87,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
             viewModelScope.launch { repository.saveConfig(overlayCfg) }
+            if (overlayCfg.daemon.autoApplyDaemonRoot) {
+                scheduleRootAutoApply(overlayCfg, "Icon nổi")
+            }
         }
 
         viewModelScope.launch {
@@ -102,6 +113,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { it.copy(overlayRuntime = rt) }
             }
         }
+
+        refreshDaemonRootStatus()
     }
 
     override fun onCleared() {
@@ -130,6 +143,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
             preserveQuickScope = cur.quickScope,
+            preserveSteadyClimb = cur.steadyClimb,
+            preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
@@ -151,11 +166,108 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 conflicts = TouchCurveEngine.evaluateConflicts(built)
             )
         }
-        appendLog("Preset 59 khóa -> ${preset.label} (g_mid=${TouchCurveEngine.fmt(built.gMid)}, cushion=${TouchCurveEngine.fmt(built.daemon.cushionGain)}, clamp=${TouchCurveEngine.fmt(built.daemon.sustainUpClamp)})")
-        showToast("Đã nạp preset 59 khóa: ${preset.label}")
+        appendLog("Preset 59 khóa -> ${preset.label} (g_mid=${TouchCurveEngine.fmt(built.gMid)}, v_mid=${built.syncSpeed.toInt()}, sấy=${TouchCurveEngine.fmt(built.sustainUpGain)}, damp=${TouchCurveEngine.fmt(built.daemon.sustainDownDamp)})")
+        showToast("Đã chọn ${preset.label}" + if (built.daemon.autoApplyDaemonRoot) " · Đang tự nạp Root..." else "")
         viewModelScope.launch {
             repository.saveConfig(built)
             if (capsChanged) repository.saveMaxCaps(caps)
+        }
+        if (built.daemon.autoApplyDaemonRoot) {
+            scheduleRootAutoApply(built, preset.label)
+        }
+    }
+
+    fun applySteadySprayTier(tier: SteadySprayTier) {
+        val cur = _uiState.value.config
+        val updated = DaemonPresetFactory.applySteadySprayTier(cur, tier)
+        val caps = _uiState.value.maxCaps.toMutableMap()
+        var capsChanged = false
+        for (spec in SliderCatalog.allSpecs) {
+            val v = updated.valueFor(spec.key)
+            val cap = caps[spec.key] ?: spec.defaultMax
+            if (v > cap) {
+                caps[spec.key] = v.coerceAtMost(spec.hardMax)
+                capsChanged = true
+            }
+        }
+        OverlayRuntimeBridge.syncConfigFromApp(updated)
+        _uiState.update {
+            it.copy(
+                config = updated,
+                maxCaps = caps,
+                conflicts = TouchCurveEngine.evaluateConflicts(updated)
+            )
+        }
+        appendLog("Mức lực sấy đều -> ${tier.label} (g_mid=${TouchCurveEngine.fmt(updated.gMid)}, sấy=${TouchCurveEngine.fmt(updated.sustainUpGain)}, bù kéo ${updated.steadyClimb.speedPxS} px/s)")
+        showToast("Mức sấy: ${tier.label}")
+        viewModelScope.launch {
+            repository.saveConfig(updated)
+            if (capsChanged) repository.saveMaxCaps(caps)
+        }
+        if (updated.daemon.autoApplyDaemonRoot) {
+            scheduleRootAutoApply(updated, "Mức ${tier.label}")
+        }
+    }
+
+    fun toggleSteadyClimbEnabled(enabled: Boolean) {
+        mutateConfig("Macro Bù Kéo Đều 100Hz -> ${if (enabled) "BẬT" else "TẮT"}", triggerRootSync = false) {
+            it.copy(steadyClimb = it.steadyClimb.copy(enabled = enabled))
+        }
+        showToast(if (enabled) "ĐÃ BẬT: Bù kéo đều 100Hz khi tay kéo chậm lại" else "Đã tắt Bù kéo đều 100Hz")
+    }
+
+    fun toggleAutoApplyDaemonRoot(enabled: Boolean) {
+        mutateConfig("Tự động nạp Root 98-auto-dpi.sh -> ${if (enabled) "BẬT" else "TẮT"}", triggerRootSync = enabled) {
+            it.copy(daemon = it.daemon.copy(autoApplyDaemonRoot = enabled))
+        }
+        showToast(if (enabled) "Đã bật tự động nạp thẳng qua Root" else "Đã tắt tự nạp Root (chỉ xuất lệnh thủ công)")
+    }
+
+    fun refreshDaemonRootStatus() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(daemonRootStatus = it.daemonRootStatus.copy(isApplying = true))
+            }
+            val status = RootDaemonSync.queryDaemonStatus()
+            _uiState.update { it.copy(daemonRootStatus = status) }
+            appendLog("[Root Status] ${status.statusSummary}")
+        }
+    }
+
+    fun applyCurrentConfigToRootNow() {
+        val cfg = _uiState.value.config
+        rootAutoApplyJob?.cancel()
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    daemonRootStatus = it.daemonRootStatus.copy(
+                        isApplying = true,
+                        statusSummary = "Đang nạp 59 khóa vào 98-auto-dpi.sh qua Root..."
+                    )
+                )
+            }
+            val status = RootDaemonSync.applyConfigToDaemon(cfg, cfg.daemon.activePreset.label)
+            _uiState.update { it.copy(daemonRootStatus = status) }
+            appendLog("[Root Apply] ${status.statusSummary}")
+            showToast(status.statusSummary)
+        }
+    }
+
+    private fun scheduleRootAutoApply(cfg: EngineConfig, reason: String) {
+        rootAutoApplyJob?.cancel()
+        rootAutoApplyJob = viewModelScope.launch {
+            delay(350L)
+            _uiState.update {
+                it.copy(
+                    daemonRootStatus = it.daemonRootStatus.copy(
+                        isApplying = true,
+                        statusSummary = "Đang tự nạp Root ($reason)..."
+                    )
+                )
+            }
+            val status = RootDaemonSync.applyConfigToDaemon(cfg, reason)
+            _uiState.update { it.copy(daemonRootStatus = status) }
+            appendLog("[Root Auto] ${status.statusSummary}")
         }
     }
 
@@ -329,6 +441,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
             preserveQuickScope = cur.quickScope,
+            preserveSteadyClimb = cur.steadyClimb,
+            preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
@@ -813,9 +927,13 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         appendLog("Nạp profile: ${profile.name} (mode=${profile.config.mode.key})")
         showToast("Đã nạp \"${profile.name}\"")
+        OverlayRuntimeBridge.syncConfigFromApp(profile.config)
         viewModelScope.launch {
             repository.saveConfig(profile.config)
             if (capsChanged) repository.saveMaxCaps(caps)
+        }
+        if (profile.config.daemon.autoApplyDaemonRoot) {
+            scheduleRootAutoApply(profile.config, profile.name)
         }
     }
 
@@ -835,7 +953,11 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(toastMessage = null) }
     }
 
-    private fun mutateConfig(logEntry: String?, transform: (EngineConfig) -> EngineConfig) {
+    private fun mutateConfig(
+        logEntry: String?,
+        triggerRootSync: Boolean = true,
+        transform: (EngineConfig) -> EngineConfig
+    ) {
         val updated = transform(_uiState.value.config)
         OverlayRuntimeBridge.syncConfigFromApp(updated)
         _uiState.update {
@@ -846,6 +968,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (logEntry != null) appendLog(logEntry)
         viewModelScope.launch { repository.saveConfig(updated) }
+        if (triggerRootSync && updated.daemon.autoApplyDaemonRoot) {
+            scheduleRootAutoApply(updated, logEntry ?: "Tinh chỉnh")
+        }
     }
 
     private fun appendLog(message: String) {

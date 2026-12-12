@@ -40,6 +40,8 @@ object EvdevCoordMapper {
     const val ABS_MT_TRACKING_ID = 0x39
     const val ABS_MT_PRESSURE = 0x3a
 
+    const val STEADY_GLIDE_SLOT = 8
+    const val STEADY_TRACKING_BASE = 8000
     const val INJECT_SLOT = 9
     const val INJECT_TRACKING_BASE = 9000
 
@@ -180,6 +182,26 @@ object EvdevCoordMapper {
     }
 
     /**
+     * Minimal 100Hz Protocol B MOVE packet on [glideSlot] and restores [restoreSlot].
+     */
+    fun buildGlideMovePacket(
+        rawX: Int,
+        rawY: Int,
+        restoreSlot: Int = 0,
+        glideSlot: Int = STEADY_GLIDE_SLOT,
+        is64Bit: Boolean = true
+    ): ByteArray {
+        val events = ArrayList<Triple<Int, Int, Int>>(6)
+        events += Triple(EV_ABS, ABS_MT_SLOT, glideSlot)
+        events += Triple(EV_ABS, ABS_MT_POSITION_X, rawX)
+        events += Triple(EV_ABS, ABS_MT_POSITION_Y, rawY)
+        events += Triple(EV_SYN, SYN_REPORT, 0)
+        events += Triple(EV_ABS, ABS_MT_SLOT, restoreSlot)
+        events += Triple(EV_SYN, SYN_REPORT, 0)
+        return encodeInputEvents64(events, is64Bit = is64Bit)
+    }
+
+    /**
      * Decodes a single raw `struct input_event` record from [buf] at byte [offset].
      */
     fun decodeInputEvent(buf: ByteArray, offset: Int, is64Bit: Boolean): Triple<Int, Int, Int> {
@@ -248,6 +270,7 @@ class QuickScopeRootEngine(
         val hasBtnTouch: Boolean
     ) {
         val injectSlot: Int get() = maxSlot.coerceIn(1, EvdevCoordMapper.INJECT_SLOT)
+        val steadyGlideSlot: Int get() = (injectSlot - 1).coerceIn(1, EvdevCoordMapper.STEADY_GLIDE_SLOT)
     }
 
     private data class SlotTrack(
@@ -260,7 +283,14 @@ class QuickScopeRootEngine(
         var startNormY: Float = 0f,
         var hasInitialPos: Boolean = false,
         var startedInFireZone: Boolean = false,
-        var quickScopeFired: Boolean = false
+        var quickScopeFired: Boolean = false,
+        var downTimeMs: Long = 0L,
+        var prevNormY: Float = 0f,
+        var prevTimeMs: Long = 0L,
+        var peakNormY: Float = 1f,
+        var smoothedUpVelPxS: Float = 0f,
+        var steadyGlideStarted: Boolean = false,
+        var steadyGlideCancelled: Boolean = false
     )
 
     private data class DeviceState(
@@ -340,6 +370,45 @@ class QuickScopeRootEngine(
                 it.copy(
                     triggerCount = if (result.startsWith("OK")) it.triggerCount + 1 else it.triggerCount,
                     lastStatus = "Test 2X → $result"
+                )
+            }
+        }
+    }
+
+    /**
+     * Standalone manual test button ("⚡ Test Kéo Đều") — runs a smooth 100Hz constant-speed
+     * upward glide in the right camera zone so the user can visually verify Steady-Climb speed in Training Ground.
+     */
+    fun fireTestSteadyGlide() {
+        scope.launch {
+            val cfg = OverlayRuntimeBridge.state.value.activeConfig
+            val scClimb = cfg.steadyClimb
+            val qs = cfg.quickScope
+            delay(260L) // Let user's finger release the test button cleanly
+
+            val (screenW, screenH) = screenSizeProvider()
+            val startNormX = 0.62f
+            val startNormY = 0.60f
+            val travelPx = (scClimb.speedPxS * scClimb.durationMs / 1000f).coerceIn(40f, 380f)
+            val endNormY = (startNormY - travelPx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat()).coerceIn(0.14f, startNormY - 0.04f)
+
+            if (qs.showTapFlash) {
+                onTapInjected(startNormX, startNormY)
+            }
+
+            val startPxX = (startNormX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+            val startPxY = (startNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+            val endPxY = (endNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+
+            // Use Touch IInputManager glide for standalone visual test (guaranteed to pan camera even with 0 fingers down)
+            val reply = sendServerCommand(
+                "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY ${scClimb.durationMs} 1"
+            ) ?: "ERR server_offline"
+
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    steadyClimbTriggerCount = if (reply.startsWith("OK")) it.steadyClimbTriggerCount + 1 else it.steadyClimbTriggerCount,
+                    lastStatus = "Test Kéo Đều (${scClimb.speedPxS} px/s · ${scClimb.durationMs}ms) → $reply"
                 )
             }
         }
@@ -772,28 +841,37 @@ class QuickScopeRootEngine(
                                 devState.currentSlot = value
                             }
                             EvdevCoordMapper.ABS_MT_TRACKING_ID -> {
-                                if (devState.currentSlot == device.injectSlot) continue
+                                if (devState.currentSlot == device.injectSlot || devState.currentSlot == device.steadyGlideSlot) continue
                                 val track = devState.slot(devState.currentSlot)
                                 if (value == -1) {
+                                    if (track.steadyGlideStarted) {
+                                        stopSteadyGlideAsync()
+                                    }
                                     track.trackingId = -1
                                     track.hasInitialPos = false
                                     track.startedInFireZone = false
                                     track.quickScopeFired = false
-                                } else if (value < EvdevCoordMapper.INJECT_TRACKING_BASE) {
+                                    track.steadyGlideStarted = false
+                                    track.steadyGlideCancelled = false
+                                    track.smoothedUpVelPxS = 0f
+                                } else if (value < EvdevCoordMapper.STEADY_TRACKING_BASE) {
                                     track.trackingId = value
                                     track.hasInitialPos = false
                                     track.startedInFireZone = false
                                     track.quickScopeFired = false
+                                    track.steadyGlideStarted = false
+                                    track.steadyGlideCancelled = false
+                                    track.smoothedUpVelPxS = 0f
                                 }
                             }
                             EvdevCoordMapper.ABS_MT_POSITION_X -> {
-                                if (devState.currentSlot == device.injectSlot) continue
+                                if (devState.currentSlot == device.injectSlot || devState.currentSlot == device.steadyGlideSlot) continue
                                 val track = devState.slot(devState.currentSlot)
                                 track.rawX = value
                                 track.hasX = true
                             }
                             EvdevCoordMapper.ABS_MT_POSITION_Y -> {
-                                if (devState.currentSlot == device.injectSlot) continue
+                                if (devState.currentSlot == device.injectSlot || devState.currentSlot == device.steadyGlideSlot) continue
                                 val track = devState.slot(devState.currentSlot)
                                 track.rawY = value
                                 track.hasY = true
@@ -827,7 +905,10 @@ class QuickScopeRootEngine(
         deviceLastEventMs[device.path] = nowEvent
 
         val bridgeState = OverlayRuntimeBridge.state.value
-        if (!bridgeState.quickScopeArmed) return
+        val cfg = bridgeState.activeConfig
+        val qsArmed = bridgeState.quickScopeArmed
+        val steadyClimbEnabled = cfg.steadyClimb.enabled
+        if (!qsArmed && !steadyClimbEnabled) return
 
         val preferredTarget = pickInjectionTarget(fallbackPath = device.path) ?: device
         if (preferredTarget.path != device.path &&
@@ -838,7 +919,6 @@ class QuickScopeRootEngine(
             return
         }
 
-        val cfg = bridgeState.activeConfig
         val rot = safeRotationDeg()
         val spanX = (device.maxX - device.minX).coerceAtLeast(1).toFloat()
         val spanY = (device.maxY - device.minY).coerceAtLeast(1).toFloat()
@@ -851,10 +931,11 @@ class QuickScopeRootEngine(
         val fz = cfg.fireZone
         val sc = cfg.scopeConfig
         val qs = cfg.quickScope
+        val scClimb = cfg.steadyClimb
 
         for ((slotIdx, track) in devState.slots) {
-            if (slotIdx == device.injectSlot) continue
-            if (track.trackingId < 0 || track.trackingId >= EvdevCoordMapper.INJECT_TRACKING_BASE) continue
+            if (slotIdx == device.injectSlot || slotIdx == device.steadyGlideSlot) continue
+            if (track.trackingId < 0 || track.trackingId >= EvdevCoordMapper.STEADY_TRACKING_BASE) continue
             if (!track.hasX || !track.hasY) continue
 
             val (normX, normY) = EvdevCoordMapper.rawToHudNorm(
@@ -871,6 +952,11 @@ class QuickScopeRootEngine(
                 track.hasInitialPos = true
                 track.startNormX = normX
                 track.startNormY = normY
+                track.prevNormY = normY
+                track.peakNormY = normY
+                track.downTimeMs = nowEvent
+                track.prevTimeMs = nowEvent
+                track.smoothedUpVelPxS = 0f
 
                 // Uses exact Fire Zone from "Vùng bắn" with mild 1.15x edge tolerance
                 track.startedInFireZone = if (!fz.enabled) {
@@ -902,43 +988,161 @@ class QuickScopeRootEngine(
                 }
             }
 
-            if (!track.startedInFireZone || track.quickScopeFired) continue
+            if (!track.startedInFireZone) continue
 
-            // Upward micro-drag trigger ("Lia lên nhẹ vài pixel mới bật ngắm")
+            // Update instantaneous upward velocity & highest peak for Steady-Climb Macro
+            val dtMs = (nowEvent - track.prevTimeMs).coerceAtLeast(1L)
+            if (dtMs >= 4L) {
+                val deltaUpPx = (track.prevNormY - normY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
+                val instUpVel = (deltaUpPx / (dtMs / 1000f)).coerceIn(-2500f, 5000f)
+                track.smoothedUpVelPxS = if (track.smoothedUpVelPxS == 0f) {
+                    instUpVel
+                } else {
+                    track.smoothedUpVelPxS * 0.55f + instUpVel * 0.45f
+                }
+                track.prevNormY = normY
+                track.prevTimeMs = nowEvent
+            }
+            if (normY < track.peakNormY) {
+                track.peakNormY = normY
+            }
+
             val upwardDragPx = (track.startNormY - normY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
             val totalDragPx = hypot(
                 (normX - track.startNormX) * TouchCurveEngine.REF_LANDSCAPE_W.toFloat(),
                 (normY - track.startNormY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
             )
-            val shouldFire = qs.triggerDragPx <= 0 ||
-                upwardDragPx >= qs.triggerDragPx.toFloat() ||
-                (upwardDragPx > 1.0f && totalDragPx >= qs.triggerDragPx * 1.35f)
-            if (!shouldFire) continue
+            val dropFromPeakPx = (normY - track.peakNormY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
 
-            val now = System.currentTimeMillis()
-            if (now - lastTriggerMs < qs.cooldownMs.toLong()) continue
+            // A) Quick-Scope 2X micro-drag trigger (Bullet #1 headshot)
+            if (qsArmed && !track.quickScopeFired) {
+                val shouldFire = qs.triggerDragPx <= 0 ||
+                    upwardDragPx >= qs.triggerDragPx.toFloat() ||
+                    (upwardDragPx > 1.0f && totalDragPx >= qs.triggerDragPx * 1.35f)
+                if (shouldFire) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastTriggerMs >= qs.cooldownMs.toLong()) {
+                        track.quickScopeFired = true
+                        lastTriggerMs = now
 
-            track.quickScopeFired = true
-            lastTriggerMs = now
+                        val (screenW, screenH) = screenSizeProvider()
+                        val pxX = (sc.zoneCenterX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+                        val pxY = (sc.zoneCenterY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
 
-            val (screenW, screenH) = screenSizeProvider()
-            val pxX = (sc.zoneCenterX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
-            val pxY = (sc.zoneCenterY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+                        fireQuickScopeTapAsync(
+                            mode = qs.injectionMode,
+                            pxX = pxX,
+                            pxY = pxY,
+                            normX = sc.zoneCenterX,
+                            normY = sc.zoneCenterY,
+                            delayMs = qs.triggerDelayMs.toLong(),
+                            holdMs = qs.tapHoldMs.toLong(),
+                            showFlash = qs.showTapFlash,
+                            restoreSlot = devState.currentSlot,
+                            preferredDevice = preferredTarget,
+                            rotationDeg = rot
+                        )
+                    }
+                }
+            }
 
-            fireQuickScopeTapAsync(
-                mode = qs.injectionMode,
-                pxX = pxX,
-                pxY = pxY,
-                normX = sc.zoneCenterX,
-                normY = sc.zoneCenterY,
-                delayMs = qs.triggerDelayMs.toLong(),
-                holdMs = qs.tapHoldMs.toLong(),
-                showFlash = qs.showTapFlash,
-                restoreSlot = devState.currentSlot,
-                preferredDevice = preferredTarget,
-                rotationDeg = rot
+            // B) Active 100Hz Steady-Climb Macro (Bullets #2-#15 anti-chest-drop assist)
+            if (steadyClimbEnabled && !track.steadyGlideCancelled) {
+                // Instant <1ms Gloo Wall escape: if user pulls down >14px from peak, kill glide immediately!
+                if (dropFromPeakPx > 14f) {
+                    if (track.steadyGlideStarted) {
+                        track.steadyGlideStarted = false
+                        stopSteadyGlideAsync()
+                    }
+                    track.steadyGlideCancelled = true
+                } else if (!track.steadyGlideStarted) {
+                    val elapsedMs = nowEvent - track.downTimeMs
+                    val thumbDecelerated = scClimb.decelTriggerPxS <= 0 ||
+                        track.smoothedUpVelPxS <= scClimb.decelTriggerPxS.toFloat()
+                    if (elapsedMs >= scClimb.delayMs.toLong() && upwardDragPx >= 6f && thumbDecelerated) {
+                        track.steadyGlideStarted = true
+                        startSteadyGlideAsync(
+                            speedPxS = scClimb.speedPxS,
+                            durationMs = scClimb.durationMs,
+                            restoreSlot = devState.currentSlot,
+                            preferredDevice = preferredTarget,
+                            rotationDeg = rot
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startSteadyGlideAsync(
+        speedPxS: Int,
+        durationMs: Int,
+        restoreSlot: Int,
+        preferredDevice: TouchDeviceInfo,
+        rotationDeg: Int
+    ) {
+        scope.launch {
+            val startNormX = 0.62f
+            val startNormY = 0.58f
+            val travelPx = (speedPxS * durationMs / 1000f).coerceIn(36f, 380f)
+            val endNormY = (startNormY - travelPx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat())
+                .coerceIn(0.14f, startNormY - 0.04f)
+
+            val (startRawX, startRawY) = EvdevCoordMapper.hudNormToRaw(
+                normX = startNormX,
+                normY = startNormY,
+                maxRawX = preferredDevice.maxX,
+                maxRawY = preferredDevice.maxY,
+                rotationDeg = rotationDeg,
+                minRawX = preferredDevice.minX,
+                minRawY = preferredDevice.minY
             )
-            break
+            val (endRawX, endRawY) = EvdevCoordMapper.hudNormToRaw(
+                normX = startNormX,
+                normY = endNormY,
+                maxRawX = preferredDevice.maxX,
+                maxRawY = preferredDevice.maxY,
+                rotationDeg = rotationDeg,
+                minRawX = preferredDevice.minX,
+                minRawY = preferredDevice.minY
+            )
+
+            val majorFlag = if (preferredDevice.hasTouchMajor) 1 else 0
+            val pressFlag = if (preferredDevice.hasPressure) 1 else 0
+            val bit64 = if (is64BitKernel) 1 else 0
+
+            // Primary: Slot-8 evdev multi-touch (runs concurrently with real Fire finger on Slot 0 without interrupting fire!)
+            var reply = sendServerCommand(
+                "START_STEADY_GLIDE ${preferredDevice.path} $startRawX $startRawY $endRawX $endRawY $durationMs ${preferredDevice.steadyGlideSlot} $restoreSlot 0 $majorFlag $pressFlag $bit64"
+            )
+
+            // Fallback: Stylus stream (independent from touchscreen finger stream)
+            if (reply == null || !reply.startsWith("OK")) {
+                val (screenW, screenH) = screenSizeProvider()
+                val startPxX = (startNormX * screenW).toInt().coerceIn(1, (screenW - 1).coerceAtLeast(1))
+                val startPxY = (startNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+                val endPxY = (endNormY * screenH).toInt().coerceIn(1, (screenH - 1).coerceAtLeast(1))
+                reply = sendServerCommand(
+                    "START_STYLUS_GLIDE $startPxX $startPxY $startPxX $endPxY $durationMs 0"
+                ) ?: "ERR glide_offline"
+            }
+
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    steadyClimbTriggerCount = if (reply.startsWith("OK")) it.steadyClimbTriggerCount + 1 else it.steadyClimbTriggerCount,
+                    lastStatus = if (reply.startsWith("OK")) {
+                        "Bù Kéo Đều #${it.steadyClimbTriggerCount + 1} (${speedPxS} px/s · ${durationMs}ms)"
+                    } else {
+                        "Lỗi Bù Kéo Đều: $reply"
+                    }
+                )
+            }
+        }
+    }
+
+    private fun stopSteadyGlideAsync() {
+        scope.launch {
+            sendServerCommand("STOP_STEADY_GLIDE")
         }
     }
 

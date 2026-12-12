@@ -296,16 +296,18 @@ class TouchCurveEngineTest {
         assertFalse(conf.contains("fire_zone_nx="))
         assertFalse(conf.contains("opt_sync_tanh="))
 
-        // Verify SCOPE_2X_4X fixes all daemon culprits & delivers ultra-light scoped torque
+        // Verify SCOPE_2X_4X fixes all daemon culprits & delivers anti-decay scoped torque
         assertTrue(conf.contains("enabled=1"))
         assertTrue(conf.contains("mode=custom"))
-        assertTrue(conf.contains("g_mid=2.85"))
-        assertTrue(conf.contains("cushion_gain=1.42"))
-        assertTrue(conf.contains("sustain_up_clamp=2.35"))
-        assertTrue(conf.contains("sustain_down_damp=1.45"))
-        assertTrue(conf.contains("cone_power=0.22"))
-        assertTrue(conf.contains("gain_y_max=5.40"))
-        assertTrue(conf.contains("drive_cap_max=6.20"))
+        assertTrue(conf.contains("v_mid=210"))
+        assertTrue(conf.contains("g_mid=3.25"))
+        assertTrue(conf.contains("cushion_gain=2.25"))
+        assertTrue(conf.contains("sustain_delay_s=0.08"))
+        assertTrue(conf.contains("sustain_up_clamp=4.10"))
+        assertTrue(conf.contains("sustain_down_damp=0.24"))
+        assertTrue(conf.contains("cone_power=0.20"))
+        assertTrue(conf.contains("gain_y_max=6.80"))
+        assertTrue(conf.contains("drive_cap_max=7.50"))
 
         // 2. Verify 98-auto-dpi.sh command: preset + strictly numeric tune + accel on + optional DPI/FPS
         val cmd = TouchCurveEngine.generateShellCommand(cfg)
@@ -322,7 +324,7 @@ class TouchCurveEngineTest {
             assertTrue("Invalid non-numeric tune token for 98-auto-dpi.sh: $token", numericPairRegex.matches(token))
         }
 
-        // 3. Verify all 4 combat presets generate valid 59-key configs
+        // 3. Verify all 5 combat presets generate valid 59-key configs
         for (preset in com.example.model.DaemonCombatPreset.entries) {
             val pCfg = com.example.model.DaemonPresetFactory.buildConfig(preset)
             val pKeys = TouchCurveEngine.generateConfText(pCfg)
@@ -394,5 +396,85 @@ class TouchCurveEngineTest {
         assertEquals(180f, updated.valueFor("qs_cooldown_ms"), 0.001f)
         assertEquals(4, updated.quickScope.triggerDelayMs)
         assertEquals(28, updated.quickScope.tapHoldMs)
+    }
+
+    @Test
+    fun smgSteadySprayAntiDecayPlateauAndSteadyClimbMacroValidate() {
+        val smg = com.example.model.DaemonPresetFactory.buildConfig(
+            preset = com.example.model.DaemonCombatPreset.SMG_STEADY_SPRAY
+        )
+        val conf = TouchCurveEngine.generateConfText(smg)
+        assertTrue(conf.contains("v_mid=195"))
+        assertTrue(conf.contains("motivity=1.24"))
+        assertTrue(conf.contains("g_mid=3.45"))
+        assertTrue(conf.contains("gain_y_base=3.50"))
+        assertTrue(conf.contains("cushion_gain=2.35"))
+        assertTrue(conf.contains("sustain_delay_s=0.07"))
+        assertTrue(conf.contains("sustain_up_gain=4.65"))
+        assertTrue(conf.contains("sustain_up_clamp=4.40"))
+        assertTrue(conf.contains("sustain_down_damp=0.22"))
+        assertTrue(conf.contains("gain_y_max=7.20"))
+        assertTrue(conf.contains("drive_cap_max=7.80"))
+
+        // Anti-decay Phase 3 check: at elapsedMs=120ms (> 70ms sustain_delay_s), even when thumb slows to 160 px/s,
+        // upward lift must retain >= 75% of fast-drag lift so Bullets #2-#15 stay on head instead of dropping to chest!
+        val slowSustain = TouchCurveEngine.sampleGainCurve(
+            config = smg,
+            velocityPxS = 160f,
+            angleDeg = 6f,
+            travelPx = 85f,
+            elapsedMs = 120L
+        )
+        val fastSustain = TouchCurveEngine.sampleGainCurve(
+            config = smg,
+            velocityPxS = 900f,
+            angleDeg = 6f,
+            travelPx = 85f,
+            elapsedMs = 120L
+        )
+        assertTrue(
+            "Slow-thumb sustain lift (${slowSustain.gainY}) must retain >= 75% of fast lift (${fastSustain.gainY})",
+            slowSustain.gainY >= fastSustain.gainY * 0.75f
+        )
+        assertTrue(
+            "Slow-thumb sustain lift must stay strong >= 3.2x (got ${slowSustain.gainY})",
+            slowSustain.gainY >= 3.2f
+        )
+
+        // Verify 3 SteadySprayTier presets scale strictly upward
+        val dam = com.example.model.DaemonPresetFactory.applySteadySprayTier(smg, com.example.model.SteadySprayTier.DAM)
+        val canBang = com.example.model.DaemonPresetFactory.applySteadySprayTier(smg, com.example.model.SteadySprayTier.CAN_BANG)
+        val sieuManh = com.example.model.DaemonPresetFactory.applySteadySprayTier(smg, com.example.model.SteadySprayTier.SIEU_MANH)
+        assertTrue(dam.gMid < canBang.gMid && canBang.gMid < sieuManh.gMid)
+        assertTrue(dam.sustainUpGain < canBang.sustainUpGain && canBang.sustainUpGain < sieuManh.sustainUpGain)
+        assertTrue(dam.daemon.sustainUpClamp < canBang.daemon.sustainUpClamp && canBang.daemon.sustainUpClamp < sieuManh.daemon.sustainUpClamp)
+        assertTrue(dam.steadyClimb.speedPxS < canBang.steadyClimb.speedPxS && canBang.steadyClimb.speedPxS < sieuManh.steadyClimb.speedPxS)
+
+        // Verify SteadyClimb + sustain_delay_s slider keys round-trip cleanly
+        val tuned = smg
+            .withValue("sustain_delay_s", 0.06f)
+            .withValue("sc_speed_pxs", 310f)
+            .withValue("sc_duration_ms", 620f)
+            .withValue("sc_delay_ms", 75f)
+            .withValue("sc_decel_pxs", 320f)
+        assertEquals(0.06f, tuned.valueFor("sustain_delay_s"), 0.001f)
+        assertEquals(310f, tuned.valueFor("sc_speed_pxs"), 0.001f)
+        assertEquals(620f, tuned.valueFor("sc_duration_ms"), 0.001f)
+        assertEquals(75f, tuned.valueFor("sc_delay_ms"), 0.001f)
+        assertEquals(320f, tuned.valueFor("sc_decel_pxs"), 0.001f)
+
+        // Verify Slot-8 100Hz steady-glide MOVE packet is exact 6 events (144B in 64-bit) & restores Slot 0
+        val glidePkt = com.example.overlay.EvdevCoordMapper.buildGlideMovePacket(
+            rawX = 720,
+            rawY = 1480,
+            restoreSlot = 0,
+            glideSlot = 8,
+            is64Bit = true
+        )
+        assertEquals(6 * 24, glidePkt.size)
+        assertEquals(Triple(0x03, 0x2f, 8), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 0, is64Bit = true))
+        assertEquals(Triple(0x03, 0x35, 720), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 1 * 24, is64Bit = true))
+        assertEquals(Triple(0x03, 0x36, 1480), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 2 * 24, is64Bit = true))
+        assertEquals(Triple(0x03, 0x2f, 0), com.example.overlay.EvdevCoordMapper.decodeInputEvent(glidePkt, 4 * 24, is64Bit = true))
     }
 }

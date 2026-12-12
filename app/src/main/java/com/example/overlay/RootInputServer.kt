@@ -10,6 +10,7 @@ import java.io.BufferedReader
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -18,12 +19,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * Launched once by [QuickScopeRootEngine] via:
  * `su -c "CLASSPATH='<apk>' app_process /system/bin com.example.overlay.RootInputServer"`
  *
- * Why this solves "Root OK yet Test 2X didn't open scope":
- * 1. Calls Android's internal `IInputManager.injectInputEvent` directly in <1ms using exact
- *    landscape screen pixels (identical to scrcpy / Mantis / adb input, 100% immune to kernel
- *    `evdev_write` rejection, `EVIOCGRAB` by `auto_touch_accel`, or subpixel scaling quirks).
- * 2. Also supports direct OS `FileOutputStream("/dev/input/eventX")` raw `evdev` Slot injection
- *    (eliminating `toybox cat` `sendfile` issues and reporting real `IOException` errors!).
+ * Supports:
+ * 1. Sub-1ms `IInputManager.injectInputEvent` Touch/Stylus taps (`TAP_TOUCH`, `TAP_STYLUS`).
+ * 2. Direct OS `FileOutputStream("/dev/input/eventX")` raw `evdev` Slot-9 taps (`TAP_EVDEV`).
+ * 3. Non-blocking 100Hz Active Steady-Climb Glide on dedicated Slot-8 (`START_STEADY_GLIDE`)
+ *    or independent Stylus stream (`START_STYLUS_GLIDE`) with instant `<1ms` cancel (`STOP_STEADY_GLIDE`).
  */
 object RootInputServer {
 
@@ -33,8 +33,14 @@ object RootInputServer {
     private var injectorMethod: Method? = null
     private var injectorName: String = "none"
 
+    private val evdevWriteLock = Any()
     private val evdevStreams = HashMap<String, FileOutputStream>()
     private val trackingCounter = AtomicInteger(EvdevCoordMapper.INJECT_TRACKING_BASE + 1)
+    private val steadyTrackingCounter = AtomicInteger(EvdevCoordMapper.STEADY_TRACKING_BASE + 1)
+
+    // Non-blocking 100Hz Steady-Climb Glide worker state
+    private val glideCancel = AtomicBoolean(false)
+    private val glideGeneration = AtomicInteger(0)
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -58,6 +64,8 @@ object RootInputServer {
             val reply = when (cmd) {
                 "PING" -> "PONG $injectorName"
                 "QUIT" -> {
+                    glideCancel.set(true)
+                    glideGeneration.incrementAndGet()
                     closeStreams()
                     println("BYE")
                     System.out.flush()
@@ -66,6 +74,13 @@ object RootInputServer {
                 "TAP_TOUCH" -> handleInputManagerTap(parts, useStylus = false)
                 "TAP_STYLUS" -> handleInputManagerTap(parts, useStylus = true)
                 "TAP_EVDEV" -> handleDirectEvdevTap(parts)
+                "START_STEADY_GLIDE" -> handleStartEvdevGlide(parts)
+                "START_STYLUS_GLIDE" -> handleStartStylusGlide(parts)
+                "STOP_STEADY_GLIDE" -> {
+                    glideCancel.set(true)
+                    glideGeneration.incrementAndGet()
+                    "OK GLIDE_STOP"
+                }
                 else -> "ERR unknown_cmd:$cmd"
             }
             println(reply)
@@ -219,7 +234,6 @@ object RootInputServer {
         val is64Bit = (parts.getOrNull(10)?.toIntOrNull() ?: 1) == 1
 
         return try {
-            val fos = evdevStreams.getOrPut(devPath) { FileOutputStream(devPath) }
             val tid = trackingCounter.incrementAndGet().let {
                 if (it > 30000) {
                     trackingCounter.set(EvdevCoordMapper.INJECT_TRACKING_BASE + 1)
@@ -243,20 +257,217 @@ object RootInputServer {
                 includeBtnTouch = includeBtnTouch,
                 is64Bit = is64Bit
             )
-            fos.write(downPkt)
-            fos.flush()
+            writeEvdevPacket(devPath, downPkt)
             Thread.sleep(holdMs)
-            fos.write(upPkt)
-            fos.flush()
+            writeEvdevPacket(devPath, upPkt)
             "OK EVDEV ${devPath.substringAfterLast("/")}"
         } catch (t: Throwable) {
-            evdevStreams.remove(devPath)?.let { runCatching { it.close() } }
+            closeEvdevStream(devPath)
             "ERR evdev:${t.javaClass.simpleName}:${t.message ?: "write_fail"}"
         }
     }
 
+    /**
+     * Non-blocking 100Hz (10ms tick) Slot-8 constant-velocity upward glide on raw evdev.
+     * Immediately returns "OK GLIDE_EVDEV" so STOP_STEADY_GLIDE can cancel it in <1ms!
+     */
+    private fun handleStartEvdevGlide(parts: List<String>): String {
+        val devPath = parts.getOrNull(1) ?: return "ERR bad_dev"
+        val startRawX = parts.getOrNull(2)?.toIntOrNull() ?: return "ERR bad_sx"
+        val startRawY = parts.getOrNull(3)?.toIntOrNull() ?: return "ERR bad_sy"
+        val endRawX = parts.getOrNull(4)?.toIntOrNull() ?: return "ERR bad_ex"
+        val endRawY = parts.getOrNull(5)?.toIntOrNull() ?: return "ERR bad_ey"
+        val durationMs = (parts.getOrNull(6)?.toLongOrNull() ?: 520L).coerceIn(80L, 1600L)
+        val glideSlot = (parts.getOrNull(7)?.toIntOrNull() ?: EvdevCoordMapper.STEADY_GLIDE_SLOT).coerceIn(1, 15)
+        val restoreSlot = (parts.getOrNull(8)?.toIntOrNull() ?: 0).coerceIn(0, 15)
+        val includeBtnTouch = (parts.getOrNull(9)?.toIntOrNull() ?: 0) == 1
+        val includeTouchMajor = (parts.getOrNull(10)?.toIntOrNull() ?: 1) == 1
+        val includePressure = (parts.getOrNull(11)?.toIntOrNull() ?: 0) == 1
+        val is64Bit = (parts.getOrNull(12)?.toIntOrNull() ?: 1) == 1
+
+        // Pre-verify device stream can be opened before returning OK
+        try {
+            synchronized(evdevWriteLock) {
+                evdevStreams.getOrPut(devPath) { FileOutputStream(devPath) }
+            }
+        } catch (t: Throwable) {
+            return "ERR evdev_open:${t.javaClass.simpleName}"
+        }
+
+        val myGen = glideGeneration.incrementAndGet()
+        glideCancel.set(false)
+
+        val tid = steadyTrackingCounter.incrementAndGet().let {
+            if (it >= EvdevCoordMapper.INJECT_TRACKING_BASE - 10) {
+                steadyTrackingCounter.set(EvdevCoordMapper.STEADY_TRACKING_BASE + 1)
+                EvdevCoordMapper.STEADY_TRACKING_BASE + 1
+            } else it
+        }
+
+        val worker = Thread {
+            var downSent = false
+            try {
+                val downPkt = EvdevCoordMapper.buildSlot9DownPacket(
+                    rawX = startRawX,
+                    rawY = startRawY,
+                    trackingId = tid,
+                    restoreSlot = restoreSlot,
+                    injectSlot = glideSlot,
+                    includeBtnTouch = includeBtnTouch,
+                    includeTouchMajor = includeTouchMajor,
+                    includePressure = includePressure,
+                    is64Bit = is64Bit
+                )
+                writeEvdevPacket(devPath, downPkt)
+                downSent = true
+
+                val stepMs = 10L // 100Hz constant-torque glide
+                val startTime = SystemClock.uptimeMillis()
+                while (!glideCancel.get() && glideGeneration.get() == myGen) {
+                    val elapsed = SystemClock.uptimeMillis() - startTime
+                    val progress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    val curX = (startRawX + (endRawX - startRawX) * progress).toInt()
+                    val curY = (startRawY + (endRawY - startRawY) * progress).toInt()
+                    val movePkt = EvdevCoordMapper.buildGlideMovePacket(
+                        rawX = curX,
+                        rawY = curY,
+                        restoreSlot = restoreSlot,
+                        glideSlot = glideSlot,
+                        is64Bit = is64Bit
+                    )
+                    writeEvdevPacket(devPath, movePkt)
+                    if (progress >= 1f) break
+                    Thread.sleep(stepMs)
+                }
+            } catch (_: Throwable) {
+                closeEvdevStream(devPath)
+            } finally {
+                if (downSent) {
+                    runCatching {
+                        val upPkt = EvdevCoordMapper.buildSlot9UpPacket(
+                            restoreSlot = restoreSlot,
+                            injectSlot = glideSlot,
+                            includeBtnTouch = includeBtnTouch,
+                            is64Bit = is64Bit
+                        )
+                        writeEvdevPacket(devPath, upPkt)
+                    }
+                }
+            }
+        }
+        worker.isDaemon = true
+        worker.start()
+
+        return "OK GLIDE_EVDEV ${devPath.substringAfterLast("/")} slot=$glideSlot ${durationMs}ms"
+    }
+
+    /**
+     * Non-blocking 100Hz Stylus glide via IInputManager.
+     * Used for standalone "⚡ Test Kéo Đều" and as fallback when evdev write isn't available.
+     */
+    private fun handleStartStylusGlide(parts: List<String>): String {
+        val target = injectorTarget
+        val method = injectorMethod
+        if (target == null || method == null) {
+            return "ERR input_manager_unavailable"
+        }
+        val startX = parts.getOrNull(1)?.toFloatOrNull() ?: return "ERR bad_sx"
+        val startY = parts.getOrNull(2)?.toFloatOrNull() ?: return "ERR bad_sy"
+        val endX = parts.getOrNull(3)?.toFloatOrNull() ?: return "ERR bad_ex"
+        val endY = parts.getOrNull(4)?.toFloatOrNull() ?: return "ERR bad_ey"
+        val durationMs = (parts.getOrNull(5)?.toLongOrNull() ?: 520L).coerceIn(80L, 1600L)
+        val useTouch = (parts.getOrNull(6)?.toIntOrNull() ?: 0) == 1
+
+        val myGen = glideGeneration.incrementAndGet()
+        glideCancel.set(false)
+
+        val worker = Thread {
+            val downTime = SystemClock.uptimeMillis()
+            val prop = MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = if (useTouch) MotionEvent.TOOL_TYPE_FINGER else MotionEvent.TOOL_TYPE_STYLUS
+            }
+            val source = if (useTouch) InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_STYLUS
+            var curX = startX
+            var curY = startY
+            var downSent = false
+
+            fun sendEvent(action: Int, x: Float, y: Float) {
+                val coord = MotionEvent.PointerCoords().apply {
+                    this.x = x
+                    this.y = y
+                    pressure = 1.0f
+                    size = 1.0f
+                }
+                val ev = MotionEvent.obtain(
+                    downTime,
+                    SystemClock.uptimeMillis(),
+                    action,
+                    1,
+                    arrayOf(prop),
+                    arrayOf(coord),
+                    0,
+                    0,
+                    1.0f,
+                    1.0f,
+                    0,
+                    0,
+                    source,
+                    0
+                )
+                try {
+                    method.invoke(target, ev, INJECT_INPUT_EVENT_MODE_ASYNC)
+                } finally {
+                    ev.recycle()
+                }
+            }
+
+            try {
+                sendEvent(MotionEvent.ACTION_DOWN, startX, startY)
+                downSent = true
+
+                val stepMs = 10L // 100Hz smooth glide
+                while (!glideCancel.get() && glideGeneration.get() == myGen) {
+                    val elapsed = SystemClock.uptimeMillis() - downTime
+                    val progress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    curX = startX + (endX - startX) * progress
+                    curY = startY + (endY - startY) * progress
+                    sendEvent(MotionEvent.ACTION_MOVE, curX, curY)
+                    if (progress >= 1f) break
+                    Thread.sleep(stepMs)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                if (downSent) {
+                    runCatching { sendEvent(MotionEvent.ACTION_UP, curX, curY) }
+                }
+            }
+        }
+        worker.isDaemon = true
+        worker.start()
+
+        val tag = if (useTouch) "TOUCH" else "STYLUS"
+        return "OK GLIDE_$tag ${startX.toInt()},${startY.toInt()}→${endX.toInt()},${endY.toInt()}"
+    }
+
+    private fun writeEvdevPacket(devPath: String, packet: ByteArray) {
+        synchronized(evdevWriteLock) {
+            val fos = evdevStreams.getOrPut(devPath) { FileOutputStream(devPath) }
+            fos.write(packet)
+            fos.flush()
+        }
+    }
+
+    private fun closeEvdevStream(devPath: String) {
+        synchronized(evdevWriteLock) {
+            evdevStreams.remove(devPath)?.let { runCatching { it.close() } }
+        }
+    }
+
     private fun closeStreams() {
-        evdevStreams.values.forEach { runCatching { it.close() } }
-        evdevStreams.clear()
+        synchronized(evdevWriteLock) {
+            evdevStreams.values.forEach { runCatching { it.close() } }
+            evdevStreams.clear()
+        }
     }
 }

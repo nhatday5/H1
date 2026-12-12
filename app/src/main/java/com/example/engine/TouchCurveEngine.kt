@@ -90,12 +90,12 @@ object TouchCurveEngine {
             )
         }
 
-        if (d.sustainDownDamp < 0.85f) {
+        if (d.sustainDownDamp > 0.85f) {
             warnings += ConflictWarning(
-                id = "daemon_gloo_down_damp",
+                id = "daemon_chest_drop_damp",
                 severity = ConflictSeverity.WARNING,
-                title = "sustain_down_damp (${fmt(d.sustainDownDamp)}x) đang cắt tốc kéo keo",
-                detail = "Giá trị thấp làm kéo keo xuống ngay sau khi bắn bị ì. Nâng >= 1.20x để đặt keo siêu nhanh."
+                title = "sustain_down_damp (${fmt(d.sustainDownDamp)}x) quá cao dễ tụt tâm xuống ngực",
+                detail = "Trong auto_touch_accel, giá trị < 0.35 khóa trôi ngược xuống ngực lúc sấy liên hoàn (kéo mạnh >${d.sustainEscapePx.toInt()}px vẫn thoát đặt keo ngay)."
             )
         }
 
@@ -466,6 +466,9 @@ object TouchCurveEngine {
 
         val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.05f)
 
+        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(35L)
+        val inSustainWindow = elapsedMs >= sustainTriggerMs && travelPx >= breakPx * 0.55f
+
         val phaseLabel: String
         var gainY: Float = when {
             travelPx < breakPx || (hasJDragSync && inFirstBulletWindow && travelPx < breakPx * 1.45f) -> {
@@ -473,11 +476,11 @@ object TouchCurveEngine {
                 val syncLead = if (hasJDragSync) 1.10f else 1.0f
                 baseCurve * (1f + config.breakBoost) * syncLead * leadMult * jDragMult * coneFactor
             }
-            travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
+            !inSustainWindow && travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
                 phaseLabel = "Pha 2a · Đệm ngực→đầu"
-                baseCurve * d.cushionGain.coerceIn(0.35f, 2.60f) * coneFactor
+                baseCurve * d.cushionGain.coerceIn(0.35f, 3.80f) * coneFactor
             }
-            travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow) -> {
+            !inSustainWindow && (travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow)) -> {
                 phaseLabel = "Pha 2b · Ghìm vùng đầu"
                 var brakeMult = config.brakeGain
                 if (hasHeadBrakePro) {
@@ -493,9 +496,10 @@ object TouchCurveEngine {
             }
             else -> {
                 phaseLabel = "Pha 3 · Giữ sấy bám đầu"
-                val rawSustain = config.sustainUpGain * (0.82f + 0.18f * vNorm.coerceAtMost(1.5f))
-                val clampedSustain = min(rawSustain, d.sustainUpClamp.coerceAtLeast(0.50f) * 1.45f)
-                (baseCurve * 0.45f + clampedSustain * 0.55f) * coneFactor
+                // Anti-decay plateau: even when thumb slows down, sustain keeps ~90%+ upward lift
+                val rawSustain = config.sustainUpGain * (0.90f + 0.10f * vNorm.coerceAtMost(1.5f))
+                val clampedSustain = min(rawSustain, d.sustainUpClamp.coerceAtLeast(0.50f) * 1.35f)
+                (baseCurve * 0.42f + clampedSustain * 0.58f) * coneFactor
             }
         }
 
@@ -645,7 +649,7 @@ object TouchCurveEngine {
             "cam_v_mid" to fmt(d.camVMid, 0),
             "cam_euro_cutoff" to fmt(d.camEuroCutoff, 1),
             "cam_euro_beta" to fmt(d.camEuroBeta),
-            "gain_y_base" to fmt(config.gMid),
+            "gain_y_base" to fmt(d.gainYBase),
             "gain_y_max" to fmt(d.gainYMax),
             "vel_low_px" to fmt(d.velLowPx, 0),
             "vel_high_px" to fmt(d.velHighPx, 0)

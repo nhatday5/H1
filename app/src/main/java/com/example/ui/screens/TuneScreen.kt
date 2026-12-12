@@ -72,6 +72,7 @@ import com.example.model.DaemonCombatPreset
 import com.example.model.EngineMode
 import com.example.model.ScopeRangePreset
 import com.example.model.SliderCatalog
+import com.example.model.SteadySprayTier
 import com.example.model.WeaponPreset
 import com.example.ui.components.ConflictGuardBanner
 import com.example.ui.components.ModeSegmentBar
@@ -90,6 +91,11 @@ fun TuneScreen(
     onOpenSettings: () -> Unit,
     onSelectMode: (EngineMode) -> Unit,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
+    onApplySteadySprayTier: (SteadySprayTier) -> Unit,
+    onToggleAutoApplyRoot: (Boolean) -> Unit,
+    onApplyRootNow: () -> Unit,
+    onRefreshRootStatus: () -> Unit,
+    onToggleSteadyClimb: (Boolean) -> Unit,
     onToggleFloatingOverlay: () -> Unit,
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleQuickScopeAutoPreset: (Boolean) -> Unit,
@@ -118,6 +124,7 @@ fun TuneScreen(
     var scopeExpanded by remember { mutableStateOf(false) }
     var daemonKeysExpanded by remember { mutableStateOf(false) }
     var quickScopeSlidersExpanded by remember { mutableStateOf(false) }
+    var steadyClimbSlidersExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -138,6 +145,137 @@ fun TuneScreen(
                 selectedMode = cfg.mode,
                 onSelectMode = onSelectMode
             )
+        }
+
+        // Direct KernelSU Root Auto-Apply Card for /data/adb/service.d/98-auto-dpi.sh
+        item(key = "root_daemon_sync_card") {
+            val rootSt = uiState.daemonRootStatus
+            val rootColor = when {
+                rootSt.rootAvailable == false -> MaterialTheme.colorScheme.error
+                rootSt.lastApplySuccess == true || rootSt.daemonEnabled == true -> StatusPassGreen
+                else -> TelemetryCyan
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("root_daemon_sync_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.3.dp, rootColor.copy(alpha = 0.72f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(rootColor.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Terminal,
+                                    contentDescription = null,
+                                    tint = rootColor,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Tự Nạp Root → 98-auto-dpi.sh",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = rootColor
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(rootSt.statusSummary)
+                                        if (rootSt.lastAppliedAt.isNotBlank()) {
+                                            append(" · ${rootSt.lastAppliedAt}")
+                                        }
+                                    },
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = cfg.daemon.autoApplyDaemonRoot,
+                            onCheckedChange = onToggleAutoApplyRoot,
+                            modifier = Modifier.testTag("auto_apply_root_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = StatusPassGreen
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onApplyRootNow,
+                            enabled = !rootSt.isApplying,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("apply_root_now_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusPassGreen)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = null,
+                                tint = Color(0xFF070B14),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (rootSt.isApplying) "Đang nạp Root..." else "Nạp ngay 59 khóa (Root)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF070B14)
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onRefreshRootStatus,
+                            enabled = !rootSt.isApplying,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("check_root_daemon_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, rootColor.copy(alpha = 0.6f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Kiểm tra trạng thái daemon",
+                                tint = rootColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Kiểm tra",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = rootColor
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Floating Macro Icon + Ultra-Fast Quick-Scope Auto-Trigger Card
@@ -437,6 +575,98 @@ fun TuneScreen(
                             }
                         }
                     }
+
+                    // Active 100Hz Steady-Climb Macro Section (Bullets #2-#15 Anti-Chest-Drop)
+                    val scClimb = cfg.steadyClimb
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("steady_climb_section"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(
+                            1.1.dp,
+                            if (scClimb.enabled) StatusPassGreen.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Macro Bù Kéo Đều 100Hz (Viên 2–15)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (scClimb.enabled) StatusPassGreen else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${scClimb.speedPxS} px/s · sau ${scClimb.delayMs}ms · ngưỡng chậm ${scClimb.decelTriggerPxS} px/s · ngắt keo <1ms",
+                                        fontFamily = MonoFontFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = scClimb.enabled,
+                                    onCheckedChange = onToggleSteadyClimb,
+                                    modifier = Modifier.testTag("steady_climb_switch"),
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = StatusPassGreen
+                                    )
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = { steadyClimbSlidersExpanded = !steadyClimbSlidersExpanded },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("toggle_steady_climb_sliders_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, StatusPassGreen.copy(alpha = 0.55f))
+                            ) {
+                                Icon(
+                                    imageVector = if (steadyClimbSlidersExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = StatusPassGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (steadyClimbSlidersExpanded) "Thu gọn Bù Kéo Đều" else "Tinh chỉnh tốc độ Bù Kéo Đều 100Hz",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = StatusPassGreen
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = steadyClimbSlidersExpanded,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SliderCatalog.steadyClimbSpecs.forEach { spec ->
+                                        TuningSliderCard(
+                                            spec = spec,
+                                            value = cfg.valueFor(spec.key),
+                                            maxCap = uiState.maxCaps[spec.key] ?: spec.defaultMax,
+                                            compact = compact,
+                                            onValueChange = { onSliderChange(spec.key, it) },
+                                            onStepDelta = { onStepSlider(spec.key, it) },
+                                            onOpenMaxCap = { onOpenMaxCap(spec.key) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -526,28 +756,67 @@ fun TuneScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    // Live readout of the 5 real daemon culprit keys
+                    // 3-Tier Steady-Spray Strength Selector (Đầm Tay / Cân Bằng / Siêu Kéo Đầu)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Mức lực sấy đều (chỉnh 1 chạm theo cảm giác tay):",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SteadySprayTier.entries.forEach { tier ->
+                                val isMatch = when (tier) {
+                                    SteadySprayTier.DAM -> cfg.gMid in 2.75f..3.15f
+                                    SteadySprayTier.CAN_BANG -> cfg.gMid in 3.20f..3.70f
+                                    SteadySprayTier.SIEU_MANH -> cfg.gMid >= 3.80f
+                                }
+                                FilterChip(
+                                    selected = isMatch,
+                                    onClick = { onApplySteadySprayTier(tier) },
+                                    label = {
+                                        Text(
+                                            text = tier.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isMatch) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("steady_tier_${tier.key}"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = StatusPassGreen.copy(alpha = 0.22f),
+                                        selectedLabelColor = StatusPassGreen
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Live readout of the Anti-Decay Flat-Torque Plateau keys
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         GateMiniBadge(
-                            text = "đệm ${TouchCurveEngine.fmt(d.cushionGain)}x",
-                            active = d.cushionGain >= 0.90f
+                            text = "v_mid ${cfg.syncSpeed.toInt()}",
+                            active = cfg.syncSpeed <= 240f
                         )
                         GateMiniBadge(
                             text = "sấy ${TouchCurveEngine.fmt(d.sustainUpClamp)}x",
-                            active = d.sustainUpClamp >= 1.20f,
+                            active = d.sustainUpClamp >= 3.50f,
                             accentColor = TelemetryCyan
                         )
                         GateMiniBadge(
-                            text = "cone ${TouchCurveEngine.fmt(d.conePower)}",
-                            active = d.conePower <= 0.55f,
+                            text = "trễ ${(d.sustainDelayS * 1000).toInt()}ms",
+                            active = d.sustainDelayS <= 0.10f,
                             accentColor = primary
                         )
                         GateMiniBadge(
-                            text = "keo ${TouchCurveEngine.fmt(d.sustainDownDamp)}x",
-                            active = d.sustainDownDamp >= 1.10f
+                            text = "khóa tụt ${TouchCurveEngine.fmt(d.sustainDownDamp)}",
+                            active = d.sustainDownDamp <= 0.35f
                         )
                     }
 
@@ -569,9 +838,9 @@ fun TuneScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (daemonKeysExpanded) {
-                                "Thu gọn 10 khóa lõi daemon"
+                                "Thu gọn 11 khóa lõi chống tụt lực"
                             } else {
-                                "Tinh chỉnh 10 khóa lõi chống nặng & bám chéo"
+                                "Tinh chỉnh 11 khóa lõi chống tụt ngực & bám chéo"
                             },
                             style = MaterialTheme.typography.labelLarge,
                             color = primary

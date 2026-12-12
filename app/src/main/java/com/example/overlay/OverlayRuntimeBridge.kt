@@ -12,6 +12,7 @@ data class OverlayRuntimeState(
     val rootAvailable: Boolean? = null,
     val detectedTouchDevice: String? = null,
     val triggerCount: Int = 0,
+    val steadyClimbTriggerCount: Int = 0,
     val lastStatus: String = "Icon nổi chưa bật",
     val lastTouchDebug: String = "",
     val activeConfig: EngineConfig = EngineConfig()
