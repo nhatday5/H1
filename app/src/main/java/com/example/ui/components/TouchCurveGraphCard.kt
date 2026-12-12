@@ -110,7 +110,7 @@ fun TouchCurveGraphCard(
                 }
                 Text(
                     text = if (activeTab == CurveChartTab.SCOPE) {
-                        "Kick +${config.scopeConfig.stictionKickPx.toInt()}px · ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x"
+                        "Ray X ${TouchCurveEngine.fmt(config.scopeConfig.xRailDamp)}x · Giữ ${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x"
                     } else if (config.strafeMode) {
                         "Strafe BẬT"
                     } else {

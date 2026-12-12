@@ -135,7 +135,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectScopeRangePreset(preset: ScopeRangePreset) {
-        mutateConfig("Tầm Ống Ngắm -> ${preset.label} (Kick +${preset.stictionKickPx.toInt()}px · Budget ${preset.headBudgetPx.toInt()}px)") {
+        mutateConfig("Tầm Ống Ngắm -> ${preset.label} (Leo ${TouchCurveEngine.fmt(preset.baseGain * preset.breakBoost)}x · Ray X ${TouchCurveEngine.fmt(preset.xRailDamp)}x · Ngân sách ${preset.headBudgetPx.toInt()}px)") {
             it.copy(
                 scopeConfig = it.scopeConfig.copy(
                     rangePreset = preset,
@@ -147,11 +147,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     breakBoost = preset.breakBoost,
                     headBrake = preset.headBrake,
                     afterCap = preset.afterCap,
-                    breakPx = preset.breakPx
+                    breakPx = preset.breakPx,
+                    xRailDamp = preset.xRailDamp
                 )
             )
         }
-        showToast("Đã nạp Ống Ngắm ${preset.label} (Kick +${preset.stictionKickPx.toInt()}px · Khóa ${preset.headBudgetPx.toInt()}px)")
+        showToast("Ống Ngắm ${preset.label}: Leo ${TouchCurveEngine.fmt(preset.baseGain * preset.breakBoost)}x · Ray X ${TouchCurveEngine.fmt(preset.xRailDamp)}x · Ngân sách ${preset.headBudgetPx.toInt()}px")
     }
 
     fun toggleSandboxScopeActive() {

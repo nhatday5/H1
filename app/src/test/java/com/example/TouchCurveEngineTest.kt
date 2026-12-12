@@ -151,42 +151,50 @@ class TouchCurveEngineTest {
     }
 
     @Test
-    fun scopeFrame1StictionBreakKicksHardThenHeadBudgetHardClamps() {
+    fun scopeRailClimbSustainsThroughChestThenSmoothlySettlesWithXRailLock() {
         val cfg = EngineConfig()
 
-        // Frame 1 (2px micro-drag at 10ms, 0 cumulative out): Sub-linear + Additive Kick + Derivative Kick
-        val frame1 = TouchCurveEngine.sampleGainCurve(
+        // Mid-climb through heavy 2X/4X chest magnet (travel = 20px, cumOut = 95px < 240px budget): MUST stay strong!
+        val midClimb = TouchCurveEngine.sampleGainCurve(
             config = cfg,
-            velocityPxS = 260f,
-            angleDeg = 4f,
-            travelPx = 2f,
-            elapsedMs = 10L,
-            isScopeShot = true,
-            deltaUpPx = 2.0f,
-            prevDeltaUpPx = 0f,
-            cumulativeOutUpPx = 0f
-        )
-        assertTrue("Frame 1 must deliver explosive breakout gain > 5.0x", frame1.gainY > 5.0f)
-        assertTrue("Frame 1 must emit positive additive stiction kick", frame1.additiveKickPx > 12f)
-
-        // Once Head-Budget is exhausted (cumulativeOutUpPx >= 54px), hard clamp <= scope_after_cap
-        val locked = TouchCurveEngine.sampleGainCurve(
-            config = cfg,
-            velocityPxS = 750f,
-            angleDeg = 4f,
-            travelPx = 18f,
-            elapsedMs = 35L,
+            velocityPxS = 540f,
+            angleDeg = 6f,
+            travelPx = 20f,
+            elapsedMs = 28L,
             isScopeShot = true,
             deltaUpPx = 4.0f,
-            prevDeltaUpPx = 3.5f,
-            cumulativeOutUpPx = cfg.scopeConfig.headBudgetPx + 2f
+            prevDeltaUpPx = 2.0f,
+            cumulativeOutUpPx = 95f
+        )
+        assertTrue("Mid-climb must sustain strong gain > 3.8x so crosshair reaches head", midClimb.gainY > 3.8f)
+        assertEquals(
+            "Straight scope drag <=20 deg must engage X-Rail lock",
+            cfg.scopeConfig.xRailDamp,
+            midClimb.gainX,
+            0.001f
+        )
+
+        // After full 1220p head budget is reached (cumOut >= 240 * 1.2 = 288px): settles smoothly onto afterCap (>= 1.0x, <= afterCap)
+        val settled = TouchCurveEngine.sampleGainCurve(
+            config = cfg,
+            velocityPxS = 720f,
+            angleDeg = 6f,
+            travelPx = 68f,
+            elapsedMs = 110L,
+            isScopeShot = true,
+            deltaUpPx = 4.0f,
+            prevDeltaUpPx = 4.0f,
+            cumulativeOutUpPx = cfg.scopeConfig.headBudgetPx * 1.25f
         )
         assertTrue(
-            "Head-Budget exhaustion must clamp <= scope_after_cap (${cfg.scopeConfig.afterCap})",
-            locked.gainY <= cfg.scopeConfig.afterCap + 0.001f
+            "Settled hold gain must stay clamped <= scope_after_cap (${cfg.scopeConfig.afterCap})",
+            settled.gainY <= cfg.scopeConfig.afterCap + 0.001f
         )
-        assertEquals(0f, locked.additiveKickPx, 0.001f)
-        assertEquals(1f, locked.scopeBudgetProgress, 0.001f)
+        assertTrue(
+            "Settled hold gain must stay >= 1.0x so scope never feels heavier than raw touch",
+            settled.gainY >= 1.0f
+        )
+        assertEquals(1f, settled.scopeBudgetProgress, 0.001f)
     }
 
     @Test
@@ -214,9 +222,10 @@ class TouchCurveEngineTest {
         assertTrue(conf.contains("opt_jdrag_sync=1"))
         assertTrue(conf.contains("scope_zone_nx=0.245"))
         assertTrue(conf.contains("scope_zero_gate=1"))
-        assertTrue(conf.contains("scope_stiction_kick=18"))
-        assertTrue(conf.contains("scope_sublinear_exp=0.65"))
-        assertTrue(conf.contains("scope_head_budget_px=54"))
+        assertTrue(conf.contains("scope_stiction_kick=38"))
+        assertTrue(conf.contains("scope_sublinear_exp=0.72"))
+        assertTrue(conf.contains("scope_head_budget_px=240"))
+        assertTrue(conf.contains("scope_x_rail=0.42"))
         assertTrue(conf.contains("scope_bypass_euro_ms=35"))
         assertTrue(conf.contains("scope_auto_off_on_gloo=1"))
         assertTrue(conf.contains("gloo_reversal_mult=1.85"))

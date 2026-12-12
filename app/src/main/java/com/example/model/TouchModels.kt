@@ -85,49 +85,53 @@ enum class ScopeRangePreset(
     val breakBoost: Float,
     val headBrake: Float,
     val afterCap: Float,
-    val breakPx: Float
+    val breakPx: Float,
+    val xRailDamp: Float
 ) {
     CLOSE(
         key = "close",
         label = "Tầm Gần",
-        shortDesc = "Hút ngực cực nặng → Xung phá +24px · p=0.62 · Ngân sách 68px",
-        stictionKickPx = 24f,
-        subLinearExp = 0.62f,
-        derivKick = 0.65f,
-        headBudgetPx = 68f,
-        baseGain = 1.80f,
-        breakBoost = 2.65f,
-        headBrake = 0.50f,
-        afterCap = 0.82f,
-        breakPx = 28f
+        shortDesc = "Đủ lực kéo qua ngực 2X/4X · Xung +48px · Ngân sách 310px · Ray X 0.40x",
+        stictionKickPx = 48f,
+        subLinearExp = 0.68f,
+        derivKick = 0.45f,
+        headBudgetPx = 310f,
+        baseGain = 2.65f,
+        breakBoost = 1.85f,
+        headBrake = 0.62f,
+        afterCap = 1.65f,
+        breakPx = 72f,
+        xRailDamp = 0.40f
     ),
     MID(
         key = "mid",
         label = "Tầm Trung",
-        shortDesc = "Cân bằng viên 1 bứt ngực +18px → Khóa ngân sách 54px chống bay đầu",
-        stictionKickPx = 18f,
-        subLinearExp = 0.65f,
-        derivKick = 0.55f,
-        headBudgetPx = 54f,
-        baseGain = 1.65f,
-        breakBoost = 2.35f,
-        headBrake = 0.54f,
-        afterCap = 0.85f,
-        breakPx = 24f
+        shortDesc = "Leo mượt 4.1x tới đầu rồi hạ êm về 1.46x · Ngân sách 240px · Ray X 0.42x",
+        stictionKickPx = 38f,
+        subLinearExp = 0.72f,
+        derivKick = 0.40f,
+        headBudgetPx = 240f,
+        baseGain = 2.35f,
+        breakBoost = 1.75f,
+        headBrake = 0.62f,
+        afterCap = 1.48f,
+        breakPx = 58f,
+        xRailDamp = 0.42f
     ),
     FAR(
         key = "far",
         label = "Tầm Xa",
-        shortDesc = "Đầu địch nhỏ → Xung gọn +12px · Ngân sách chặt 38px · Trần ≤0.72x",
-        stictionKickPx = 12f,
-        subLinearExp = 0.70f,
-        derivKick = 0.40f,
-        headBudgetPx = 38f,
-        baseGain = 1.50f,
-        breakBoost = 2.05f,
-        headBrake = 0.45f,
-        afterCap = 0.72f,
-        breakPx = 20f
+        shortDesc = "Đầm tay cực cao · Khóa ray ngang 0.36x · Ngân sách 165px · Giữ đầu 1.16x",
+        stictionKickPx = 26f,
+        subLinearExp = 0.78f,
+        derivKick = 0.30f,
+        headBudgetPx = 165f,
+        baseGain = 2.00f,
+        breakBoost = 1.60f,
+        headBrake = 0.58f,
+        afterCap = 1.18f,
+        breakPx = 42f,
+        xRailDamp = 0.36f
     )
 }
 
@@ -285,22 +289,11 @@ object SliderCatalog {
         step = 0.05f
     )
 
-    // Scope Headshot 2-Stage Specs
+    // Scope Headshot Rail-Climb & Smooth Sigmoid Hold Specs (calibrated for 1220p displays)
     val scopeBaseGainSpec = SliderSpec(
         key = "scope_base_gain",
-        label = "Độ nhạy nền ống ngắm (scope_base_gain)",
-        description = "Bù độ nặng cố hữu khi bật ống ngắm 2X/4X.",
-        defaultValue = 1.65f,
-        minValue = 1.00f,
-        defaultMax = 2.80f,
-        hardMax = 4.50f,
-        step = 0.05f
-    )
-
-    val scopeBreakBoostSpec = SliderSpec(
-        key = "scope_break_boost",
-        label = "Nhịp 1 · Bung lực thoát ngực (scope_break_boost)",
-        description = "Xung lực mạnh phá dính ngực của ống ngắm để viên đầu lên thẳng đầu.",
+        label = "Lực nền ống ngắm (scope_base_gain)",
+        description = "Bù độ nặng cố hữu của ống ngắm 2X/4X để kéo lên đầu nhẹ tay hơn.",
         defaultValue = 2.35f,
         minValue = 1.20f,
         defaultMax = 3.80f,
@@ -308,61 +301,72 @@ object SliderCatalog {
         step = 0.05f
     )
 
+    val scopeBreakBoostSpec = SliderSpec(
+        key = "scope_break_boost",
+        label = "Hệ số leo ngực → đầu (scope_break_boost)",
+        description = "Nhân duy trì lực leo liên tục từ ngực lên đầu, không bị sập sớm.",
+        defaultValue = 1.75f,
+        minValue = 1.10f,
+        defaultMax = 2.80f,
+        hardMax = 4.20f,
+        step = 0.05f
+    )
+
     val scopeHeadBrakeSpec = SliderSpec(
         key = "scope_head_brake",
-        label = "Nhịp 2 · Dính đầu viên sau (scope_head_brake)",
-        description = "Hãm dứt khoát ngay sau khi qua ngực để viên 2, 3, 4 ghìm cứng ở đầu.",
-        defaultValue = 0.56f,
-        minValue = 0.25f,
+        label = "Tỷ lệ đầm tay giữ đầu (scope_head_brake)",
+        description = "Hạ mượt theo đường cong S khi tới đầu (giữ >1.0x để không nặng ngực).",
+        defaultValue = 0.62f,
+        minValue = 0.35f,
         defaultMax = 0.95f,
-        hardMax = 1.40f,
+        hardMax = 1.30f,
         step = 0.02f
     )
 
     val scopeAfterCapSpec = SliderSpec(
         key = "scope_after_cap",
-        label = "Trần chống vọt viên sau (scope_after_cap)",
-        description = "Khóa trần Gain sau viên đầu để sấy ống ngắm không bao giờ bay quá đầu.",
-        defaultValue = 0.88f,
-        minValue = 0.40f,
-        defaultMax = 1.40f,
-        hardMax = 2.20f,
+        label = "Trần ghìm đầu viên sau (scope_after_cap)",
+        description = "Mức trần êm sau khi đạt ngân sách đầu giúp sấy 2–4 dính mặt, không vọt.",
+        defaultValue = 1.48f,
+        minValue = 0.80f,
+        defaultMax = 2.40f,
+        hardMax = 3.50f,
         step = 0.02f
     )
 
     val scopeBreakPxSpec = SliderSpec(
         key = "scope_break_px",
-        label = "Quãng bung lực thoát ngực (scope_break_px)",
-        description = "Quãng kéo đầu tiên áp dụng lực bung trước khi chuyển sang khóa đầu.",
+        label = "Quãng leo thoát ngực (scope_break_px)",
+        description = "Quãng kéo tay chuẩn màn 1220p (~3.3mm = 58px) đủ đưa tâm lên tới đầu.",
         unit = "px",
-        defaultValue = 24f,
-        minValue = 10f,
-        defaultMax = 55f,
-        hardMax = 90f,
-        step = 1f,
+        defaultValue = 58f,
+        minValue = 24f,
+        defaultMax = 110f,
+        hardMax = 160f,
+        step = 2f,
         decimals = 0
     )
 
     val scopeStictionKickSpec = SliderSpec(
         key = "scope_stiction_kick",
-        label = "Xung cộng phá ma sát ngực F1 (scope_stiction_kick)",
-        description = "Bơm xung đẩy cộng thẳng K_kick·e^(-s/λ) ở 2–3 frame đầu giúp viên 1 bứt khỏi ngực tức thì.",
+        label = "Xung cộng phá ma sát ngực (scope_stiction_kick)",
+        description = "Xung đẩy mượt phân bổ qua 4–5 frame đầu phá dính ngực ngay viên 1.",
         unit = "px",
-        defaultValue = 18f,
+        defaultValue = 38f,
         minValue = 0f,
-        defaultMax = 40f,
-        hardMax = 65f,
-        step = 1f,
+        defaultMax = 80f,
+        hardMax = 120f,
+        step = 2f,
         decimals = 0
     )
 
     val scopeSubLinearExpSpec = SliderSpec(
         key = "scope_sublinear_exp",
         label = "Lũy thừa nhạy vi chạm |Δy|^p (scope_sublinear_exp)",
-        description = "p < 1 (chuẩn 0.65) khuếch đại cực mạnh cú nhích 1–4px đầu mà không vọt khi kéo dài.",
+        description = "p ≈ 0.72 làm nhẹ cú nhích đầu tiên mà vẫn giữ cảm giác kéo đều, đầm tay.",
         unit = "",
-        defaultValue = 0.65f,
-        minValue = 0.45f,
+        defaultValue = 0.72f,
+        minValue = 0.50f,
         defaultMax = 1.00f,
         hardMax = 1.00f,
         step = 0.01f
@@ -371,9 +375,9 @@ object SliderCatalog {
     val scopeDerivKickSpec = SliderSpec(
         key = "scope_deriv_kick",
         label = "Bù pha gia tốc 35ms đầu (scope_deriv_kick)",
-        description = "Cộng đạo hàm gia tốc K_d·(Δy[k]-Δy[k-1]) và tạm tắt lọc 1€ trong 35ms đầu thắng độ nặng ngắm.",
+        description = "Tăng độ đáp ứng tức thì ở 35ms đầu khi vừa kéo từ trạng thái đứng yên.",
         unit = "",
-        defaultValue = 0.55f,
+        defaultValue = 0.40f,
         minValue = 0.00f,
         defaultMax = 1.20f,
         hardMax = 2.00f,
@@ -382,15 +386,26 @@ object SliderCatalog {
 
     val scopeHeadBudgetSpec = SliderSpec(
         key = "scope_head_budget_px",
-        label = "Ngân sách quãng đường đầu (scope_head_budget_px)",
-        description = "Khóa cứng Gain về trần viên sau ngay khi tổng quãng đẩy lên đạt ngưỡng ngực → đầu.",
+        label = "Ngân sách quãng lên đầu (scope_head_budget_px)",
+        description = "Tổng quãng đầu ra (chuẩn 1220p: 165–310px) để tâm lên đủ tới đầu rồi mới hạ êm.",
         unit = "px",
-        defaultValue = 54f,
-        minValue = 24f,
-        defaultMax = 95f,
-        hardMax = 140f,
-        step = 2f,
+        defaultValue = 240f,
+        minValue = 100f,
+        defaultMax = 420f,
+        hardMax = 600f,
+        step = 5f,
         decimals = 0
+    )
+
+    val scopeXRailSpec = SliderSpec(
+        key = "scope_x_rail",
+        label = "Khóa ray ngang chống rung X (scope_x_rail)",
+        description = "Ghìm rung lắc trái/phải khi kéo thẳng lên đầu (0.36x–0.45x cho cảm giác cực đầm).",
+        defaultValue = 0.42f,
+        minValue = 0.20f,
+        defaultMax = 0.85f,
+        hardMax = 1.00f,
+        step = 0.02f
     )
 
     // Consolidated 5 Module Specs
@@ -527,15 +542,16 @@ object SliderCatalog {
     )
 
     val scopeSpecs: List<SliderSpec> = listOf(
-        scopeStictionKickSpec,
-        scopeHeadBudgetSpec,
-        scopeSubLinearExpSpec,
-        scopeDerivKickSpec,
         scopeBaseGainSpec,
         scopeBreakBoostSpec,
-        scopeHeadBrakeSpec,
+        scopeHeadBudgetSpec,
+        scopeXRailSpec,
+        scopeStictionKickSpec,
         scopeAfterCapSpec,
-        scopeBreakPxSpec
+        scopeHeadBrakeSpec,
+        scopeBreakPxSpec,
+        scopeSubLinearExpSpec,
+        scopeDerivKickSpec
     )
 
     val allSpecs: List<SliderSpec> = coreSpecs + scopeSpecs + listOf(
@@ -577,15 +593,16 @@ data class ScopeModeConfig(
     val zoneCenterY: Float = 0.165f,
     val zoneRadius: Float = 0.135f,
     val autoOffOnGloo: Boolean = true,
-    val stictionKickPx: Float = 18f,
-    val subLinearExp: Float = 0.65f,
-    val derivKick: Float = 0.55f,
-    val headBudgetPx: Float = 54f,
-    val baseGain: Float = 1.65f,
-    val breakBoost: Float = 2.35f,
-    val headBrake: Float = 0.54f,
-    val afterCap: Float = 0.85f,
-    val breakPx: Float = 24f
+    val stictionKickPx: Float = 38f,
+    val subLinearExp: Float = 0.72f,
+    val derivKick: Float = 0.40f,
+    val headBudgetPx: Float = 240f,
+    val baseGain: Float = 2.35f,
+    val breakBoost: Float = 1.75f,
+    val headBrake: Float = 0.62f,
+    val afterCap: Float = 1.48f,
+    val breakPx: Float = 58f,
+    val xRailDamp: Float = 0.42f
 )
 
 data class GestureGateConfig(
@@ -647,6 +664,7 @@ data class EngineConfig(
         "scope_sublinear_exp" -> scopeConfig.subLinearExp
         "scope_deriv_kick" -> scopeConfig.derivKick
         "scope_head_budget_px" -> scopeConfig.headBudgetPx
+        "scope_x_rail" -> scopeConfig.xRailDamp
         "sync_speed" -> syncSpeed
         "sync_motivity" -> syncMotivity
         "sync_smooth" -> syncSmooth
@@ -679,6 +697,7 @@ data class EngineConfig(
         "scope_sublinear_exp" -> copy(scopeConfig = scopeConfig.copy(subLinearExp = value))
         "scope_deriv_kick" -> copy(scopeConfig = scopeConfig.copy(derivKick = value))
         "scope_head_budget_px" -> copy(scopeConfig = scopeConfig.copy(headBudgetPx = value))
+        "scope_x_rail" -> copy(scopeConfig = scopeConfig.copy(xRailDamp = value))
         "sync_speed" -> copy(syncSpeed = value)
         "sync_motivity" -> copy(syncMotivity = value)
         "sync_smooth" -> copy(syncSmooth = value)

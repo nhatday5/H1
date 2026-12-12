@@ -309,13 +309,13 @@ fun TuneScreen(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "Chế độ Bắn Ống Ngắm · Phá Ma Sát F1",
+                                    text = "Bắn Ống Ngắm · Đường Ray Sigmoid 1220p",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (sc.enabled) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Kick +${sc.stictionKickPx.toInt()}px · p=${TouchCurveEngine.fmt(sc.subLinearExp)} · Ngân sách ${sc.headBudgetPx.toInt()}px → ≤${TouchCurveEngine.fmt(sc.afterCap)}x",
+                                    text = "Leo ${TouchCurveEngine.fmt(sc.baseGain * sc.breakBoost)}x · Ray X ${TouchCurveEngine.fmt(sc.xRailDamp)}x · Ngân sách ${sc.headBudgetPx.toInt()}px → ${TouchCurveEngine.fmt(sc.afterCap)}x",
                                     fontFamily = MonoFontFamily,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

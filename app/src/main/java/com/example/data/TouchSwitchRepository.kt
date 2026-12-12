@@ -64,10 +64,12 @@ data class PersistedAppState(
                     ),
                     scopeConfig = ScopeModeConfig(
                         enabled = true,
-                        baseGain = 1.72f,
-                        breakBoost = 2.45f,
-                        headBrake = 0.54f,
-                        afterCap = 0.86f
+                        baseGain = 2.45f,
+                        breakBoost = 1.80f,
+                        headBudgetPx = 255f,
+                        headBrake = 0.62f,
+                        afterCap = 1.52f,
+                        xRailDamp = 0.40f
                     )
                 )
             ),
@@ -222,6 +224,7 @@ class TouchSwitchRepository(private val context: Context) {
             put("rotationDeg", c.fireZone.rotationDeg)
         })
         put("scopeConfig", JSONObject().apply {
+            put("scopeSchemaVersion", 2)
             put("enabled", c.scopeConfig.enabled)
             put("rangePreset", c.scopeConfig.rangePreset.key)
             put("zeroGateTrigger", c.scopeConfig.zeroGateTrigger)
@@ -238,6 +241,7 @@ class TouchSwitchRepository(private val context: Context) {
             put("headBrake", c.scopeConfig.headBrake.toDouble())
             put("afterCap", c.scopeConfig.afterCap.toDouble())
             put("breakPx", c.scopeConfig.breakPx.toDouble())
+            put("xRailDamp", c.scopeConfig.xRailDamp.toDouble())
         })
         put("gestureGate", JSONObject().apply {
             put("enabled", c.gestureGate.enabled)
@@ -287,24 +291,56 @@ class TouchSwitchRepository(private val context: Context) {
         val scopeConfig = if (scObj != null) {
             val rangeKey = scObj.optString("rangePreset", "mid")
             val rangePreset = ScopeRangePreset.entries.find { it.key == rangeKey } ?: ScopeRangePreset.MID
-            ScopeModeConfig(
-                enabled = scObj.optBoolean("enabled", true),
-                rangePreset = rangePreset,
-                zeroGateTrigger = scObj.optBoolean("zeroGateTrigger", true),
-                zoneCenterX = scObj.optDouble("zoneCenterX", 0.245).toFloat(),
-                zoneCenterY = scObj.optDouble("zoneCenterY", 0.165).toFloat(),
-                zoneRadius = scObj.optDouble("zoneRadius", 0.135).toFloat(),
-                autoOffOnGloo = scObj.optBoolean("autoOffOnGloo", true),
-                stictionKickPx = scObj.optDouble("stictionKickPx", rangePreset.stictionKickPx.toDouble()).toFloat(),
-                subLinearExp = scObj.optDouble("subLinearExp", rangePreset.subLinearExp.toDouble()).toFloat(),
-                derivKick = scObj.optDouble("derivKick", rangePreset.derivKick.toDouble()).toFloat(),
-                headBudgetPx = scObj.optDouble("headBudgetPx", rangePreset.headBudgetPx.toDouble()).toFloat(),
-                baseGain = scObj.optDouble("baseGain", rangePreset.baseGain.toDouble()).toFloat(),
-                breakBoost = scObj.optDouble("breakBoost", rangePreset.breakBoost.toDouble()).toFloat(),
-                headBrake = scObj.optDouble("headBrake", rangePreset.headBrake.toDouble()).toFloat(),
-                afterCap = scObj.optDouble("afterCap", rangePreset.afterCap.toDouble()).toFloat(),
-                breakPx = scObj.optDouble("breakPx", rangePreset.breakPx.toDouble()).toFloat()
-            )
+            val schemaVer = scObj.optInt("scopeSchemaVersion", 1)
+            val preservedX = scObj.optDouble("zoneCenterX", 0.245).toFloat()
+            val preservedY = scObj.optDouble("zoneCenterY", 0.165).toFloat()
+            val preservedR = scObj.optDouble("zoneRadius", 0.135).toFloat()
+            val preservedEnabled = scObj.optBoolean("enabled", true)
+            val preservedZeroGate = scObj.optBoolean("zeroGateTrigger", true)
+            val preservedAutoOff = scObj.optBoolean("autoOffOnGloo", true)
+
+            if (schemaVer < 2) {
+                // Auto-upgrade legacy weak v5.0/v5.1 scope params (which braked early at 54px/0.85x) to 1220p Rail-Climb!
+                ScopeModeConfig(
+                    enabled = preservedEnabled,
+                    rangePreset = rangePreset,
+                    zeroGateTrigger = preservedZeroGate,
+                    zoneCenterX = preservedX,
+                    zoneCenterY = preservedY,
+                    zoneRadius = preservedR,
+                    autoOffOnGloo = preservedAutoOff,
+                    stictionKickPx = rangePreset.stictionKickPx,
+                    subLinearExp = rangePreset.subLinearExp,
+                    derivKick = rangePreset.derivKick,
+                    headBudgetPx = rangePreset.headBudgetPx,
+                    baseGain = rangePreset.baseGain,
+                    breakBoost = rangePreset.breakBoost,
+                    headBrake = rangePreset.headBrake,
+                    afterCap = rangePreset.afterCap,
+                    breakPx = rangePreset.breakPx,
+                    xRailDamp = rangePreset.xRailDamp
+                )
+            } else {
+                ScopeModeConfig(
+                    enabled = preservedEnabled,
+                    rangePreset = rangePreset,
+                    zeroGateTrigger = preservedZeroGate,
+                    zoneCenterX = preservedX,
+                    zoneCenterY = preservedY,
+                    zoneRadius = preservedR,
+                    autoOffOnGloo = preservedAutoOff,
+                    stictionKickPx = scObj.optDouble("stictionKickPx", rangePreset.stictionKickPx.toDouble()).toFloat(),
+                    subLinearExp = scObj.optDouble("subLinearExp", rangePreset.subLinearExp.toDouble()).toFloat(),
+                    derivKick = scObj.optDouble("derivKick", rangePreset.derivKick.toDouble()).toFloat(),
+                    headBudgetPx = scObj.optDouble("headBudgetPx", rangePreset.headBudgetPx.toDouble()).toFloat(),
+                    baseGain = scObj.optDouble("baseGain", rangePreset.baseGain.toDouble()).toFloat(),
+                    breakBoost = scObj.optDouble("breakBoost", rangePreset.breakBoost.toDouble()).toFloat(),
+                    headBrake = scObj.optDouble("headBrake", rangePreset.headBrake.toDouble()).toFloat(),
+                    afterCap = scObj.optDouble("afterCap", rangePreset.afterCap.toDouble()).toFloat(),
+                    breakPx = scObj.optDouble("breakPx", rangePreset.breakPx.toDouble()).toFloat(),
+                    xRailDamp = scObj.optDouble("xRailDamp", rangePreset.xRailDamp.toDouble()).toFloat()
+                )
+            }
         } else ScopeModeConfig()
 
         val ggObj = obj.optJSONObject("gestureGate")

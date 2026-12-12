@@ -278,72 +278,80 @@ object TouchCurveEngine {
         val conePower = if (config.strafeMode || isJDragHook) 0.72f else 1.55f
         val coneFactor = cos(rad).toFloat().coerceAtLeast(0.25f).pow(conePower)
 
-        // 2. FRAME-1 STICTION-BREAK + SUB-LINEAR ROOT + DERIVATIVE KICK + HEAD-BUDGET CLAMP (SCOPE MODE)
+        // 2. SCOPE RAIL-CLIMB + SMOOTH SIGMOID HOLD (1220p calibrated: NO early brake, NO cliff drop, X-Rail Lock)
         if (isScopeShot) {
             val sc = config.scopeConfig
-            val jBoost = if (isJDragHook) (1f + (config.jdragValleyBoost - 1f) * 0.65f) else 1f
+            val jBoost = if (isJDragHook) (1f + (config.jdragValleyBoost - 1f) * 0.55f) else 1f
             val safeDeltaIn = deltaUpPx.coerceAtLeast(1.0f)
-            val expP = sc.subLinearExp.coerceIn(0.45f, 1.00f)
+            val expP = sc.subLinearExp.coerceIn(0.50f, 1.00f)
 
-            // Sub-linear root amplification: |Δy|^p / Δy boosts tiny 1..4px frame-1 micro-drags dramatically
-            val subLinearRatio = (safeDeltaIn / 4.0f).pow(expP - 1f).coerceIn(0.75f, 2.50f)
+            // Gentle sub-linear micro-lift: lightens tiny 1..5px initial drag without feeling twitchy
+            val subLinearRatio = (safeDeltaIn / 4.5f).pow(expP - 1f).coerceIn(0.82f, 1.95f)
 
-            // Exponential additive stiction-break impulse: K_kick * exp(-s / lambda)
-            val lambdaPx = (sc.breakPx * 0.50f).coerceAtLeast(8f)
+            // Smoothly distributed additive stiction kick over first ~26px (4-5 frames) to power through heavy chest magnet
+            val lambdaPx = (sc.breakPx * 0.45f).coerceAtLeast(14f)
             val rawAdditiveKick = sc.stictionKickPx * exp((-travelPx / lambdaPx).toDouble()).toFloat()
 
-            // Derivative phase-lead kick in first 35ms (bypassing 1€ filter lag)
+            // Derivative phase-lead kick in first 35ms (bypasses 1€ filter lag)
             val accelJump = (safeDeltaIn - prevDeltaUpPx.coerceAtLeast(0f)).coerceAtLeast(0f)
             val derivFactor = if (elapsedMs <= 35L) {
-                sc.derivKick * (accelJump / 3.5f).coerceIn(0f, 1.8f)
+                sc.derivKick * (accelJump / 4.0f).coerceIn(0f, 1.4f)
             } else 0f
 
-            // Estimate cumulative output displacement if caller didn't integrate frame-by-frame
+            // Integrated upward output displacement (1220p budget: 165..310px)
             val estOutUpPx = if (cumulativeOutUpPx >= 0f) {
                 cumulativeOutUpPx
             } else {
                 val integratedKick = sc.stictionKickPx * (1f - exp((-travelPx / lambdaPx).toDouble()).toFloat())
-                val linearPart = travelPx * sc.baseGain * sc.breakBoost * 0.72f
-                integratedKick + linearPart
+                val climbPart = travelPx * sc.baseGain * sc.breakBoost * 0.85f
+                integratedKick + climbPart
             }
 
-            val budgetPx = sc.headBudgetPx.coerceAtLeast(20f)
-            val budgetProgress = (estOutUpPx / budgetPx).coerceIn(0f, 1f)
-            val budgetExhausted = estOutUpPx >= budgetPx
+            val budgetPx = sc.headBudgetPx.coerceAtLeast(100f)
+            val uBudget = (estOutUpPx / budgetPx).coerceAtLeast(0f)
+            val uTravel = (travelPx / sc.breakPx.coerceAtLeast(24f)).coerceAtLeast(0f)
+            val uEffective = max(uBudget, uTravel * 0.85f)
+            val budgetProgress = uBudget.coerceIn(0f, 1f)
 
-            val stage2Target = min(sc.baseGain * sc.headBrake, sc.afterCap)
-            val gainY: Float
-            val effectiveKickPx: Float
-            val phaseLabel: String
+            // C-infinity Logistic Sigmoid transition: steady climb through chest -> silky hydraulic settle on head!
+            val climbWeight = (1.0 / (1.0 + exp(6.5 * (uEffective - 0.85)))).toFloat()
 
-            if (!budgetExhausted && travelPx <= sc.breakPx && elapsedMs <= config.shotDelayMs.toLong() + 20L) {
-                // Stage 1: Frame-1 Stiction Breakout (Additive Kick + Sub-linear Power + Derivative Lead)
-                val kickEquivalentGain = (rawAdditiveKick / (safeDeltaIn * 1.45f)).coerceAtMost(4.2f)
-                val baseTorque = sc.baseGain * sc.breakBoost * subLinearRatio
-                val combined = (baseTorque + kickEquivalentGain + derivFactor) * jBoost * coneFactor
-                gainY = combined.coerceIn(1.50f, 9.50f)
-                effectiveKickPx = rawAdditiveKick
-                phaseLabel = "Ngắm · Phá ngực F1"
+            val kickGainContrib = (rawAdditiveKick / (safeDeltaIn * 3.2f)).coerceAtMost(2.6f)
+            val climbTorque = (sc.baseGain * sc.breakBoost * subLinearRatio + kickGainContrib + derivFactor) * jBoost * coneFactor
+            var holdTarget = min(sc.baseGain * sc.headBrake, sc.afterCap).coerceAtLeast(0.85f)
+            if (hasHeadBrakePro && isDecelerating) {
+                holdTarget *= (1f - config.headLockStrength * 0.35f)
+            }
+
+            val blendedGain = holdTarget + (climbTorque - holdTarget) * climbWeight
+            val finalGainY = if (uBudget >= 1.15f) {
+                min(blendedGain, sc.afterCap).coerceIn(0.65f, 3.50f)
             } else {
-                // Stage 2: Head-Budget Dead-Stop Clamp -> bullets #2-#4 stay locked on head!
-                val overPx = (travelPx - sc.breakPx).coerceAtLeast(0f)
-                val decay = if (budgetExhausted) 0f else exp((-overPx / 10f).toDouble()).toFloat()
-                var clamped = stage2Target + (sc.afterCap * 0.18f) * decay
-                if (hasHeadBrakePro && isDecelerating) {
-                    clamped *= (1f - config.headLockStrength * 0.45f)
+                blendedGain.coerceIn(0.85f, 7.50f)
+            }
+
+            val effectiveKickPx = rawAdditiveKick * climbWeight
+            val phaseLabel = when {
+                uBudget < 0.72f -> "Ngắm · Leo ngực→đầu"
+                uBudget < 1.05f -> "Ngắm · Hạ êm vào đầu"
+                else -> "Ngắm · Đầm tay giữ đầu"
+            }
+
+            // Scope Vertical Rail Lock: strongly damp horizontal thumb wobble within ±20° so drag climbs dead-straight!
+            val scopeGainX = if (absAngle <= 20f) {
+                sc.xRailDamp.coerceIn(0.20f, 0.90f)
+            } else {
+                val diagMix = ((absAngle - 20f) / 35f).coerceIn(0f, 1f)
+                val targetX = if (config.strafeMode) {
+                    (sc.baseGain * 0.65f * config.strafeXBoost).coerceAtMost(3.0f)
+                } else {
+                    (sc.xRailDamp + 0.45f).coerceAtMost(1.20f)
                 }
-                gainY = min(clamped, sc.afterCap).coerceIn(0.30f, 2.20f)
-                effectiveKickPx = 0f
-                phaseLabel = if (budgetExhausted) "Ngắm · Khóa ngân sách" else "Ngắm · Nhịp 2 Khóa đầu"
+                sc.xRailDamp + (targetX - sc.xRailDamp) * diagMix
             }
 
-            val scopeGainX = if (config.strafeMode && absAngle >= 16f) {
-                (sc.baseGain * 0.85f * config.strafeXBoost).coerceAtMost(3.2f)
-            } else {
-                (sc.baseGain * 0.72f).coerceIn(0.6f, 2.2f)
-            }
             return GainSample(
-                gainY = gainY,
+                gainY = finalGainY,
                 gainX = scopeGainX,
                 phaseLabel = phaseLabel,
                 additiveKickPx = effectiveKickPx,
@@ -529,6 +537,7 @@ object TouchCurveEngine {
         sb.appendLine("scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}")
         sb.appendLine("scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}")
         sb.appendLine("scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}")
+        sb.appendLine("scope_x_rail=${fmt(config.scopeConfig.xRailDamp)}")
         sb.appendLine("scope_base_gain=${fmt(config.scopeConfig.baseGain)}")
         sb.appendLine("scope_break_boost=${fmt(config.scopeConfig.breakBoost)}")
         sb.appendLine("scope_break_px=${config.scopeConfig.breakPx.toInt()}")
@@ -601,6 +610,7 @@ object TouchCurveEngine {
             "scope_sublinear_exp=${fmt(config.scopeConfig.subLinearExp)}",
             "scope_deriv_kick=${fmt(config.scopeConfig.derivKick)}",
             "scope_head_budget_px=${config.scopeConfig.headBudgetPx.toInt()}",
+            "scope_x_rail=${fmt(config.scopeConfig.xRailDamp)}",
             "scope_base_gain=${fmt(config.scopeConfig.baseGain)}",
             "scope_break_boost=${fmt(config.scopeConfig.breakBoost)}",
             "scope_break_px=${config.scopeConfig.breakPx.toInt()}",
