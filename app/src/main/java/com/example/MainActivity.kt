@@ -1,8 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -25,9 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Tune
@@ -62,11 +67,13 @@ import com.example.model.MainTab
 import com.example.model.SliderCatalog
 import com.example.overlay.FloatingMacroService
 import com.example.overlay.OverlayRuntimeBridge
+import com.example.overlay.ScreenPoseOverlayService
 import com.example.ui.components.MaxCapEditorDialog
 import com.example.ui.components.ModulePickerDialog
 import com.example.ui.components.SettingsDialog
 import com.example.ui.screens.ExportScreen
 import com.example.ui.screens.FireZoneScreen
+import com.example.ui.screens.PoseOverlayScreen
 import com.example.ui.screens.TuneScreen
 import com.example.ui.theme.TouchSwitchTheme
 import com.example.viewmodel.TouchSwitchUiState
@@ -262,6 +269,58 @@ private fun TouchSwitchTabContent(
         }
     }
 
+    val mediaProjectionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
+            ScreenPoseOverlayService.start(context, result.resultCode, data)
+            val poseCfg = uiState.poseRuntime.config
+            viewModel.logExportAction("Đã bật Quét Xương thời gian thực trên ${poseCfg.targetAppLabel}")
+            val pkg = poseCfg.targetPackageName
+            if (poseCfg.autoLaunchTargetApp && !pkg.isNullOrBlank()) {
+                runCatching {
+                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(launchIntent)
+                    }
+                }
+            }
+        } else {
+            viewModel.logExportAction("Bạn cần bấm Bắt đầu ngay trong hộp thoại đọc màn hình để quét khung xương")
+        }
+    }
+
+    val poseOverlayPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (FloatingMacroService.canDrawOverlays(context)) {
+            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjectionLauncher.launch(mpManager.createScreenCaptureIntent())
+        } else {
+            viewModel.logExportAction("Cần cấp quyền Hiển thị trên ứng dụng khác để vẽ lớp phủ khung xương")
+        }
+    }
+
+    val onTogglePoseScan: () -> Unit = {
+        if (uiState.poseRuntime.isRunning) {
+            ScreenPoseOverlayService.stop(context)
+            viewModel.logExportAction("Đã dừng Quét Khung Xương màn hình")
+        } else if (!FloatingMacroService.canDrawOverlays(context)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:${context.packageName}")
+            )
+            poseOverlayPermissionLauncher.launch(intent)
+            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác cho lớp phủ khung xương")
+        } else {
+            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjectionLauncher.launch(mpManager.createScreenCaptureIntent())
+        }
+    }
+
     when (uiState.selectedTab) {
         MainTab.TUNE -> TuneScreen(
             uiState = uiState,
@@ -327,6 +386,16 @@ private fun TouchSwitchTabContent(
             onStepSlider = viewModel::stepSlider,
             onOpenMaxCap = { viewModel.openMaxCapEditor(it) },
             onRecordSandboxSwipe = viewModel::recordSandboxSwipe
+        )
+
+        MainTab.POSE -> PoseOverlayScreen(
+            uiState = uiState,
+            onTogglePoseScan = onTogglePoseScan,
+            onSelectTargetApp = viewModel::selectPoseTargetApp,
+            onRefreshInstalledApps = viewModel::loadInstalledApps,
+            onUpdatePoseConfig = viewModel::updatePoseOverlayConfig,
+            onApplySelfPreset = viewModel::applySelfExclusionPreset,
+            onApplyMeasuredFormula = viewModel::applyMeasuredHeadFormula
         )
 
         MainTab.EXPORT -> ExportScreen(
@@ -414,5 +483,6 @@ private fun TouchSwitchNavRail(
 private fun tabIcon(tab: MainTab, selected: Boolean) = when (tab) {
     MainTab.TUNE -> if (selected) Icons.Filled.Tune else Icons.Outlined.Tune
     MainTab.ZONE -> if (selected) Icons.Filled.MyLocation else Icons.Outlined.MyLocation
+    MainTab.POSE -> if (selected) Icons.Filled.AccessibilityNew else Icons.Outlined.AccessibilityNew
     MainTab.EXPORT -> if (selected) Icons.Filled.Description else Icons.Outlined.Description
 }

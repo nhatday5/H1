@@ -1,0 +1,764 @@
+package com.example.model
+
+import com.example.engine.TouchCurveEngine
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.tan
+
+/**
+ * Single 2D keypoint in screen pixel coordinates with ML Kit confidence [0..1].
+ */
+data class PosePoint(
+    val x: Float,
+    val y: Float,
+    val confidence: Float = 1.0f
+)
+
+enum class TargetPosture(val label: String) {
+    STANDING("Đứng thẳng"),
+    CROUCHING("Ngồi / Cúi"),
+    STRAFING_LEFT("Chạy chéo Trái"),
+    STRAFING_RIGHT("Chạy chéo Phải")
+}
+
+/**
+ * Arm-free, hand-free anatomical skeleton extracted from real-time screen capture.
+ * Contains ONLY Head, Torso, and Legs — arms, elbows, wrists, and fingers are completely removed.
+ * Tracks 2D diagonal head offset (for crouching/strafing targets) and velocity-lead head prediction.
+ */
+data class ArmlessSkeletonFrame(
+    val headTop: PosePoint,
+    val headCenter: PosePoint,
+    val chin: PosePoint,
+    val headRadiusPx: Float,
+    val neckMid: PosePoint,
+    val chestAnchor: PosePoint,
+    val leftShoulder: PosePoint?,
+    val rightShoulder: PosePoint?,
+    val leftHip: PosePoint?,
+    val rightHip: PosePoint?,
+    val hipMid: PosePoint,
+    val leftKnee: PosePoint?,
+    val leftAnkle: PosePoint?,
+    val rightKnee: PosePoint?,
+    val rightAnkle: PosePoint?,
+    val headLengthPx: Float,
+    val torsoLengthPx: Float,
+    val bodyLengthPx: Float,
+    val chestToHeadPx: Float,
+    val headToBodyRatio: Float,
+    val hasFullLegs: Boolean,
+    val screenWidthPx: Int,
+    val screenHeightPx: Int,
+    val fps: Float = 0f,
+    val timestampMs: Long = 0L,
+    val headVelXPxS: Float = 0f,
+    val headVelYPxS: Float = 0f,
+    val predictedHeadCenter: PosePoint = headCenter,
+    val chestToHeadDxPx: Float = 0f,
+    val headTiltAngleDeg: Float = 0f,
+    val posture: TargetPosture = TargetPosture.STANDING,
+    val headBoxWidthPx: Float = headRadiusPx * 1.75f,
+    val headBoxHeightPx: Float = headLengthPx
+)
+
+/**
+ * Mathematical 2D Head-Lock Corridor formula derived directly from live screen skeleton measurements
+ * (Head length H_head, Body length H_body, 2D Chest-to-Head vector (ΔX, ΔY), Tilt angle θ, and Posture).
+ * Computes exact safe swipe window [minThumbSwipePx .. maxThumbSwipePx] to clear chest (no body-stick)
+ * and brake inside the head hitbox (no overshoot above head) across Close/Mid/Far ranges.
+ */
+data class HeadSwipeFormulaResult(
+    val targetRangeLabel: String,
+    val postureLabel: String,
+    val headLengthPx: Float,
+    val torsoLengthPx: Float,
+    val bodyLengthPx: Float,
+    val chestToHeadPx: Float,
+    val chestToHeadDxPx: Float,
+    val headTiltAngleDeg: Float,
+    val targetLiftPx: Float,
+    val bodyHeightRatioPct: Float,
+    val headBodyRatioPct: Float,
+    val effectiveCurrentGainY: Float,
+    val minThumbSwipePx: Float,
+    val requiredThumbSwipePx: Float,
+    val maxThumbSwipePx: Float,
+    val headWindowBandPx: Float,
+    val requiredSwipeSpeedPxS: Float,
+    val comfortDragPx: Float,
+    val recommendedGMid: Float,
+    val recommendedCushionGain: Float,
+    val recommendedSustainGain: Float,
+    val recommendedHeadBudgetPx: Float,
+    val recommendedBreakPx: Float,
+    val recommendedScopeBaseGain: Float,
+    val recommendedTiltDeg: Float,
+    val recommendedStrafeXBoost: Float,
+    val recommendedBrakeRatio: Float,
+    val formulaExpression: String
+)
+
+data class InstalledAppEntry(
+    val packageName: String,
+    val label: String
+)
+
+/**
+ * Normalized [0..1] screen rectangle masking the user's own 3rd-person foreground character
+ * (calibrated from Free Fire landscape gameplay: left-center foreground column x ∈ [0.32..0.472], y ∈ [0.39..1.00]).
+ */
+data class SelfExclusionRect(
+    val left: Float = 0.32f,
+    val top: Float = 0.39f,
+    val right: Float = 0.472f,
+    val bottom: Float = 1.00f
+) {
+    fun normalized(): SelfExclusionRect {
+        val l = left.coerceIn(0.05f, 0.70f)
+        val r = right.coerceIn(l + 0.06f, 0.85f)
+        val t = top.coerceIn(0.10f, 0.80f)
+        val b = bottom.coerceIn(t + 0.15f, 1.00f)
+        return SelfExclusionRect(l, t, r, b)
+    }
+
+    fun containsNormalized(nx: Float, ny: Float, margin: Float = 0f): Boolean {
+        val rect = normalized()
+        return nx in (rect.left - margin)..(rect.right + margin) &&
+            ny in (rect.top - margin)..(rect.bottom + margin)
+    }
+}
+
+data class PoseOverlayConfig(
+    val showRulerAxis: Boolean = true,
+    val showFormulaHud: Boolean = true,
+    val showHeadCrosshair: Boolean = true,
+    val showHeadLockCorridor: Boolean = true,
+    val showFireSwipeGuide: Boolean = true,
+    val leadPredictionMs: Int = 45,
+    val autoLaunchTargetApp: Boolean = true,
+    val excludeSelfPlayer: Boolean = true,
+    val showSelfExclusionBox: Boolean = true,
+    val selfExclusion: SelfExclusionRect = SelfExclusionRect(),
+    val comfortDragPx: Float = 48f,
+    val targetPackageName: String? = null,
+    val targetAppLabel: String = "Toàn màn hình (Mọi ứng dụng)"
+)
+
+data class PoseOverlayRuntimeState(
+    val isRunning: Boolean = false,
+    val statusMessage: String = "Sẵn sàng quét khung xương thời gian thực",
+    val fps: Float = 0f,
+    val detectionCount: Int = 0,
+    val selfRejectedCount: Int = 0,
+    val latestFrame: ArmlessSkeletonFrame? = null,
+    val latestFormula: HeadSwipeFormulaResult? = null,
+    val config: PoseOverlayConfig = PoseOverlayConfig()
+)
+
+/**
+ * Live state bridge shared between ScreenPoseOverlayService and TouchSwitch UI / ViewModel.
+ */
+object ScreenPoseRuntimeBridge {
+    private val _state = MutableStateFlow(PoseOverlayRuntimeState())
+    val state: StateFlow<PoseOverlayRuntimeState> = _state.asStateFlow()
+
+    @Volatile
+    var onApplyMeasuredFormula: ((HeadSwipeFormulaResult) -> Unit)? = null
+
+    fun updateConfig(transform: (PoseOverlayConfig) -> PoseOverlayConfig) {
+        _state.update { current ->
+            current.copy(config = transform(current.config))
+        }
+    }
+
+    fun updateRuntime(transform: (PoseOverlayRuntimeState) -> PoseOverlayRuntimeState) {
+        _state.update(transform)
+    }
+
+    fun requestApplyFormula(result: HeadSwipeFormulaResult) {
+        onApplyMeasuredFormula?.invoke(result)
+    }
+}
+
+/**
+ * Pure Kotlin anatomical arm-free skeleton extractor and Head-Swipe formula solver.
+ *
+ * Uses ML Kit Pose landmark IDs strictly for Head (0..10), Torso (11,12,23,24), and Legs (25..28).
+ * Explicitly ignores all arm/hand/finger landmark IDs (13..22: elbows, wrists, pinkies, indexes, thumbs).
+ */
+object HeadSwipeFormulaEngine {
+
+    // Standard ML Kit PoseLandmark integer IDs (kept decoupled so unit tests run on pure JVM)
+    const val LM_NOSE = 0
+    const val LM_LEFT_EYE = 2
+    const val LM_RIGHT_EYE = 5
+    const val LM_LEFT_EAR = 7
+    const val LM_RIGHT_EAR = 8
+    const val LM_LEFT_MOUTH = 9
+    const val LM_RIGHT_MOUTH = 10
+    const val LM_LEFT_SHOULDER = 11
+    const val LM_RIGHT_SHOULDER = 12
+    // 13..22 = ELBOWS, WRISTS, PINKY, INDEX, THUMB -> INTENTIONALLY EXCLUDED!
+    const val LM_LEFT_HIP = 23
+    const val LM_RIGHT_HIP = 24
+    const val LM_LEFT_KNEE = 25
+    const val LM_RIGHT_KNEE = 26
+    const val LM_LEFT_ANKLE = 27
+    const val LM_RIGHT_ANKLE = 28
+
+    /**
+     * Allowed landmark IDs: strictly Head + Torso + Legs (zero arms/hands/fingers).
+     */
+    val ALLOWED_LANDMARK_IDS: Set<Int> = setOf(
+        LM_NOSE, LM_LEFT_EYE, LM_RIGHT_EYE, LM_LEFT_EAR, LM_RIGHT_EAR,
+        LM_LEFT_MOUTH, LM_RIGHT_MOUTH,
+        LM_LEFT_SHOULDER, LM_RIGHT_SHOULDER,
+        LM_LEFT_HIP, LM_RIGHT_HIP,
+        LM_LEFT_KNEE, LM_RIGHT_KNEE,
+        LM_LEFT_ANKLE, LM_RIGHT_ANKLE
+    )
+
+    private const val MIN_CONFIDENCE = 0.42f
+
+    /**
+     * Builds a clean arm-free skeleton frame from raw landmark coordinates in screen pixels.
+     * Returns null when neither head nor torso landmarks meet minimum confidence, OR when the
+     * detected person lies inside [excludeSelfRect] (foreground main player avatar).
+     */
+    fun extractArmlessSkeleton(
+        landmarks: Map<Int, PosePoint>,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        fps: Float = 0f,
+        timestampMs: Long = 0L,
+        excludeSelfRect: SelfExclusionRect? = null
+    ): ArmlessSkeletonFrame? {
+        fun valid(id: Int): PosePoint? = landmarks[id]?.takeIf { it.confidence >= MIN_CONFIDENCE }
+
+        val nose = valid(LM_NOSE)
+        val leftEye = valid(LM_LEFT_EYE)
+        val rightEye = valid(LM_RIGHT_EYE)
+        val leftEar = valid(LM_LEFT_EAR)
+        val rightEar = valid(LM_RIGHT_EAR)
+        val leftMouth = valid(LM_LEFT_MOUTH)
+        val rightMouth = valid(LM_RIGHT_MOUTH)
+
+        val leftShoulder = valid(LM_LEFT_SHOULDER)
+        val rightShoulder = valid(LM_RIGHT_SHOULDER)
+        val leftHip = valid(LM_LEFT_HIP)
+        val rightHip = valid(LM_RIGHT_HIP)
+        val leftKnee = valid(LM_LEFT_KNEE)
+        val rightKnee = valid(LM_RIGHT_KNEE)
+        val leftAnkle = valid(LM_LEFT_ANKLE)
+        val rightAnkle = valid(LM_RIGHT_ANKLE)
+
+        val headPoints = listOfNotNull(nose, leftEye, rightEye, leftEar, rightEar, leftMouth, rightMouth)
+        val shoulderPoints = listOfNotNull(leftShoulder, rightShoulder)
+        val hipPoints = listOfNotNull(leftHip, rightHip)
+
+        if (headPoints.isEmpty() || shoulderPoints.isEmpty()) return null
+
+        val neckMid = averagePoint(shoulderPoints)
+        val shoulderWidth = if (leftShoulder != null && rightShoulder != null) {
+            hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y)
+        } else {
+            (screenHeightPx * 0.085f).coerceAtLeast(24f)
+        }
+
+        // Estimate anatomical head center, crown (headTop), and chin from facial landmarks + shoulder scale
+        val rawHeadX = nose?.x ?: headPoints.map { it.x }.average().toFloat()
+        val eyeY = listOfNotNull(leftEye, rightEye).takeIf { it.isNotEmpty() }?.map { it.y }?.average()?.toFloat()
+        val earSpan = if (leftEar != null && rightEar != null) {
+            hypot(rightEar.x - leftEar.x, rightEar.y - leftEar.y)
+        } else 0f
+        val eyeSpan = if (leftEye != null && rightEye != null) {
+            hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y)
+        } else 0f
+
+        val mouthY = listOfNotNull(leftMouth, rightMouth).takeIf { it.isNotEmpty() }?.map { it.y }?.average()?.toFloat()
+        val headCenterY = when {
+            nose != null && eyeY != null -> (nose.y * 0.55f + eyeY * 0.45f)
+            nose != null -> nose.y
+            eyeY != null -> eyeY
+            else -> headPoints.map { it.y }.average().toFloat()
+        }
+
+        // Anatomical head length estimate combining ear/eye span, nose-to-shoulder, and shoulder ratio (~0.56 * shoulderWidth)
+        val noseToNeck = max(0f, neckMid.y - headCenterY)
+        val estHeadLen = maxOf(
+            earSpan * 1.28f,
+            eyeSpan * 2.65f,
+            shoulderWidth * 0.62f,
+            noseToNeck * 1.05f,
+            18f
+        ).coerceIn(18f, screenHeightPx * 0.45f)
+
+        val headTopY = (headCenterY - estHeadLen * 0.52f).coerceAtLeast(0f)
+        val chinCandidateY = if (mouthY != null) mouthY + estHeadLen * 0.24f else headCenterY + estHeadLen * 0.48f
+        val chinY = max(chinCandidateY, headTopY + estHeadLen).coerceAtMost(neckMid.y + estHeadLen * 0.12f)
+        val finalHeadLen = (chinY - headTopY).coerceAtLeast(16f)
+        val headCenterFinal = PosePoint(rawHeadX, (headTopY + chinY) * 0.5f, headPoints.maxOf { it.confidence })
+        val headTop = PosePoint(rawHeadX, headTopY, headCenterFinal.confidence)
+        val chin = PosePoint(rawHeadX, chinY, headCenterFinal.confidence)
+
+        // Torso & Hip estimation (gracefully handles upper-body-only views when hips/legs are occluded)
+        val hipMid = if (hipPoints.isNotEmpty()) {
+            averagePoint(hipPoints)
+        } else {
+            val estTorso = max(finalHeadLen * 2.15f, shoulderWidth * 1.35f)
+            PosePoint(neckMid.x, (neckMid.y + estTorso).coerceAtMost(screenHeightPx.toFloat()), 0.5f)
+        }
+        val torsoLenPx = max(hipMid.y - neckMid.y, finalHeadLen * 1.35f)
+
+        // Chest anchor sits ~28% down the torso from shoulder midpoint (where aim-assist locks on chest!)
+        val chestAnchor = PosePoint(
+            x = neckMid.x + (hipMid.x - neckMid.x) * 0.24f,
+            y = neckMid.y + torsoLenPx * 0.28f,
+            confidence = neckMid.confidence
+        )
+
+        // Full body length from head crown down to lowest visible ankle/knee, or anatomical fallback (6.8 * head)
+        val anklePoints = listOfNotNull(leftAnkle, rightAnkle)
+        val kneePoints = listOfNotNull(leftKnee, rightKnee)
+        val hasFullLegs = anklePoints.isNotEmpty()
+        val bodyBottomY = when {
+            anklePoints.isNotEmpty() -> anklePoints.maxOf { it.y }
+            kneePoints.isNotEmpty() -> kneePoints.maxOf { it.y } + torsoLenPx * 0.72f
+            else -> hipMid.y + torsoLenPx * 1.48f
+        }.coerceIn(hipMid.y + 10f, screenHeightPx * 1.35f)
+
+        val bodyLengthPx = (bodyBottomY - headTop.y).coerceAtLeast(finalHeadLen * 2.2f)
+        val chestToHeadPx = (chestAnchor.y - headCenterFinal.y).coerceAtLeast(finalHeadLen * 0.65f)
+        val headToBodyRatio = (finalHeadLen / bodyLengthPx).coerceIn(0.06f, 0.45f)
+
+        // Post-inference safety guard: strictly reject the user's own 3rd-person foreground avatar
+        if (excludeSelfRect != null && screenWidthPx > 0 && screenHeightPx > 0) {
+            val safeW = screenWidthPx.toFloat()
+            val safeH = screenHeightPx.toFloat()
+            val normHeadX = headCenterFinal.x / safeW
+            val normHeadY = headCenterFinal.y / safeH
+            val normChestX = chestAnchor.x / safeW
+            val normChestY = chestAnchor.y / safeH
+            val normHipY = hipMid.y / safeH
+            val bodyHeightRatio = bodyLengthPx / safeH
+
+            val insideSelfBox = excludeSelfRect.containsNormalized(normHeadX, normHeadY) ||
+                excludeSelfRect.containsNormalized(normChestX, normChestY)
+            val foregroundPlayerAvatar = bodyHeightRatio > 0.44f &&
+                excludeSelfRect.containsNormalized(normChestX, normChestY, margin = 0.045f) &&
+                normHipY >= 0.60f
+
+            if (insideSelfBox || foregroundPlayerAvatar) {
+                return null
+            }
+        }
+
+        val chestToHeadDxPx = headCenterFinal.x - chestAnchor.x
+        val headTiltAngleDeg = Math.toDegrees(
+            atan2(chestToHeadDxPx.toDouble(), chestToHeadPx.toDouble())
+        ).toFloat().coerceIn(-48f, 48f)
+
+        // Posture classification: detect crouching/ducking (compressed torso or compact leg/head ratio)
+        // or diagonal strafing lean so the head-corridor adapts automatically!
+        val torsoToShoulderRatio = torsoLenPx / shoulderWidth.coerceAtLeast(12f)
+        val isCrouching = torsoToShoulderRatio < 1.08f || (hasFullLegs && bodyLengthPx / finalHeadLen < 4.85f)
+        val posture = when {
+            isCrouching -> TargetPosture.CROUCHING
+            headTiltAngleDeg <= -9f -> TargetPosture.STRAFING_LEFT
+            headTiltAngleDeg >= 9f -> TargetPosture.STRAFING_RIGHT
+            else -> TargetPosture.STANDING
+        }
+
+        return ArmlessSkeletonFrame(
+            headTop = headTop,
+            headCenter = headCenterFinal,
+            chin = chin,
+            headRadiusPx = finalHeadLen * 0.46f,
+            neckMid = neckMid,
+            chestAnchor = chestAnchor,
+            leftShoulder = leftShoulder,
+            rightShoulder = rightShoulder,
+            leftHip = leftHip,
+            rightHip = rightHip,
+            hipMid = hipMid,
+            leftKnee = leftKnee,
+            leftAnkle = leftAnkle,
+            rightKnee = rightKnee,
+            rightAnkle = rightAnkle,
+            headLengthPx = finalHeadLen,
+            torsoLengthPx = torsoLenPx,
+            bodyLengthPx = bodyLengthPx,
+            chestToHeadPx = chestToHeadPx,
+            headToBodyRatio = headToBodyRatio,
+            hasFullLegs = hasFullLegs,
+            screenWidthPx = screenWidthPx,
+            screenHeightPx = screenHeightPx,
+            fps = fps,
+            timestampMs = timestampMs,
+            headVelXPxS = 0f,
+            headVelYPxS = 0f,
+            predictedHeadCenter = headCenterFinal,
+            chestToHeadDxPx = chestToHeadDxPx,
+            headTiltAngleDeg = headTiltAngleDeg,
+            posture = posture,
+            headBoxWidthPx = (finalHeadLen * 0.88f).coerceAtLeast(16f),
+            headBoxHeightPx = finalHeadLen
+        )
+    }
+
+    /**
+     * α-β Predictive Smoothing between consecutive frames:
+     * 1) Keeps skeleton & measurement rulers jitter-free at 15–30 FPS.
+     * 2) Tracks horizontal/vertical head velocity (vx, vy) and projects [predictedHeadCenter]
+     *    ahead by [leadPredictionMs] so the Head Hitbox tracks moving/crouching diagonal heads without lag!
+     */
+    fun smoothSkeleton(
+        prev: ArmlessSkeletonFrame?,
+        next: ArmlessSkeletonFrame,
+        alpha: Float = 0.58f,
+        leadPredictionMs: Int = 45
+    ): ArmlessSkeletonFrame {
+        if (prev == null) return next
+        val a = alpha.coerceIn(0.20f, 1.0f)
+        fun lerpPt(p: PosePoint?, n: PosePoint?): PosePoint? = when {
+            n == null -> null
+            p == null -> n
+            else -> PosePoint(
+                x = p.x + (n.x - p.x) * a,
+                y = p.y + (n.y - p.y) * a,
+                confidence = n.confidence
+            )
+        }
+        fun lerpReq(p: PosePoint, n: PosePoint): PosePoint = PosePoint(
+            x = p.x + (n.x - p.x) * a,
+            y = p.y + (n.y - p.y) * a,
+            confidence = n.confidence
+        )
+        fun lerpF(p: Float, n: Float): Float = p + (n - p) * a
+
+        val headLen = lerpF(prev.headLengthPx, next.headLengthPx)
+        val bodyLen = lerpF(prev.bodyLengthPx, next.bodyLengthPx)
+        val smoothHeadCenter = lerpReq(prev.headCenter, next.headCenter)
+        val smoothChest = lerpReq(prev.chestAnchor, next.chestAnchor)
+
+        // Track head velocity (px/s) for moving/strafing/crouching diagonal lead
+        val dtMs = (next.timestampMs - prev.timestampMs)
+        var vx = prev.headVelXPxS * 0.65f
+        var vy = prev.headVelYPxS * 0.65f
+        if (dtMs in 16L..260L) {
+            val dtSec = dtMs / 1000f
+            val instVx = ((next.headCenter.x - prev.headCenter.x) / dtSec).coerceIn(-1400f, 1400f)
+            val instVy = ((next.headCenter.y - prev.headCenter.y) / dtSec).coerceIn(-900f, 900f)
+            vx = prev.headVelXPxS * 0.55f + instVx * 0.45f
+            vy = prev.headVelYPxS * 0.55f + instVy * 0.45f
+        }
+
+        val leadSec = (leadPredictionMs.coerceIn(0, 95)) / 1000f
+        val maxLeadOffset = (headLen * 1.15f).coerceAtLeast(18f)
+        val leadDx = (vx * leadSec).coerceIn(-maxLeadOffset, maxLeadOffset)
+        val leadDy = (vy * leadSec).coerceIn(-maxLeadOffset * 0.65f, maxLeadOffset * 0.65f)
+        val predictedHead = PosePoint(
+            x = (smoothHeadCenter.x + leadDx).coerceIn(0f, next.screenWidthPx.toFloat()),
+            y = (smoothHeadCenter.y + leadDy).coerceIn(0f, next.screenHeightPx.toFloat()),
+            confidence = smoothHeadCenter.confidence
+        )
+
+        val chestToHeadY = (smoothChest.y - predictedHead.y).coerceAtLeast(headLen * 0.60f)
+        val chestToHeadDx = predictedHead.x - smoothChest.x
+        val tiltDeg = Math.toDegrees(
+            atan2(chestToHeadDx.toDouble(), chestToHeadY.toDouble())
+        ).toFloat().coerceIn(-48f, 48f)
+
+        val refinedPosture = when {
+            next.posture == TargetPosture.CROUCHING -> TargetPosture.CROUCHING
+            vx <= -85f || tiltDeg <= -8.5f -> TargetPosture.STRAFING_LEFT
+            vx >= 85f || tiltDeg >= 8.5f -> TargetPosture.STRAFING_RIGHT
+            else -> TargetPosture.STANDING
+        }
+
+        return next.copy(
+            headTop = lerpReq(prev.headTop, next.headTop),
+            headCenter = smoothHeadCenter,
+            chin = lerpReq(prev.chin, next.chin),
+            headRadiusPx = lerpF(prev.headRadiusPx, next.headRadiusPx),
+            neckMid = lerpReq(prev.neckMid, next.neckMid),
+            chestAnchor = smoothChest,
+            leftShoulder = lerpPt(prev.leftShoulder, next.leftShoulder),
+            rightShoulder = lerpPt(prev.rightShoulder, next.rightShoulder),
+            leftHip = lerpPt(prev.leftHip, next.leftHip),
+            rightHip = lerpPt(prev.rightHip, next.rightHip),
+            hipMid = lerpReq(prev.hipMid, next.hipMid),
+            leftKnee = lerpPt(prev.leftKnee, next.leftKnee),
+            leftAnkle = lerpPt(prev.leftAnkle, next.leftAnkle),
+            rightKnee = lerpPt(prev.rightKnee, next.rightKnee),
+            rightAnkle = lerpPt(prev.rightAnkle, next.rightAnkle),
+            headLengthPx = headLen,
+            torsoLengthPx = lerpF(prev.torsoLengthPx, next.torsoLengthPx),
+            bodyLengthPx = bodyLen,
+            chestToHeadPx = chestToHeadY,
+            headToBodyRatio = (headLen / bodyLen.coerceAtLeast(1f)).coerceIn(0.06f, 0.45f),
+            headVelXPxS = vx,
+            headVelYPxS = vy,
+            predictedHeadCenter = predictedHead,
+            chestToHeadDxPx = chestToHeadDx,
+            headTiltAngleDeg = tiltDeg,
+            posture = refinedPosture,
+            headBoxWidthPx = (headLen * 0.88f).coerceAtLeast(16f),
+            headBoxHeightPx = headLen
+        )
+    }
+
+    /**
+     * Derives the 2D Head-Lock Corridor formula directly from the measured screen skeleton:
+     *
+     * 1. Diagonal vector compensation: D_chéo = 1 / cos(|θ_chéo|) — compensates when enemy crouches or runs diagonally!
+     * 2. Anti-body-stick floor (thoát ghim thân): ΔY_min = (chest → chin + 0.14×H_đầu) × D_chéo
+     * 3. Exact head-center lock (tâm khung đầu): ΔY_đích = (chest → head_pred + 0.14×H_đầu) × D_chéo
+     * 4. Anti-overshoot ceiling (không bung đầu): ΔY_max = (chest → crown - 0.08×H_đầu) × D_chéo
+     * 5. Safe thumb corridor [S_min .. S_opt .. S_max] scales automatically for Close / Mid / Far range!
+     */
+    fun computeHeadSwipeFormula(
+        frame: ArmlessSkeletonFrame,
+        config: EngineConfig,
+        comfortDragPx: Float = 48f
+    ): HeadSwipeFormulaResult {
+        val safeScreenH = frame.screenHeightPx.coerceAtLeast(480).toFloat()
+        val safeComfort = comfortDragPx.coerceIn(22f, 110f)
+
+        // Scale screen measurements to TouchSwitch's 1220p reference height for consistent daemon tuning
+        val refScale = TouchCurveEngine.REF_LANDSCAPE_H.toFloat() / safeScreenH
+        // When crouching, body height is compressed ~25%, so compensate effective range ratio
+        val crouchScaleComp = if (frame.posture == TargetPosture.CROUCHING) 1.24f else 1.0f
+        val bodyRatio = ((frame.bodyLengthPx * crouchScaleComp) / safeScreenH).coerceIn(0.05f, 0.95f)
+        val rangeLabel = when {
+            bodyRatio >= 0.36f -> "Tầm Gần"
+            bodyRatio >= 0.19f -> "Tầm Trung"
+            else -> "Tầm Xa"
+        }
+
+        // 2D Diagonal vector length factor for tilted/crouching/strafing heads
+        val absTiltDeg = abs(frame.headTiltAngleDeg).coerceIn(0f, 45f)
+        val cosTilt = cos(Math.toRadians(absTiltDeg.toDouble())).toFloat().coerceAtLeast(0.68f)
+        val diagFactor = 1f / cosTilt
+
+        // Exact Head Hitbox Corridor in screen pixels:
+        // - minLiftPx clears neck/chin so aim never gets stuck on body ("không ghim thân")
+        // - targetLiftPx hits upper-center of the predicted head box
+        // - maxLiftPx stops just inside the head crown so aim never overshoots ("không bung khỏi đầu")
+        val chestToChin = (frame.chestAnchor.y - frame.chin.y).coerceAtLeast(frame.headLengthPx * 0.32f)
+        val chestToCrown = (frame.chestAnchor.y - frame.headTop.y).coerceAtLeast(frame.chestToHeadPx + frame.headLengthPx * 0.48f)
+
+        val minLiftPx = ((chestToChin + 0.14f * frame.headLengthPx) * diagFactor).coerceAtLeast(10f)
+        val targetLiftPx = ((frame.chestToHeadPx + 0.15f * frame.headLengthPx) * diagFactor)
+            .coerceAtLeast(minLiftPx + frame.headLengthPx * 0.28f)
+        val maxLiftPx = ((chestToCrown - 0.06f * frame.headLengthPx) * diagFactor)
+            .coerceAtLeast(targetLiftPx + frame.headLengthPx * 0.28f)
+
+        val targetLift1220 = targetLiftPx * refScale
+        val headLen1220 = frame.headLengthPx * refScale
+
+        // Evaluate current active TouchSwitch gain at the target's actual diagonal angle!
+        val activeSample = TouchCurveEngine.sampleGainCurve(
+            config = config,
+            velocityPxS = 580f,
+            angleDeg = absTiltDeg,
+            travelPx = safeComfort * 0.55f,
+            elapsedMs = 45L
+        )
+        val effGainY = activeSample.gainY.coerceAtLeast(1.0f)
+
+        // Exact Safe Thumb Swipe Window [S_min .. S_opt .. S_max] for user's current curve
+        val minSwipePx = (minLiftPx / effGainY).coerceIn(3f, safeScreenH * 0.38f)
+        val reqSwipePx = (targetLiftPx / effGainY).coerceIn(minSwipePx + 2f, safeScreenH * 0.44f)
+        val maxSwipePx = (maxLiftPx / effGainY).coerceIn(reqSwipePx + 3f, safeScreenH * 0.50f)
+        val headWindowBandPx = (maxSwipePx - minSwipePx).coerceAtLeast(4f)
+        val reqSpeedPxS = (reqSwipePx / 0.085f).coerceIn(80f, 2400f)
+
+        // Inverse-solved optimal TouchSwitch parameters so a single natural `comfortDragPx` flick
+        // breaks chest lock cleanly and brakes INSIDE the head box (zero overshoot, zero body-stick!)
+        val rangeComp = when {
+            bodyRatio >= 0.36f -> 1.24f
+            bodyRatio >= 0.19f -> 1.08f
+            else -> 0.90f
+        }
+        val rawOptGMid = (((targetLift1220 * 2.15f) / safeComfort) * rangeComp)
+            .coerceIn(2.20f, 11.50f)
+        val recGMid = round2(rawOptGMid)
+        val recCushion = round2((recGMid * 1.75f).coerceIn(4.50f, 20.00f))
+        val recSustain = round2((recGMid * 2.35f + (headLen1220 / 60f)).coerceIn(6.50f, 24.00f))
+        // Head budget capped closely to maxLift1220 so crosshair brakes inside the head crown!
+        val recHeadBudget = (maxLiftPx * refScale * 1.95f).roundToInt().toFloat().coerceIn(220f, 780f)
+        val recBreakPx = (safeComfort * 0.72f).roundToInt().toFloat().coerceIn(22f, 84f)
+        val recScopeBase = round2((recGMid * 0.82f).coerceIn(2.60f, 8.80f))
+
+        // Diagonal & Head-Box Brake calibration
+        val recTiltDeg = round2((frame.headTiltAngleDeg * 0.55f).coerceIn(-18f, 18f))
+        val recStrafeXBoost = round2((1.15f + (absTiltDeg / 35f) * 0.65f).coerceIn(1.10f, 1.95f))
+        val recBrakeRatio = round2(
+            when {
+                bodyRatio < 0.19f -> 0.86f // Far range: stronger head-box brake to prevent overshooting small head
+                bodyRatio < 0.36f -> 0.82f
+                else -> 0.76f              // Close range: let initial break punch through chest, then lock crown
+            }
+        )
+
+        val tiltSign = if (frame.headTiltAngleDeg >= 0f) "+" else ""
+        val expr = String.format(
+            Locale.US,
+            "%s · Chéo %s%.0f° → Cửa đầu %.0f–%.0fpx (chuẩn %.0fpx)",
+            frame.posture.label,
+            tiltSign,
+            frame.headTiltAngleDeg,
+            minSwipePx,
+            maxSwipePx,
+            reqSwipePx
+        )
+
+        return HeadSwipeFormulaResult(
+            targetRangeLabel = rangeLabel,
+            postureLabel = frame.posture.label,
+            headLengthPx = frame.headLengthPx,
+            torsoLengthPx = frame.torsoLengthPx,
+            bodyLengthPx = frame.bodyLengthPx,
+            chestToHeadPx = frame.chestToHeadPx,
+            chestToHeadDxPx = frame.chestToHeadDxPx,
+            headTiltAngleDeg = frame.headTiltAngleDeg,
+            targetLiftPx = targetLiftPx,
+            bodyHeightRatioPct = bodyRatio * 100f,
+            headBodyRatioPct = frame.headToBodyRatio * 100f,
+            effectiveCurrentGainY = effGainY,
+            minThumbSwipePx = minSwipePx,
+            requiredThumbSwipePx = reqSwipePx,
+            maxThumbSwipePx = maxSwipePx,
+            headWindowBandPx = headWindowBandPx,
+            requiredSwipeSpeedPxS = reqSpeedPxS,
+            comfortDragPx = safeComfort,
+            recommendedGMid = recGMid,
+            recommendedCushionGain = recCushion,
+            recommendedSustainGain = recSustain,
+            recommendedHeadBudgetPx = recHeadBudget,
+            recommendedBreakPx = recBreakPx,
+            recommendedScopeBaseGain = recScopeBase,
+            recommendedTiltDeg = recTiltDeg,
+            recommendedStrafeXBoost = recStrafeXBoost,
+            recommendedBrakeRatio = recBrakeRatio,
+            formulaExpression = expr
+        )
+    }
+
+    /**
+     * Applies the 2D screen-measured Head-Lock Corridor formula directly into TouchSwitch's EngineConfig
+     * (calibrating vertical gain, anti-overshoot head brake, and diagonal tilt/strafe tracking)
+     * while preserving all 59 daemon keys and Gloo Wall pull-down settings.
+     */
+    fun applyFormulaToConfig(
+        config: EngineConfig,
+        result: HeadSwipeFormulaResult
+    ): EngineConfig {
+        val newGainYMax = max(config.daemon.gainYMax, round2(result.recommendedSustainGain + 8.0f))
+            .coerceIn(12.0f, 38.0f)
+        val newDriveCap = max(config.driveCapMax, round2(newGainYMax + 2.0f))
+            .coerceIn(14.0f, 40.0f)
+        val enableDiagonalStrafe = abs(result.headTiltAngleDeg) >= 7f || config.strafeMode
+        return config.copy(
+            gMid = result.recommendedGMid,
+            brakeGain = round2((result.recommendedCushionGain * 0.94f).coerceIn(4.0f, 18.0f)),
+            sustainUpGain = result.recommendedSustainGain,
+            strafeMode = enableDiagonalStrafe,
+            strafeXBoost = result.recommendedStrafeXBoost,
+            driveCapMax = newDriveCap,
+            scopeConfig = config.scopeConfig.copy(
+                baseGain = result.recommendedScopeBaseGain,
+                headBudgetPx = result.recommendedHeadBudgetPx,
+                afterCap = round2((result.recommendedScopeBaseGain * 1.48f).coerceIn(3.5f, 14.0f))
+            ),
+            daemon = config.daemon.copy(
+                optDriveCap = false,
+                optSoftBrake = true,
+                tiltDeg = result.recommendedTiltDeg,
+                brakeRatio = result.recommendedBrakeRatio,
+                gainYBase = round2(result.recommendedGMid + 0.30f),
+                gainYMax = newGainYMax,
+                breakPx = result.recommendedBreakPx,
+                cushionGain = result.recommendedCushionGain,
+                sustainUpClamp = result.recommendedSustainGain,
+                headPxFar = (result.recommendedHeadBudgetPx * 0.82f).roundToInt().toFloat().coerceIn(220f, 680f),
+                headPxClose = (result.recommendedHeadBudgetPx * 1.38f).roundToInt().toFloat().coerceIn(360f, 1050f)
+            )
+        )
+    }
+
+    /**
+     * Builds an anatomical reference skeleton for the in-app interactive preview canvas.
+     * Supports simulating Close/Mid/Far scale, Crouching posture, and Diagonal Strafing head tilt!
+     */
+    fun buildPreviewSkeleton(
+        bodyScaleRatio: Float,
+        canvasW: Int = 1080,
+        canvasH: Int = 620,
+        tiltDeg: Float = 0f,
+        crouching: Boolean = false
+    ): ArmlessSkeletonFrame {
+        val baseScale = bodyScaleRatio.coerceIn(0.14f, 0.72f)
+        val effectiveScale = if (crouching) baseScale * 0.76f else baseScale
+        val bodyH = canvasH * effectiveScale
+        val headH = if (crouching) bodyH * 0.21f else bodyH * 0.145f
+        val baseCx = canvasW * 0.62f
+        val topY = (canvasH - bodyH) * (if (crouching) 0.56f else 0.48f)
+        val headCenterY = topY + headH * 0.50f
+        val chinY = topY + headH
+        val shoulderY = chinY + headH * (if (crouching) 0.16f else 0.28f)
+        val shoulderHalfW = headH * 0.92f
+        val torsoSpan = bodyH * (if (crouching) 0.24f else 0.31f)
+        val hipY = shoulderY + torsoSpan
+        val hipHalfW = headH * 0.56f
+        val kneeY = hipY + bodyH * (if (crouching) 0.15f else 0.24f)
+        val ankleY = topY + bodyH
+
+        // Apply diagonal head/upper-body lean when crouching or strafing
+        val chestYEst = shoulderY + torsoSpan * 0.28f
+        val clampedTilt = tiltDeg.coerceIn(-38f, 38f)
+        val headShiftX = tan(Math.toRadians(clampedTilt.toDouble())).toFloat() * (chestYEst - headCenterY)
+        val headX = baseCx + headShiftX
+        val shoulderX = baseCx + headShiftX * 0.35f
+
+        val rawMap = mapOf(
+            LM_NOSE to PosePoint(headX, headCenterY),
+            LM_LEFT_EYE to PosePoint(headX - headH * 0.18f, headCenterY - headH * 0.12f),
+            LM_RIGHT_EYE to PosePoint(headX + headH * 0.18f, headCenterY - headH * 0.12f),
+            LM_LEFT_EAR to PosePoint(headX - headH * 0.38f, headCenterY),
+            LM_RIGHT_EAR to PosePoint(headX + headH * 0.38f, headCenterY),
+            LM_LEFT_MOUTH to PosePoint(headX - headH * 0.16f, headCenterY + headH * 0.22f),
+            LM_RIGHT_MOUTH to PosePoint(headX + headH * 0.16f, headCenterY + headH * 0.22f),
+            LM_LEFT_SHOULDER to PosePoint(shoulderX - shoulderHalfW, shoulderY),
+            LM_RIGHT_SHOULDER to PosePoint(shoulderX + shoulderHalfW, shoulderY),
+            LM_LEFT_HIP to PosePoint(baseCx - hipHalfW, hipY),
+            LM_RIGHT_HIP to PosePoint(baseCx + hipHalfW, hipY),
+            LM_LEFT_KNEE to PosePoint(baseCx - hipHalfW * (if (crouching) 1.35f else 0.92f), kneeY),
+            LM_RIGHT_KNEE to PosePoint(baseCx + hipHalfW * (if (crouching) 1.35f else 0.92f), kneeY),
+            LM_LEFT_ANKLE to PosePoint(baseCx - hipHalfW * 1.05f, ankleY),
+            LM_RIGHT_ANKLE to PosePoint(baseCx + hipHalfW * 1.05f, ankleY)
+        )
+        return extractArmlessSkeleton(rawMap, canvasW, canvasH, fps = 30f, timestampMs = 0L)!!
+    }
+
+    private fun averagePoint(points: List<PosePoint>): PosePoint {
+        val avgX = points.map { it.x }.average().toFloat()
+        val avgY = points.map { it.y }.average().toFloat()
+        val avgC = points.map { it.confidence }.average().toFloat()
+        return PosePoint(avgX, avgY, avgC)
+    }
+
+    private fun round2(v: Float): Float = (v * 100f).roundToInt() / 100f
+}

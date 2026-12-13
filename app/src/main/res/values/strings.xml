@@ -5,7 +5,10 @@
     <string name="status_paused">TẠM DỪNG</string>
     <string name="tab_tune">Tinh chỉnh</string>
     <string name="tab_zone">Vùng bắn</string>
+    <string name="tab_pose">Quét xương</string>
     <string name="tab_export">Xuất file</string>
+    <string name="cd_pose_scan">Bật hoặc tắt quét khung xương màn hình</string>
+    <string name="cd_pick_app">Chọn ứng dụng đích</string>
     <string name="mode_core">Bản Chính</string>
     <string name="mode_custom">Tự Build</string>
     <string name="settings_title">Cài đặt giao diện &amp; trần MAX</string>

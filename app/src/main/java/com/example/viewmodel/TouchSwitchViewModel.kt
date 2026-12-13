@@ -1,6 +1,7 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,11 +20,18 @@ import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.GainSample
+import com.example.model.HeadSwipeFormulaEngine
+import com.example.model.HeadSwipeFormulaResult
+import com.example.model.InstalledAppEntry
 import com.example.model.MainTab
+import com.example.model.PoseOverlayConfig
+import com.example.model.PoseOverlayRuntimeState
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
 import com.example.model.ScopeRangePreset
+import com.example.model.ScreenPoseRuntimeBridge
+import com.example.model.SelfExclusionRect
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
 import com.example.model.UiSettings
@@ -34,6 +42,7 @@ import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
 import com.example.overlay.RootDaemonSync
 import com.example.overlay.TouchAssistAccessibilityService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +50,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -71,7 +81,9 @@ data class TouchSwitchUiState(
     val editingMaxCapKey: String? = null,
     val toastMessage: String? = null,
     val overlayRuntime: OverlayRuntimeState = OverlayRuntimeState(),
-    val daemonRootStatus: DaemonRootStatus = DaemonRootStatus()
+    val daemonRootStatus: DaemonRootStatus = DaemonRootStatus(),
+    val poseRuntime: PoseOverlayRuntimeState = PoseOverlayRuntimeState(),
+    val installedApps: List<InstalledAppEntry> = emptyList()
 )
 
 class TouchSwitchViewModel(application: Application) : AndroidViewModel(application) {
@@ -138,13 +150,117 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
+        ScreenPoseRuntimeBridge.onApplyMeasuredFormula = { result ->
+            applyMeasuredHeadFormula(result)
+        }
+
+        viewModelScope.launch {
+            ScreenPoseRuntimeBridge.state.collect { poseState ->
+                _uiState.update { it.copy(poseRuntime = poseState) }
+            }
+        }
+
         refreshAccessibilityStatus()
         refreshDaemonRootStatus()
+        loadInstalledApps()
     }
 
     override fun onCleared() {
         OverlayRuntimeBridge.onConfigMutatedFromOverlay = null
+        ScreenPoseRuntimeBridge.onApplyMeasuredFormula = null
         super.onCleared()
+    }
+
+    fun loadInstalledApps() {
+        viewModelScope.launch {
+            val apps = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val pm = app.packageManager
+                    val queryIntent = Intent(Intent.ACTION_MAIN).apply {
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                    }
+                    val resolved = pm.queryIntentActivities(queryIntent, 0)
+                    val selfPkg = app.packageName
+                    resolved.mapNotNull { info ->
+                        val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                        if (pkg == selfPkg) return@mapNotNull null
+                        val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
+                        InstalledAppEntry(packageName = pkg, label = label)
+                    }
+                        .distinctBy { it.packageName }
+                        .sortedWith(
+                            compareByDescending<InstalledAppEntry> { entry ->
+                                val p = entry.packageName.lowercase(Locale.US)
+                                when {
+                                    p.contains("freefire") || p.contains("ffvn") || p.contains("garena") -> 3
+                                    p.contains("pubg") || p.contains("cod") || p.contains("game") || p.contains("mobilelegends") -> 2
+                                    else -> 1
+                                }
+                            }.thenBy { it.label.lowercase(Locale.US) }
+                        )
+                }.getOrDefault(emptyList())
+            }
+            _uiState.update { it.copy(installedApps = apps) }
+        }
+    }
+
+    fun selectPoseTargetApp(packageName: String?, label: String) {
+        ScreenPoseRuntimeBridge.updateConfig {
+            it.copy(
+                targetPackageName = packageName,
+                targetAppLabel = label
+            )
+        }
+        appendLog("[Quét xương] Ứng dụng đích -> $label")
+        showToast("Đã chọn ứng dụng quét: $label")
+    }
+
+    fun updatePoseOverlayConfig(transform: (PoseOverlayConfig) -> PoseOverlayConfig) {
+        ScreenPoseRuntimeBridge.updateConfig(transform)
+    }
+
+    fun applySelfExclusionPreset(label: String, rect: SelfExclusionRect) {
+        ScreenPoseRuntimeBridge.updateConfig {
+            it.copy(excludeSelfPlayer = true, selfExclusion = rect.normalized())
+        }
+        appendLog("[Quét xương] Vùng loại NV chính -> $label")
+        showToast("Đã đặt vùng loại trừ NV chính: $label")
+    }
+
+    fun applyMeasuredHeadFormula(result: HeadSwipeFormulaResult) {
+        val current = _uiState.value.config
+        val updated = HeadSwipeFormulaEngine.applyFormulaToConfig(current, result)
+        val caps = _uiState.value.maxCaps.toMutableMap()
+        var capsChanged = false
+        for (spec in SliderCatalog.allSpecs) {
+            val v = updated.valueFor(spec.key)
+            val cap = caps[spec.key] ?: spec.defaultMax
+            if (v > cap) {
+                caps[spec.key] = v.coerceAtMost(spec.hardMax)
+                capsChanged = true
+            }
+        }
+        OverlayRuntimeBridge.syncConfigFromApp(updated)
+        _uiState.update {
+            it.copy(
+                config = updated,
+                maxCaps = caps,
+                conflicts = TouchCurveEngine.evaluateConflicts(updated)
+            )
+        }
+        appendLog(
+            "[Quét xương] Áp dụng công thức ${result.targetRangeLabel}: g_mid=${TouchCurveEngine.fmt(result.recommendedGMid)} · " +
+                "sấy=${TouchCurveEngine.fmt(result.recommendedSustainGain)} · budget=${result.recommendedHeadBudgetPx.toInt()}px"
+        )
+        showToast("Đã nạp công thức vuốt đầu (${result.targetRangeLabel} · g_mid ${TouchCurveEngine.fmt(result.recommendedGMid)}x)")
+        viewModelScope.launch {
+            repository.saveConfig(updated)
+            if (capsChanged) repository.saveMaxCaps(caps)
+        }
+        if (_uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && updated.daemon.autoApplyDaemonRoot) {
+            scheduleRootAutoApply(updated, "Công thức Quét xương")
+        }
     }
 
     fun selectTab(tab: MainTab) {

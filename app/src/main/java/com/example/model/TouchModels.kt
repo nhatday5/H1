@@ -23,6 +23,7 @@ enum class BackgroundStyle(val key: String, val label: String) {
 enum class MainTab(val label: String) {
     TUNE("Tinh chỉnh"),
     ZONE("Vùng nút"),
+    POSE("Quét xương"),
     EXPORT("Xuất file")
 }
 
