@@ -96,8 +96,12 @@ data class HeadSwipeFormulaResult(
     val maxThumbSwipePx: Float,
     val headWindowBandPx: Float,
     val requiredSwipeSpeedPxS: Float,
+    val oneTapSpeedPxS: Float = requiredSwipeSpeedPxS * 1.18f,
+    val sprayHoldSpeedPxS: Float = 26f,
+    val sprayStabilityScore: Int = 88,
     val comfortDragPx: Float,
     val recommendedGMid: Float,
+    val recommendedBreakBoost: Float = 1.65f,
     val recommendedCushionGain: Float,
     val recommendedSustainGain: Float,
     val recommendedHeadBudgetPx: Float,
@@ -140,6 +144,10 @@ data class SelfExclusionRect(
 }
 
 data class PoseOverlayConfig(
+    val perfProfile: PosePerfProfile = PosePerfProfile.LOW_END_LITE,
+    val zoomMode: CrosshairZoomMode = CrosshairZoomMode.STANDARD_2_2X,
+    val showZoomReticle: Boolean = true,
+    val motionSleepEnabled: Boolean = true,
     val showRulerAxis: Boolean = true,
     val showFormulaHud: Boolean = true,
     val showHeadCrosshair: Boolean = true,
@@ -157,8 +165,10 @@ data class PoseOverlayConfig(
 
 data class PoseOverlayRuntimeState(
     val isRunning: Boolean = false,
-    val statusMessage: String = "Sẵn sàng quét khung xương thời gian thực",
+    val statusMessage: String = "Sẵn sàng quét Zoom quanh tâm siêu nhẹ",
     val fps: Float = 0f,
+    val isSleepThrottled: Boolean = false,
+    val activeRoiRect: NormalizedRoiRect? = null,
     val detectionCount: Int = 0,
     val selfRejectedCount: Int = 0,
     val latestFrame: ArmlessSkeletonFrame? = null,
@@ -418,18 +428,32 @@ object HeadSwipeFormulaEngine {
     }
 
     /**
-     * α-β Predictive Smoothing between consecutive frames:
-     * 1) Keeps skeleton & measurement rulers jitter-free at 15–30 FPS.
+     * Adaptive One-Euro (1€) + Velocity-Lead Predictive Smoothing between consecutive frames:
+     * 1) Uses [oneEuroFilter] when supplied (f_c = f_min + β·|v|): eliminates far-range jitter
+     *    while keeping zero lag during sudden crouch/strafe movement!
      * 2) Tracks horizontal/vertical head velocity (vx, vy) and projects [predictedHeadCenter]
-     *    ahead by [leadPredictionMs] so the Head Hitbox tracks moving/crouching diagonal heads without lag!
+     *    ahead by [leadPredictionMs] so the Head Hitbox tracks moving/crouching diagonal heads cleanly.
      */
     fun smoothSkeleton(
         prev: ArmlessSkeletonFrame?,
         next: ArmlessSkeletonFrame,
         alpha: Float = 0.58f,
-        leadPredictionMs: Int = 45
+        leadPredictionMs: Int = 45,
+        oneEuroFilter: OneEuroSkeletonFilter? = null
     ): ArmlessSkeletonFrame {
-        if (prev == null) return next
+        if (prev == null) {
+            oneEuroFilter?.reset()
+            oneEuroFilter?.filterHeadAndTorso(
+                headCenter = next.headCenter,
+                chestAnchor = next.chestAnchor,
+                headTop = next.headTop,
+                chin = next.chin,
+                headLen = next.headLengthPx,
+                bodyLen = next.bodyLengthPx,
+                dtSec = 0.066f
+            )
+            return next
+        }
         val a = alpha.coerceIn(0.20f, 1.0f)
         fun lerpPt(p: PosePoint?, n: PosePoint?): PosePoint? = when {
             n == null -> null
@@ -447,17 +471,30 @@ object HeadSwipeFormulaEngine {
         )
         fun lerpF(p: Float, n: Float): Float = p + (n - p) * a
 
-        val headLen = lerpF(prev.headLengthPx, next.headLengthPx)
-        val bodyLen = lerpF(prev.bodyLengthPx, next.bodyLengthPx)
-        val smoothHeadCenter = lerpReq(prev.headCenter, next.headCenter)
-        val smoothChest = lerpReq(prev.chestAnchor, next.chestAnchor)
+        val dtMs = (next.timestampMs - prev.timestampMs)
+        val dtSec = if (dtMs in 16L..350L) dtMs / 1000f else 0.066f
+
+        val filteredCore = oneEuroFilter?.filterHeadAndTorso(
+            headCenter = next.headCenter,
+            chestAnchor = next.chestAnchor,
+            headTop = next.headTop,
+            chin = next.chin,
+            headLen = next.headLengthPx,
+            bodyLen = next.bodyLengthPx,
+            dtSec = dtSec
+        )
+
+        val headLen = filteredCore?.headLengthPx ?: lerpF(prev.headLengthPx, next.headLengthPx)
+        val bodyLen = filteredCore?.bodyLengthPx ?: lerpF(prev.bodyLengthPx, next.bodyLengthPx)
+        val smoothHeadCenter = filteredCore?.headCenter ?: lerpReq(prev.headCenter, next.headCenter)
+        val smoothChest = filteredCore?.chestAnchor ?: lerpReq(prev.chestAnchor, next.chestAnchor)
+        val smoothHeadTop = filteredCore?.headTop ?: lerpReq(prev.headTop, next.headTop)
+        val smoothChin = filteredCore?.chin ?: lerpReq(prev.chin, next.chin)
 
         // Track head velocity (px/s) for moving/strafing/crouching diagonal lead
-        val dtMs = (next.timestampMs - prev.timestampMs)
         var vx = prev.headVelXPxS * 0.65f
         var vy = prev.headVelYPxS * 0.65f
         if (dtMs in 16L..260L) {
-            val dtSec = dtMs / 1000f
             val instVx = ((next.headCenter.x - prev.headCenter.x) / dtSec).coerceIn(-1400f, 1400f)
             val instVy = ((next.headCenter.y - prev.headCenter.y) / dtSec).coerceIn(-900f, 900f)
             vx = prev.headVelXPxS * 0.55f + instVx * 0.45f
@@ -488,10 +525,10 @@ object HeadSwipeFormulaEngine {
         }
 
         return next.copy(
-            headTop = lerpReq(prev.headTop, next.headTop),
+            headTop = smoothHeadTop,
             headCenter = smoothHeadCenter,
-            chin = lerpReq(prev.chin, next.chin),
-            headRadiusPx = lerpF(prev.headRadiusPx, next.headRadiusPx),
+            chin = smoothChin,
+            headRadiusPx = headLen * 0.46f,
             neckMid = lerpReq(prev.neckMid, next.neckMid),
             chestAnchor = smoothChest,
             leftShoulder = lerpPt(prev.leftShoulder, next.leftShoulder),
@@ -520,13 +557,14 @@ object HeadSwipeFormulaEngine {
     }
 
     /**
-     * Derives the 2D Head-Lock Corridor formula directly from the measured screen skeleton:
+     * Dual-Phase 2D Head-Lock Corridor Formula (Balanced for BOTH 1-Tap Flick & SMG Spray):
      *
-     * 1. Diagonal vector compensation: D_chéo = 1 / cos(|θ_chéo|) — compensates when enemy crouches or runs diagonally!
-     * 2. Anti-body-stick floor (thoát ghim thân): ΔY_min = (chest → chin + 0.14×H_đầu) × D_chéo
-     * 3. Exact head-center lock (tâm khung đầu): ΔY_đích = (chest → head_pred + 0.14×H_đầu) × D_chéo
-     * 4. Anti-overshoot ceiling (không bung đầu): ΔY_max = (chest → crown - 0.08×H_đầu) × D_chéo
-     * 5. Safe thumb corridor [S_min .. S_opt .. S_max] scales automatically for Close / Mid / Far range!
+     * - Phase 1 (1-Tap Ballistic Snap): Diagonal vector compensation D(θ) = 1/cos(|θ|),
+     *   Anti-Body-Stick floor (S_min), Head-Center target (S_1tap), Anti-Overshoot crown cap (S_max),
+     *   and sharp break_boost + brake_ratio so single shots land dead-center inside the head box.
+     * - Phase 2 (Continuous SMG Spray — Bullet #2+): Computes steady micro-climb speed V_sấy (px/s),
+     *   sustain_up_gain, and cushion_gain proportional to head height H_đầu so bullets #2–#8 stay pinned
+     *   inside the head box without dropping back to chest or flying above the crown.
      */
     fun computeHeadSwipeFormula(
         frame: ArmlessSkeletonFrame,
@@ -536,9 +574,7 @@ object HeadSwipeFormulaEngine {
         val safeScreenH = frame.screenHeightPx.coerceAtLeast(480).toFloat()
         val safeComfort = comfortDragPx.coerceIn(22f, 110f)
 
-        // Scale screen measurements to TouchSwitch's 1220p reference height for consistent daemon tuning
         val refScale = TouchCurveEngine.REF_LANDSCAPE_H.toFloat() / safeScreenH
-        // When crouching, body height is compressed ~25%, so compensate effective range ratio
         val crouchScaleComp = if (frame.posture == TargetPosture.CROUCHING) 1.24f else 1.0f
         val bodyRatio = ((frame.bodyLengthPx * crouchScaleComp) / safeScreenH).coerceIn(0.05f, 0.95f)
         val rangeLabel = when {
@@ -547,15 +583,10 @@ object HeadSwipeFormulaEngine {
             else -> "Tầm Xa"
         }
 
-        // 2D Diagonal vector length factor for tilted/crouching/strafing heads
         val absTiltDeg = abs(frame.headTiltAngleDeg).coerceIn(0f, 45f)
         val cosTilt = cos(Math.toRadians(absTiltDeg.toDouble())).toFloat().coerceAtLeast(0.68f)
         val diagFactor = 1f / cosTilt
 
-        // Exact Head Hitbox Corridor in screen pixels:
-        // - minLiftPx clears neck/chin so aim never gets stuck on body ("không ghim thân")
-        // - targetLiftPx hits upper-center of the predicted head box
-        // - maxLiftPx stops just inside the head crown so aim never overshoots ("không bung khỏi đầu")
         val chestToChin = (frame.chestAnchor.y - frame.chin.y).coerceAtLeast(frame.headLengthPx * 0.32f)
         val chestToCrown = (frame.chestAnchor.y - frame.headTop.y).coerceAtLeast(frame.chestToHeadPx + frame.headLengthPx * 0.48f)
 
@@ -568,7 +599,6 @@ object HeadSwipeFormulaEngine {
         val targetLift1220 = targetLiftPx * refScale
         val headLen1220 = frame.headLengthPx * refScale
 
-        // Evaluate current active TouchSwitch gain at the target's actual diagonal angle!
         val activeSample = TouchCurveEngine.sampleGainCurve(
             config = config,
             velocityPxS = 580f,
@@ -578,15 +608,18 @@ object HeadSwipeFormulaEngine {
         )
         val effGainY = activeSample.gainY.coerceAtLeast(1.0f)
 
-        // Exact Safe Thumb Swipe Window [S_min .. S_opt .. S_max] for user's current curve
+        // Phase 1 (1-Tap): Exact Safe Thumb Swipe Window [S_min .. S_opt .. S_max]
         val minSwipePx = (minLiftPx / effGainY).coerceIn(3f, safeScreenH * 0.38f)
         val reqSwipePx = (targetLiftPx / effGainY).coerceIn(minSwipePx + 2f, safeScreenH * 0.44f)
         val maxSwipePx = (maxLiftPx / effGainY).coerceIn(reqSwipePx + 3f, safeScreenH * 0.50f)
         val headWindowBandPx = (maxSwipePx - minSwipePx).coerceAtLeast(4f)
         val reqSpeedPxS = (reqSwipePx / 0.085f).coerceIn(80f, 2400f)
+        val oneTapSpeedPxS = (reqSwipePx / 0.068f).coerceIn(110f, 2800f)
 
-        // Inverse-solved optimal TouchSwitch parameters so a single natural `comfortDragPx` flick
-        // breaks chest lock cleanly and brakes INSIDE the head box (zero overshoot, zero body-stick!)
+        // Phase 2 (SMG Continuous Spray): Steady micro-climb speed after hitting the head window
+        // Scales gently with range so bullets #2–#8 counter recoil drop without escaping the head crown
+        val sprayHoldSpeedPxS = ((headWindowBandPx * 1.45f) + (bodyRatio * 42f)).coerceIn(12f, 95f)
+
         val rangeComp = when {
             bodyRatio >= 0.36f -> 1.24f
             bodyRatio >= 0.19f -> 1.08f
@@ -595,34 +628,44 @@ object HeadSwipeFormulaEngine {
         val rawOptGMid = (((targetLift1220 * 2.15f) / safeComfort) * rangeComp)
             .coerceIn(2.20f, 11.50f)
         val recGMid = round2(rawOptGMid)
-        val recCushion = round2((recGMid * 1.75f).coerceIn(4.50f, 20.00f))
-        val recSustain = round2((recGMid * 2.35f + (headLen1220 / 60f)).coerceIn(6.50f, 24.00f))
-        // Head budget capped closely to maxLift1220 so crosshair brakes inside the head crown!
+        val recBreakBoost = round2(
+            when {
+                bodyRatio >= 0.36f -> 2.10f // Close: punch chest aim-assist cleanly on 1-tap
+                bodyRatio >= 0.19f -> 1.78f // Mid: balanced 1-tap + SMG burst
+                else -> 1.45f               // Far: crisp controlled micro-flick without overshoot
+            }
+        )
+        val recCushion = round2((recGMid * 1.80f).coerceIn(4.80f, 20.00f))
+        val recSustain = round2((recGMid * 2.40f + (headLen1220 / 55f)).coerceIn(7.00f, 24.00f))
         val recHeadBudget = (maxLiftPx * refScale * 1.95f).roundToInt().toFloat().coerceIn(220f, 780f)
-        val recBreakPx = (safeComfort * 0.72f).roundToInt().toFloat().coerceIn(22f, 84f)
+        val recBreakPx = (safeComfort * 0.70f).roundToInt().toFloat().coerceIn(22f, 82f)
         val recScopeBase = round2((recGMid * 0.82f).coerceIn(2.60f, 8.80f))
 
-        // Diagonal & Head-Box Brake calibration
         val recTiltDeg = round2((frame.headTiltAngleDeg * 0.55f).coerceIn(-18f, 18f))
         val recStrafeXBoost = round2((1.15f + (absTiltDeg / 35f) * 0.65f).coerceIn(1.10f, 1.95f))
         val recBrakeRatio = round2(
             when {
-                bodyRatio < 0.19f -> 0.86f // Far range: stronger head-box brake to prevent overshooting small head
+                bodyRatio < 0.19f -> 0.86f
                 bodyRatio < 0.36f -> 0.82f
-                else -> 0.76f              // Close range: let initial break punch through chest, then lock crown
+                else -> 0.76f
             }
         )
+
+        // Stability index [65..99] reflecting how generous the Head-Lock corridor is at current range/tilt
+        val stabilityScore = (96f - absTiltDeg * 0.45f - (if (bodyRatio < 0.18f) 10f else 0f))
+            .roundToInt()
+            .coerceIn(65, 99)
 
         val tiltSign = if (frame.headTiltAngleDeg >= 0f) "+" else ""
         val expr = String.format(
             Locale.US,
-            "%s · Chéo %s%.0f° → Cửa đầu %.0f–%.0fpx (chuẩn %.0fpx)",
+            "%s · Chéo %s%.0f° → 1-Tap %.0f–%.0fpx · Sấy +%.0fpx/s",
             frame.posture.label,
             tiltSign,
             frame.headTiltAngleDeg,
             minSwipePx,
             maxSwipePx,
-            reqSwipePx
+            sprayHoldSpeedPxS
         )
 
         return HeadSwipeFormulaResult(
@@ -643,8 +686,12 @@ object HeadSwipeFormulaEngine {
             maxThumbSwipePx = maxSwipePx,
             headWindowBandPx = headWindowBandPx,
             requiredSwipeSpeedPxS = reqSpeedPxS,
+            oneTapSpeedPxS = oneTapSpeedPxS,
+            sprayHoldSpeedPxS = sprayHoldSpeedPxS,
+            sprayStabilityScore = stabilityScore,
             comfortDragPx = safeComfort,
             recommendedGMid = recGMid,
+            recommendedBreakBoost = recBreakBoost,
             recommendedCushionGain = recCushion,
             recommendedSustainGain = recSustain,
             recommendedHeadBudgetPx = recHeadBudget,
@@ -658,9 +705,8 @@ object HeadSwipeFormulaEngine {
     }
 
     /**
-     * Applies the 2D screen-measured Head-Lock Corridor formula directly into TouchSwitch's EngineConfig
-     * (calibrating vertical gain, anti-overshoot head brake, and diagonal tilt/strafe tracking)
-     * while preserving all 59 daemon keys and Gloo Wall pull-down settings.
+     * Applies the Dual-Phase Balanced formula (Phase 1: 1-Tap Snap + Phase 2: SMG Bullet #2+ Spray)
+     * directly into TouchSwitch's EngineConfig while preserving all 59 daemon keys and Gloo settings.
      */
     fun applyFormulaToConfig(
         config: EngineConfig,
@@ -673,6 +719,7 @@ object HeadSwipeFormulaEngine {
         val enableDiagonalStrafe = abs(result.headTiltAngleDeg) >= 7f || config.strafeMode
         return config.copy(
             gMid = result.recommendedGMid,
+            breakBoost = result.recommendedBreakBoost,
             brakeGain = round2((result.recommendedCushionGain * 0.94f).coerceIn(4.0f, 18.0f)),
             sustainUpGain = result.recommendedSustainGain,
             strafeMode = enableDiagonalStrafe,

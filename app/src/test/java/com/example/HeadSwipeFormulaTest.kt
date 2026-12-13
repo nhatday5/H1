@@ -158,6 +158,98 @@ class HeadSwipeFormulaTest {
         assertEquals(com.example.model.TargetPosture.STRAFING_RIGHT, smoothed.posture)
     }
 
+    @Test
+    fun foveaCrosshairZoomUnprojectsAccuratelyAndMagnifiesDistantTargets() {
+        val selfEx = SelfExclusionRect()
+        val wide = com.example.model.FoveaRoiCalculator.computeRoi(
+            zoomMode = com.example.model.CrosshairZoomMode.WIDE_1_6X,
+            isLandscape = true,
+            selfExclusion = selfEx
+        )
+        val standard = com.example.model.FoveaRoiCalculator.computeRoi(
+            zoomMode = com.example.model.CrosshairZoomMode.STANDARD_2_2X,
+            isLandscape = true,
+            selfExclusion = selfEx
+        )
+        val sniper = com.example.model.FoveaRoiCalculator.computeRoi(
+            zoomMode = com.example.model.CrosshairZoomMode.SNIPER_3_0X,
+            isLandscape = true,
+            selfExclusion = selfEx
+        )
+        val fallback = com.example.model.FoveaRoiCalculator.computeRoi(
+            zoomMode = com.example.model.CrosshairZoomMode.STANDARD_2_2X,
+            isLandscape = true,
+            selfExclusion = selfEx,
+            useWideFallback = true
+        )
+
+        assertTrue("3.0x zoom ROI must be narrower than 2.2x", sniper.width < standard.width)
+        assertTrue("2.2x zoom ROI must be narrower than 1.6x", standard.width < wide.width)
+        assertTrue("Fallback ROI must be marked wide fallback and span horizon", fallback.isWideFallback && fallback.width > 0.85f)
+
+        // Exact center of 256x256 ROI bitmap must unproject to exact center of the normalized ROI on screen
+        val (sx, sy) = standard.unprojectToScreen(
+            roiX = 128f,
+            roiY = 128f,
+            roiBmpW = 256,
+            roiBmpH = 256,
+            screenW = 2400,
+            screenH = 1080
+        )
+        val expectedX = ((standard.left + standard.right) * 0.5f) * 2400f
+        val expectedY = ((standard.top + standard.bottom) * 0.5f) * 1080f
+        assertEquals(expectedX, sx, 0.5f)
+        assertEquals(expectedY, sy, 0.5f)
+    }
+
+    @Test
+    fun oneEuroFilterDampsStationaryJitterWhileTrackingFastStrafes() {
+        val filter = com.example.model.OneEuroFilter1D(minCutoffHz = 1.25f, beta = 0.009f)
+        val dt = 0.07f // ~14 FPS low-end cadence
+
+        // Warm-up at x = 1200 with +/- 4px stationary sensor noise
+        var maxDeviation = 0f
+        filter.filter(1200f, dt)
+        val jitterSamples = listOf(1204f, 1196f, 1204f, 1196f, 1204f, 1196f)
+        for (sample in jitterSamples) {
+            val out = filter.filter(sample, dt)
+            maxDeviation = kotlin.math.max(maxDeviation, kotlin.math.abs(out - 1200f))
+        }
+        assertTrue("Stationary +/-4px jitter must be damped significantly (was $maxDeviation)", maxDeviation < 2.2f)
+
+        // Sudden fast strafe jump (+90px across 3 frames) must open cutoff quickly without lagging behind
+        var lastFast = 1200f
+        for (step in 1..4) {
+            lastFast = filter.filter(1200f + step * 35f, dt)
+        }
+        assertTrue("Fast strafe tracking must stay responsive (got $lastFast vs target 1340)", lastFast > 1295f)
+    }
+
+    @Test
+    fun dualPhaseFormulaBalancesOneTapSnapAndSmgSprayHoldAcrossRanges() {
+        val cfg = EngineConfig()
+        val closeSk = HeadSwipeFormulaEngine.buildPreviewSkeleton(bodyScaleRatio = 0.46f)
+        val midSk = HeadSwipeFormulaEngine.buildPreviewSkeleton(bodyScaleRatio = 0.27f)
+        val farSk = HeadSwipeFormulaEngine.buildPreviewSkeleton(bodyScaleRatio = 0.15f)
+
+        val closeFm = HeadSwipeFormulaEngine.computeHeadSwipeFormula(closeSk, cfg, comfortDragPx = 48f)
+        val midFm = HeadSwipeFormulaEngine.computeHeadSwipeFormula(midSk, cfg, comfortDragPx = 48f)
+        val farFm = HeadSwipeFormulaEngine.computeHeadSwipeFormula(farSk, cfg, comfortDragPx = 48f)
+
+        listOf(closeFm, midFm, farFm).forEach { fm ->
+            assertTrue("1-Tap speed must exceed base swipe speed", fm.oneTapSpeedPxS > fm.requiredSwipeSpeedPxS)
+            assertTrue("SMG spray hold speed must stay within physical thumb band", fm.sprayHoldSpeedPxS in 12f..95f)
+            assertTrue("SMG stability score must be in 60..99%", fm.sprayStabilityScore in 60..99)
+        }
+        assertTrue("Close-range 1-Tap break boost must exceed mid-range", closeFm.recommendedBreakBoost >= midFm.recommendedBreakBoost)
+        assertTrue("Mid-range 1-Tap break boost must exceed far-range", midFm.recommendedBreakBoost >= farFm.recommendedBreakBoost)
+
+        val applied = HeadSwipeFormulaEngine.applyFormulaToConfig(cfg, midFm)
+        assertEquals(midFm.recommendedBreakBoost, applied.breakBoost, 0.001f)
+        assertEquals(midFm.recommendedSustainGain, applied.sustainUpGain, 0.001f)
+        assertTrue(applied.daemon.optSoftBrake)
+    }
+
     private fun buildCharacterLandmarks(cx: Float, headY: Float, bodyH: Float): Map<Int, PosePoint> {
         val headH = bodyH * 0.145f
         val shoulderY = headY + headH * 0.80f

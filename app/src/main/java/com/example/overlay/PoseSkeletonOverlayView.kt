@@ -11,6 +11,7 @@ import android.view.View
 import com.example.model.ArmlessSkeletonFrame
 import com.example.model.FireZoneConfig
 import com.example.model.HeadSwipeFormulaResult
+import com.example.model.NormalizedRoiRect
 import com.example.model.PoseOverlayConfig
 import com.example.model.PosePoint
 import java.util.Locale
@@ -40,6 +41,9 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
 
     @Volatile
     private var fireZone: FireZoneConfig = FireZoneConfig()
+
+    @Volatile
+    private var activeRoiRect: NormalizedRoiRect? = null
 
     @Volatile
     private var statusText: String = "Đang quét khung xương..."
@@ -197,6 +201,19 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
     }
 
+    private val zoomReticlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(120, 56, 189, 248)
+        style = Paint.Style.STROKE
+        strokeWidth = dp(1.4f)
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    private val sprayHoldRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(190, 245, 158, 11)
+        style = Paint.Style.STROKE
+        strokeWidth = dp(2.2f)
+    }
+
     private val tempRect = RectF()
 
     fun updateState(
@@ -204,6 +221,7 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         newFormula: HeadSwipeFormulaResult?,
         newConfig: PoseOverlayConfig,
         newFireZone: FireZoneConfig = fireZone,
+        newRoiRect: NormalizedRoiRect? = activeRoiRect,
         newStatus: String,
         fps: Float
     ) {
@@ -211,6 +229,7 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         formula = newFormula
         config = newConfig
         fireZone = newFireZone
+        activeRoiRect = newRoiRect
         statusText = newStatus
         liveFps = fps
         postInvalidateOnAnimation()
@@ -221,9 +240,13 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         val cfg = config
         val sk = frame
         val fm = formula
+        val roi = activeRoiRect
 
         if (cfg.excludeSelfPlayer && cfg.showSelfExclusionBox && width > height) {
             drawSelfExclusionZone(canvas, cfg)
+        }
+        if (cfg.showZoomReticle && roi != null && !roi.isWideFallback && width > height) {
+            drawFoveaZoomReticle(canvas, roi, cfg)
         }
         if (sk != null) {
             drawArmlessSkeleton(canvas, sk, cfg)
@@ -237,6 +260,30 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         if (cfg.showFormulaHud) {
             drawFormulaHud(canvas, sk, fm)
         }
+    }
+
+    private fun drawFoveaZoomReticle(canvas: Canvas, roi: NormalizedRoiRect, cfg: PoseOverlayConfig) {
+        val l = roi.left * width
+        val t = roi.top * height
+        val r = roi.right * width
+        val b = roi.bottom * height
+        val arm = dp(14f)
+        // Minimal 4-corner bracket reticle so user sees the magnified Fovea scan box without clutter
+        canvas.drawLine(l, t, l + arm, t, zoomReticlePaint)
+        canvas.drawLine(l, t, l, t + arm, zoomReticlePaint)
+        canvas.drawLine(r, t, r - arm, t, zoomReticlePaint)
+        canvas.drawLine(r, t, r, t + arm, zoomReticlePaint)
+        canvas.drawLine(l, b, l + arm, b, zoomReticlePaint)
+        canvas.drawLine(l, b, l, b - arm, zoomReticlePaint)
+        canvas.drawLine(r, b, r - arm, b, zoomReticlePaint)
+        canvas.drawLine(r, b, r, b - arm, zoomReticlePaint)
+        drawTagPill(
+            canvas = canvas,
+            text = "ZOOM ${cfg.zoomMode.label}",
+            anchorX = l + dp(4f),
+            centerY = (t - dp(10f)).coerceAtLeast(dp(14f)),
+            accentColor = Color.parseColor("#38BDF8")
+        )
     }
 
     private fun drawSelfExclusionZone(canvas: Canvas, cfg: PoseOverlayConfig) {
@@ -479,7 +526,8 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         // 2) Glowing Head-Lock safe landing window (S_min -> S_max)
         canvas.drawLine(minX, minY, maxX, maxY, guideHeadBandPaint)
 
-        // 3) Optimal head-center dot inside the green band
+        // 3) Optimal 1-Tap head-center dot + SMG Spray hold ring inside the green band
+        canvas.drawCircle(optX, optY, dp(8.5f), sprayHoldRingPaint)
         canvas.drawCircle(optX, optY, dp(4.5f), headRingPaint)
         canvas.drawCircle(optX, optY, dp(2.2f), jointFillPaint)
 
@@ -495,16 +543,17 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
 
         val tag = String.format(
             Locale.US,
-            "%s %.0f–%.0fpx (%+.0f°)",
-            if (abs(fm.headTiltAngleDeg) >= 7f) "Chéo" else "Đầu",
+            "%s %.0f–%.0fpx · Sấy +%.0f (%+.0f°)",
+            if (abs(fm.headTiltAngleDeg) >= 7f) "Chéo" else "1-Tap",
             fm.minThumbSwipePx,
             fm.maxThumbSwipePx,
+            fm.sprayHoldSpeedPxS,
             fm.headTiltAngleDeg
         )
         drawTagPill(
             canvas = canvas,
             text = tag,
-            anchorX = maxX - dp(44f),
+            anchorX = maxX - dp(62f),
             centerY = (maxY - dp(15f)).coerceAtLeast(dp(16f)),
             accentColor = Color.parseColor("#34D399")
         )
@@ -519,24 +568,27 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         val padY = dp(7f)
         val left = dp(12f)
         val top = dp(34f)
+        val cfg = config
 
         val line1 = if (sk != null && fm != null) {
             String.format(
                 Locale.US,
-                "KHÓA VÙNG ĐẦU · %s · %s · %.0f FPS",
+                "ZOOM %s · %s · %s · %.0f FPS",
+                cfg.zoomMode.label,
                 fm.targetRangeLabel,
                 fm.postureLabel,
                 liveFps
             )
         } else {
-            String.format(Locale.US, "QUÉT XƯƠNG LIVE · %.0f FPS", liveFps)
+            String.format(Locale.US, "ZOOM %s · %s · %.0f FPS", cfg.zoomMode.label, cfg.perfProfile.label, liveFps)
         }
         val line2 = if (fm != null) {
             String.format(
                 Locale.US,
-                "Đầu %.0fpx · Thân %.0fpx · Chéo %+.0f°",
-                fm.headLengthPx,
-                fm.bodyLengthPx,
+                "1-Tap: %.0f–%.0fpx (%.0fpx/s) · Chéo %+.0f°",
+                fm.minThumbSwipePx,
+                fm.maxThumbSwipePx,
+                fm.oneTapSpeedPxS,
                 fm.headTiltAngleDeg
             )
         } else {
@@ -545,14 +597,13 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         val line3 = if (fm != null) {
             String.format(
                 Locale.US,
-                "Cửa đầu: %.0f–%.0fpx (chuẩn %.0fpx) · g_mid %.2fx",
-                fm.minThumbSwipePx,
-                fm.maxThumbSwipePx,
-                fm.requiredThumbSwipePx,
-                fm.recommendedGMid
+                "Sấy 2+: +%.0fpx/s · g_mid %.2fx · Phanh %.2f",
+                fm.sprayHoldSpeedPxS,
+                fm.recommendedGMid,
+                fm.recommendedBrakeRatio
             )
         } else {
-            "Chỉ hiện Đầu · Thân · Chân (bỏ tay & NV chính)"
+            "Đầu–Thân–Chân · One-Euro 1€ · Bỏ NV chính"
         }
 
         val maxTextW = maxOf(

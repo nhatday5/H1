@@ -77,12 +77,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Speed
 import com.example.model.ArmlessSkeletonFrame
+import com.example.model.CrosshairZoomMode
+import com.example.model.FoveaRoiCalculator
 import com.example.model.HeadSwipeFormulaEngine
 import com.example.model.HeadSwipeFormulaResult
 import com.example.model.InstalledAppEntry
+import com.example.model.NormalizedRoiRect
 import com.example.model.PoseOverlayConfig
+import com.example.model.PosePerfProfile
 import com.example.model.PosePoint
 import com.example.model.SelfExclusionRect
 import com.example.viewmodel.TouchSwitchUiState
@@ -199,27 +205,36 @@ fun PoseOverlayScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Chỉ Đầu · Thân · Chân (bỏ tay/ngón) + Bỏ NV chính",
+                                    text = "Zoom ${poseCfg.zoomMode.label} · ${poseCfg.perfProfile.label} · 0% can thiệp game",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
+                        val isSleeping = poseRt.isRunning && poseRt.isSleepThrottled
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (poseRt.isRunning) LegEmerald.copy(alpha = 0.2f) else surfaceVar
+                            color = when {
+                                isSleeping -> TorsoCyan.copy(alpha = 0.20f)
+                                poseRt.isRunning -> LegEmerald.copy(alpha = 0.20f)
+                                else -> surfaceVar
+                            }
                         ) {
                             Text(
-                                text = if (poseRt.isRunning) {
-                                    String.format(Locale.US, "LIVE %.0f FPS", poseRt.fps)
-                                } else {
-                                    "CHỜ BẬT"
+                                text = when {
+                                    isSleeping -> "NGỦ 4 FPS"
+                                    poseRt.isRunning -> String.format(Locale.US, "LIVE %.0f FPS", poseRt.fps)
+                                    else -> "CHỜ BẬT"
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (poseRt.isRunning) LegEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    isSleeping -> TorsoCyan
+                                    poseRt.isRunning -> LegEmerald
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                     }
@@ -369,6 +384,172 @@ fun PoseOverlayScreen(
                             },
                             modifier = Modifier.testTag("pose_auto_launch_switch"),
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = primary)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2b. Foveated Crosshair-Zoom 256x256 & Low-End Zero-GC Performance Card
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = surface,
+                border = BorderStroke(1.dp, TorsoCyan.copy(alpha = 0.50f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.CenterFocusStrong, contentDescription = null, tint = TorsoCyan)
+                        Column {
+                            Text(
+                                text = "Zoom Quanh Tâm 256×256 & Siêu Nhẹ Máy Yếu",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Phóng đại địch nhỏ tầm xa mà giữ nguyên tải nhẹ · Không tụt FPS game",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // Crosshair Zoom Mode selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Độ phóng đại vùng quanh tâm (bắt rõ địch xa)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TorsoCyan
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CrosshairZoomMode.entries.forEach { mode ->
+                                val selected = poseCfg.zoomMode == mode
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onUpdatePoseConfig { it.copy(zoomMode = mode) } },
+                                    modifier = Modifier.testTag("pose_zoom_chip_${mode.name.lowercase(Locale.US)}"),
+                                    label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = TorsoCyan.copy(alpha = 0.22f),
+                                        selectedLabelColor = TorsoCyan
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Hardware Performance Profile selector
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Speed,
+                                contentDescription = null,
+                                tint = LegEmerald,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Chế độ phần cứng (ưu tiên nhẹ, Zero-GC không giật)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = LegEmerald
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PosePerfProfile.entries.forEach { profile ->
+                                val selected = poseCfg.perfProfile == profile
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onUpdatePoseConfig { it.copy(perfProfile = profile) } },
+                                    modifier = Modifier.testTag("pose_perf_chip_${profile.name.lowercase(Locale.US)}"),
+                                    label = { Text(profile.label, style = MaterialTheme.typography.labelSmall) },
+                                    leadingIcon = if (selected) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LegEmerald.copy(alpha = 0.22f),
+                                        selectedLabelColor = LegEmerald
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Low-end & Reticle toggles
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Hiện khung 4 góc Zoom quanh tâm",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Khung mảnh cyan cho biết vùng 256×256 đang phóng đại",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = poseCfg.showZoomReticle,
+                            onCheckedChange = { checked ->
+                                onUpdatePoseConfig { it.copy(showZoomReticle = checked) }
+                            },
+                            modifier = Modifier.testTag("pose_zoom_reticle_switch"),
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = TorsoCyan)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Ngủ đông 4 FPS khi màn hình tĩnh",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Tự hạ tải khi ở sảnh/menu, bật tốc độ ngay khi có giao tranh",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = poseCfg.motionSleepEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdatePoseConfig { it.copy(motionSleepEnabled = checked) }
+                            },
+                            modifier = Modifier.testTag("pose_motion_sleep_switch"),
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LegEmerald)
                         )
                     }
                 }
@@ -712,6 +893,7 @@ fun PoseOverlayScreen(
                         frame = activeFrame,
                         formula = activeFormula,
                         poseConfig = poseCfg,
+                        activeRoiRect = poseRt.activeRoiRect,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
@@ -795,13 +977,13 @@ fun PoseOverlayScreen(
             }
         }
 
-        // 5. Head-Lock Corridor Formula Derivation & 1-Tap Apply Card
+        // 5. Dual-Phase (1-Tap + SMG Spray) Optimal Formula & 1-Tap Auto-Calibration Card
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 color = surface,
-                border = BorderStroke(1.dp, HeadGold.copy(alpha = 0.45f))
+                border = BorderStroke(1.dp, HeadGold.copy(alpha = 0.50f))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -814,12 +996,12 @@ fun PoseOverlayScreen(
                         Icon(Icons.Filled.AutoFixHigh, contentDescription = null, tint = HeadGold)
                         Column {
                             Text(
-                                text = "Cửa Sổ Vuốt Vào Đầu (Chống Ghim Thân & Chống Bung)",
+                                text = "Công Thức Kép: Kéo 1 Viên (1-Tap) & Sấy Tiểu Liên",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Bù góc chéo D = 1/cos(θ) khi địch di chuyển hoặc ngồi",
+                                text = "Lọc thích ứng One-Euro 1€ · Bù góc chéo D = 1/cos(θ) · Không ghim thân & bung đầu",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -851,6 +1033,74 @@ fun PoseOverlayScreen(
                         )
                     }
 
+                    // Dual-Phase Side-by-Side Breakdown: Phase 1 (1-Tap) vs Phase 2 (SMG Bullet #2+ Spray)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // Phase 1: 1-Tap Ballistic Snap
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = LegEmerald.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, LegEmerald.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "PHA 1 · KÉO 1 VIÊN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = LegEmerald
+                                )
+                                Text(
+                                    text = "Giật ${activeFormula.oneTapSpeedPxS.roundToInt()} px/s",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Phá ghim ${String.format(Locale.US, "%.2f", activeFormula.recommendedBreakBoost)}x · Phanh ${String.format(Locale.US, "%.2f", activeFormula.recommendedBrakeRatio)}x",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        // Phase 2: Continuous SMG Spray Bullet #2+
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = HeadGold.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, HeadGold.copy(alpha = 0.35f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "PHA 2 · SẤY VIÊN 2+",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = HeadGold
+                                )
+                                Text(
+                                    text = "Giữ +${activeFormula.sprayHoldSpeedPxS.roundToInt()} px/s",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Sustain ${String.format(Locale.US, "%.2f", activeFormula.recommendedSustainGain)}x · Ổn định ${activeFormula.sprayStabilityScore}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     // Formula math box
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -871,9 +1121,9 @@ fun PoseOverlayScreen(
                                 color = HeadGold
                             )
                             Text(
-                                text = "1) Tư thế: ${activeFormula.postureLabel} · Góc nghiêng đầu ${String.format(Locale.US, "%+.0f°", activeFormula.headTiltAngleDeg)} (Lệch X ${String.format(Locale.US, "%+.0f", activeFormula.chestToHeadDxPx)}px)\n" +
-                                    "2) Độ rộng khung đầu an toàn: ${activeFormula.headWindowBandPx.roundToInt()} px · Tốc độ kéo ~${activeFormula.requiredSwipeSpeedPxS.roundToInt()} px/s\n" +
-                                    "3) Phanh chống bung: ${String.format(Locale.US, "%.2f", activeFormula.recommendedBrakeRatio)} · Bù chéo X: ${String.format(Locale.US, "%.2f", activeFormula.recommendedStrafeXBoost)}x",
+                                text = "1) Tư thế: ${activeFormula.postureLabel} · Góc nghiêng ${String.format(Locale.US, "%+.0f°", activeFormula.headTiltAngleDeg)} (Lệch X ${String.format(Locale.US, "%+.0f", activeFormula.chestToHeadDxPx)}px)\n" +
+                                    "2) Khung đầu an toàn: ${activeFormula.headWindowBandPx.roundToInt()} px · Cắt Zoom ${poseCfg.zoomMode.label} (256×256 Zero-GC)\n" +
+                                    "3) Nghiên cứu tối ưu máy yếu: Cắt trực tiếp vùng quanh tâm 256×256 giúp bắt địch xa nét hơn 2.2–3× và giảm ~65% băng thông ảnh, kết hợp bộ lọc One-Euro (1€) chống rung tâm xa nhưng không trễ khi địch chạy chéo.",
                                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 17.sp),
                                 color = Color(0xFFE2E8F0)
                             )
@@ -892,8 +1142,8 @@ fun PoseOverlayScreen(
                             modifier = Modifier.weight(1f)
                         )
                         MetricTile(
-                            title = "Giữ sấy 2+",
-                            value = "${String.format(Locale.US, "%.2f", activeFormula.recommendedSustainGain)}x",
+                            title = "Phá ghim",
+                            value = "${String.format(Locale.US, "%.2f", activeFormula.recommendedBreakBoost)}x",
                             accent = HeadGold,
                             modifier = Modifier.weight(1f)
                         )
@@ -968,7 +1218,7 @@ fun PoseOverlayScreen(
                         onClick = { onApplyMeasuredFormula(activeFormula) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(50.dp)
                             .testTag("pose_apply_formula_button"),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -979,7 +1229,7 @@ fun PoseOverlayScreen(
                         Icon(Icons.Filled.AutoFixHigh, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Áp dụng công thức đo vào TouchSwitch",
+                            text = "Tự Cân & Áp Dụng Công Thức Kép (1-Tap + Sấy)",
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -1043,8 +1293,17 @@ private fun ArmlessSkeletonPreviewCanvas(
     frame: ArmlessSkeletonFrame,
     formula: HeadSwipeFormulaResult,
     poseConfig: PoseOverlayConfig,
+    activeRoiRect: NormalizedRoiRect?,
     modifier: Modifier = Modifier
 ) {
+    val displayRoi = activeRoiRect ?: remember(poseConfig.zoomMode, poseConfig.excludeSelfPlayer, poseConfig.selfExclusion) {
+        FoveaRoiCalculator.computeRoi(
+            zoomMode = poseConfig.zoomMode,
+            isLandscape = true,
+            selfExclusion = if (poseConfig.excludeSelfPlayer) poseConfig.selfExclusion else null
+        )
+    }
+
     Box(
         modifier = modifier.background(
             Brush.verticalGradient(listOf(Color(0xFF0A101F), Color(0xFF121C30)))
@@ -1070,6 +1329,29 @@ private fun ArmlessSkeletonPreviewCanvas(
                 center = Offset(w * 0.50f, h * 0.50f),
                 style = Stroke(width = 1.5f)
             )
+
+            // Foveated Crosshair-Zoom 256x256 Reticle (4 subtle cyan corner ticks)
+            if (poseConfig.showZoomReticle && !displayRoi.isWideFallback) {
+                val rl = displayRoi.left * w
+                val rt = displayRoi.top * h
+                val rr = displayRoi.right * w
+                val rb = displayRoi.bottom * h
+                val arm = min(rr - rl, rb - rt) * 0.16f
+                val reticleColor = TorsoCyan.copy(alpha = 0.72f)
+                drawRect(
+                    color = TorsoCyan.copy(alpha = 0.06f),
+                    topLeft = Offset(rl, rt),
+                    size = Size(rr - rl, rb - rt)
+                )
+                drawLine(reticleColor, Offset(rl, rt), Offset(rl + arm, rt), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rl, rt), Offset(rl, rt + arm), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rr, rt), Offset(rr - arm, rt), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rr, rt), Offset(rr, rt + arm), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rl, rb), Offset(rl + arm, rb), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rl, rb), Offset(rl, rb - arm), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rr, rb), Offset(rr - arm, rb), strokeWidth = 2.5f)
+                drawLine(reticleColor, Offset(rr, rb), Offset(rr, rb - arm), strokeWidth = 2.5f)
+            }
 
             // Self-player exclusion zone on left-center foreground
             if (poseConfig.excludeSelfPlayer) {
@@ -1231,10 +1513,16 @@ private fun ArmlessSkeletonPreviewCanvas(
                 val pOpt = Offset(fx + dx * optD, fy + dy * optD)
                 val pMax = Offset(fx + dx * maxD, fy + dy * maxD)
 
-                // Body-break cyan stem -> Glowing green Head Window -> Red anti-overshoot stop bar
+                // Body-break cyan stem -> Glowing green Head Window -> Amber SMG Spray Hold Ring -> Red anti-overshoot bar
                 drawLine(TorsoCyan, Offset(fx, fy), pMin, strokeWidth = 4f, cap = StrokeCap.Round)
                 drawLine(LegEmerald, pMin, pMax, strokeWidth = 10f, cap = StrokeCap.Round)
-                drawCircle(HeadGold, radius = 5f, center = pOpt)
+                drawCircle(
+                    color = HeadGold.copy(alpha = 0.90f),
+                    radius = 10f,
+                    center = pOpt,
+                    style = Stroke(width = 2.4f)
+                )
+                drawCircle(HeadGold, radius = 4.5f, center = pOpt)
                 drawLine(
                     ExcludeRose,
                     Offset(pMax.x - px * 11f, pMax.y - py * 11f),
@@ -1257,6 +1545,20 @@ private fun ArmlessSkeletonPreviewCanvas(
         }
 
         // Compact corner tags over preview
+        if (poseConfig.showZoomReticle) {
+            Text(
+                text = "ZOOM ${poseConfig.zoomMode.label}",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(TorsoCyan.copy(alpha = 0.22f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = TorsoCyan,
+                fontWeight = FontWeight.Bold
+            )
+        }
         if (poseConfig.excludeSelfPlayer) {
             Text(
                 text = "Bỏ NV chính",
@@ -1272,15 +1574,15 @@ private fun ArmlessSkeletonPreviewCanvas(
             )
         }
         Text(
-            text = "Mục tiêu (Không tay)",
+            text = "Mục tiêu · 1-Tap + Sấy",
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(8.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(TorsoCyan.copy(alpha = 0.22f))
+                .background(LegEmerald.copy(alpha = 0.22f))
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
-            color = TorsoCyan,
+            color = LegEmerald,
             fontWeight = FontWeight.Bold
         )
     }

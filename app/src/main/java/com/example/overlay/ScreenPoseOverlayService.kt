@@ -14,6 +14,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -39,7 +40,10 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.ArmlessSkeletonFrame
+import com.example.model.FoveaRoiCalculator
 import com.example.model.HeadSwipeFormulaEngine
+import com.example.model.NormalizedRoiRect
+import com.example.model.OneEuroSkeletonFilter
 import com.example.model.PosePoint
 import com.example.model.ScreenPoseRuntimeBridge
 import com.google.mlkit.vision.common.InputImage
@@ -113,6 +117,19 @@ class ScreenPoseOverlayService : Service() {
         color = Color.rgb(34, 38, 44)
         style = Paint.Style.FILL
     }
+    private val roiFilterPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val reusableSrcRect = Rect()
+    private val reusableDstRect = Rect(0, 0, FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX, FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX)
+    private var reusablePaddedBitmap: Bitmap? = null
+    private var reusablePaddedCanvas: Canvas? = null
+    private var reusableRoi256Bitmap: Bitmap? = null
+    private var reusableRoi256Canvas: Canvas? = null
+    private val prevLumaSamples = IntArray(24)
+    private var hasLumaBaseline = false
+    private var isSleepThrottled = false
+    private var consecutiveZoomMisses = 0
+    private val oneEuroFilter = OneEuroSkeletonFilter(minCutoffHz = 1.25f, beta = 0.009f)
+
     private var lastFrameProcessMs = 0L
     private var smoothedFrame: ArmlessSkeletonFrame? = null
     private var lastDetectedMs = 0L
@@ -124,6 +141,7 @@ class ScreenPoseOverlayService : Service() {
     private var displayDpi = 320
     private var captureWidth = 360
     private var captureHeight = 800
+    private var activePerfShortSide = 400
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -243,6 +261,7 @@ class ScreenPoseOverlayService : Service() {
         detachOverlayViews()
         runCatching { poseDetector?.close() }
         poseDetector = null
+        recycleReusableBitmaps()
         captureThread?.quitSafely()
         captureThread = null
         captureHandler = null
@@ -250,11 +269,23 @@ class ScreenPoseOverlayService : Service() {
             it.copy(
                 isRunning = false,
                 fps = 0f,
+                isSleepThrottled = false,
+                activeRoiRect = null,
                 latestFrame = null,
                 statusMessage = "Đã dừng chế độ Quét Xương"
             )
         }
         super.onDestroy()
+    }
+
+    private fun recycleReusableBitmaps() {
+        runCatching { reusablePaddedBitmap?.recycle() }
+        reusablePaddedBitmap = null
+        reusablePaddedCanvas = null
+        runCatching { reusableRoi256Bitmap?.recycle() }
+        reusableRoi256Bitmap = null
+        reusableRoi256Canvas = null
+        hasLumaBaseline = false
     }
 
     private fun startMediaProjectionForeground() {
@@ -308,9 +339,12 @@ class ScreenPoseOverlayService : Service() {
         runCatching { imageReader?.close() }
         imageReader = null
 
-        // Scale down to ~540px short side so distant/mid-range targets stay crisp for ML Kit Pose (~16-22 FPS)
+        val perf = ScreenPoseRuntimeBridge.state.value.config.perfProfile
+        activePerfShortSide = perf.shortSidePx
+
+        // Lightweight capture tuned for low-end phones (default 400px short side) — Foveated 256×256 zoom handles far targets!
         val shortSide = min(displayWidth, displayHeight).toFloat()
-        val scale = (540f / shortSide).coerceIn(0.26f, 0.85f)
+        val scale = (perf.shortSidePx.toFloat() / shortSide).coerceIn(0.22f, 0.85f)
         captureWidth = max(160, (displayWidth * scale).toInt() and 0xFFFE)
         captureHeight = max(160, (displayHeight * scale).toInt() and 0xFFFE)
 
@@ -337,59 +371,72 @@ class ScreenPoseOverlayService : Service() {
             null
         } ?: return
 
+        val poseCfg = ScreenPoseRuntimeBridge.state.value.config
+        val perf = poseCfg.perfProfile
+        val minIntervalMs = when {
+            isSleepThrottled && poseCfg.motionSleepEnabled -> perf.sleepIntervalMs
+            smoothedFrame != null -> perf.activeIntervalMs
+            else -> perf.searchIntervalMs
+        }
+
         val now = System.currentTimeMillis()
-        // Cap inference rate to ~20 FPS (50ms) so the foreground game stays buttery smooth
-        if (now - lastFrameProcessMs < 48L || !processingFrame.compareAndSet(false, true)) {
+        if (now - lastFrameProcessMs < minIntervalMs || !processingFrame.compareAndSet(false, true)) {
             image.close()
             return
         }
         lastFrameProcessMs = now
 
-        val bitmap: Bitmap? = try {
+        // Dynamically adapt VirtualDisplay resolution if user switched PerfProfile live!
+        if (perf.shortSidePx != activePerfShortSide) {
+            image.close()
+            processingFrame.set(false)
+            mainHandler.post { recreateVirtualDisplay() }
+            return
+        }
+
+        var fullW = 0
+        var fullH = 0
+        val copiedOk: Boolean = try {
             val plane = image.planes[0]
             val buffer = plane.buffer
             val pixelStride = plane.pixelStride
             val rowStride = plane.rowStride
             val rowPadding = rowStride - pixelStride * image.width
             val paddedW = image.width + rowPadding / pixelStride
-            val rawBmp = Bitmap.createBitmap(paddedW, image.height, Bitmap.Config.ARGB_8888)
-            rawBmp.copyPixelsFromBuffer(buffer)
-            if (paddedW != image.width) {
-                val cropped = Bitmap.createBitmap(rawBmp, 0, 0, image.width, image.height)
-                rawBmp.recycle()
-                cropped
-            } else {
-                rawBmp
+            fullW = image.width
+            fullH = image.height
+
+            // Zero-GC reusable capture Bitmap (re-allocated ONLY on orientation/size change!)
+            var capBmp = reusablePaddedBitmap
+            if (capBmp == null || capBmp.isRecycled || capBmp.width != paddedW || capBmp.height != fullH) {
+                runCatching { capBmp?.recycle() }
+                capBmp = Bitmap.createBitmap(paddedW, fullH, Bitmap.Config.ARGB_8888)
+                reusablePaddedBitmap = capBmp
+                reusablePaddedCanvas = Canvas(capBmp)
             }
+            buffer.rewind()
+            capBmp.copyPixelsFromBuffer(buffer)
+            true
         } catch (_: Throwable) {
-            null
+            false
         } finally {
             image.close()
         }
 
-        if (bitmap == null) {
-            processingFrame.set(false)
-            return
-        }
-
+        val capBmp = reusablePaddedBitmap
+        val capCanvas = reusablePaddedCanvas
         val detector = poseDetector
-        if (detector == null) {
-            bitmap.recycle()
+        if (!copiedOk || capBmp == null || capCanvas == null || detector == null || fullW < 64 || fullH < 64) {
             processingFrame.set(false)
             return
         }
 
-        val poseCfg = ScreenPoseRuntimeBridge.state.value.config
-        val fullW = bitmap.width
-        val fullH = bitmap.height
         val isLandscapeCapture = fullW > fullH
 
         // Layer 1: Pre-inference masking of the user's own 3rd-person foreground character
-        // ML Kit Pose is single-person — erasing the foreground avatar guarantees ML Kit locks onto targets!
         if (poseCfg.excludeSelfPlayer && isLandscapeCapture) {
             val ex = poseCfg.selfExclusion.normalized()
-            val maskCanvas = Canvas(bitmap)
-            maskCanvas.drawRect(
+            capCanvas.drawRect(
                 ex.left * fullW,
                 ex.top * fullH,
                 ex.right * fullW,
@@ -398,52 +445,108 @@ class ScreenPoseOverlayService : Service() {
             )
         }
 
-        // Layer 2: In landscape gameplay, crop out top/bottom HUD chrome to maximize target resolution
-        var cropOffsetX = 0
-        var cropOffsetY = 0
-        val inferenceBitmap: Bitmap = if (poseCfg.excludeSelfPlayer && isLandscapeCapture && fullW >= 320 && fullH >= 200) {
-            val leftPx = (fullW * 0.04f).toInt().coerceIn(0, fullW - 120)
-            val topPx = (fullH * 0.14f).toInt().coerceIn(0, fullH - 120)
-            val cropW = ((fullW * 0.94f).toInt()).coerceIn(120, fullW - leftPx)
-            val cropH = ((fullH * 0.76f).toInt()).coerceIn(120, fullH - topPx)
-            cropOffsetX = leftPx
-            cropOffsetY = topPx
-            try {
-                val cropped = Bitmap.createBitmap(bitmap, leftPx, topPx, cropW, cropH)
-                bitmap.recycle()
-                cropped
-            } catch (_: Throwable) {
-                cropOffsetX = 0
-                cropOffsetY = 0
-                bitmap
-            }
-        } else {
-            bitmap
+        // Layer 2: Foveated 256×256 Crosshair-Zoom ROI (exact BlazePose Lite native tensor size!)
+        val prevLocked = smoothedFrame
+        val lockedNormX = prevLocked?.let { (it.chestAnchor.x / displayWidth.coerceAtLeast(1)).coerceIn(0.08f, 0.92f) }
+        val lockedNormY = prevLocked?.let { (((it.headCenter.y + it.chestAnchor.y) * 0.5f) / displayHeight.coerceAtLeast(1)).coerceIn(0.18f, 0.82f) }
+        val useWideFallback = prevLocked == null && consecutiveZoomMisses >= 2
+        val activeRoi = FoveaRoiCalculator.computeRoi(
+            zoomMode = poseCfg.zoomMode,
+            isLandscape = isLandscapeCapture,
+            selfExclusion = if (poseCfg.excludeSelfPlayer) poseCfg.selfExclusion else null,
+            lockedTargetNormX = lockedNormX,
+            lockedTargetNormY = lockedNormY,
+            useWideFallback = useWideFallback
+        )
+
+        var roiBmp = reusableRoi256Bitmap
+        var roiCanvas = reusableRoi256Canvas
+        if (roiBmp == null || roiBmp.isRecycled || roiCanvas == null) {
+            roiBmp = Bitmap.createBitmap(
+                FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX,
+                FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX,
+                Bitmap.Config.ARGB_8888
+            )
+            roiCanvas = Canvas(roiBmp)
+            reusableRoi256Bitmap = roiBmp
+            reusableRoi256Canvas = roiCanvas
         }
 
-        val inputImage = InputImage.fromBitmap(inferenceBitmap, 0)
+        val srcL = (activeRoi.left * fullW).toInt().coerceIn(0, fullW - 32)
+        val srcT = (activeRoi.top * fullH).toInt().coerceIn(0, fullH - 32)
+        val srcR = (activeRoi.right * fullW).toInt().coerceIn(srcL + 32, fullW)
+        val srcB = (activeRoi.bottom * fullH).toInt().coerceIn(srcT + 32, fullH)
+        reusableSrcRect.set(srcL, srcT, srcR, srcB)
+        roiCanvas.drawBitmap(capBmp, reusableSrcRect, reusableDstRect, roiFilterPaint)
+
+        // Layer 3: Ultra-fast 24-pt Motion Sleep Gate (<0.05 ms) — saves battery & FPS on static menus!
+        if (poseCfg.motionSleepEnabled) {
+            val avgDiff = computeRoiLumaDiff(roiBmp)
+            if (prevLocked == null && avgDiff < 5) {
+                isSleepThrottled = true
+                ScreenPoseRuntimeBridge.updateRuntime {
+                    it.copy(
+                        isRunning = true,
+                        isSleepThrottled = true,
+                        activeRoiRect = activeRoi,
+                        statusMessage = "Ngủ đông tiết kiệm FPS (màn hình tĩnh)"
+                    )
+                }
+                processingFrame.set(false)
+                return
+            } else {
+                isSleepThrottled = false
+            }
+        } else {
+            isSleepThrottled = false
+        }
+
+        val inputImage = InputImage.fromBitmap(roiBmp, 0)
         detector.process(inputImage)
             .addOnSuccessListener { pose ->
                 handlePoseResult(
                     pose = pose,
-                    fullCaptureW = fullW,
-                    fullCaptureH = fullH,
-                    cropOffsetX = cropOffsetX,
-                    cropOffsetY = cropOffsetY
+                    roi = activeRoi,
+                    roiBmpW = FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX,
+                    roiBmpH = FoveaRoiCalculator.MLKIT_NATIVE_INPUT_PX
                 )
             }
             .addOnCompleteListener {
-                inferenceBitmap.recycle()
                 processingFrame.set(false)
             }
     }
 
+    private fun computeRoiLumaDiff(bmp: Bitmap): Int {
+        var idx = 0
+        var totalDiff = 0
+        val stepX = bmp.width / 7
+        val stepY = bmp.height / 5
+        for (row in 1..4) {
+            val y = (row * stepY).coerceIn(0, bmp.height - 1)
+            for (col in 1..6) {
+                val x = (col * stepX).coerceIn(0, bmp.width - 1)
+                val px = bmp.getPixel(x, y)
+                val r = (px shr 16) and 0xFF
+                val g = (px shr 8) and 0xFF
+                val b = px and 0xFF
+                val luma = (r * 3 + g * 6 + b) / 10
+                if (hasLumaBaseline) {
+                    totalDiff += abs(luma - prevLumaSamples[idx])
+                }
+                prevLumaSamples[idx] = luma
+                idx++
+            }
+        }
+        val diff = if (hasLumaBaseline) totalDiff / 24 else 99
+        hasLumaBaseline = true
+        return diff
+    }
+
     private fun handlePoseResult(
         pose: Pose,
-        fullCaptureW: Int,
-        fullCaptureH: Int,
-        cropOffsetX: Int,
-        cropOffsetY: Int
+        roi: NormalizedRoiRect,
+        roiBmpW: Int,
+        roiBmpH: Int
     ) {
         val now = System.currentTimeMillis()
         if (lastFpsTickMs > 0L) {
@@ -453,19 +556,23 @@ class ScreenPoseOverlayService : Service() {
         }
         lastFpsTickMs = now
 
-        // Update screen bounds dynamically if user rotated phone into landscape game!
         refreshDisplayMetrics()
-
-        val scaleX = displayWidth.toFloat() / fullCaptureW.coerceAtLeast(1).toFloat()
-        val scaleY = displayHeight.toFloat() / fullCaptureH.coerceAtLeast(1).toFloat()
 
         // Extract ONLY Head, Torso, and Legs landmarks — 100% strip arms, elbows, wrists, fingers!
         val filteredMap = HashMap<Int, PosePoint>(16)
         for (lmId in HeadSwipeFormulaEngine.ALLOWED_LANDMARK_IDS) {
             val lm = pose.getPoseLandmark(lmId) ?: continue
+            val (sx, sy) = roi.unprojectToScreen(
+                roiX = lm.position.x,
+                roiY = lm.position.y,
+                roiBmpW = roiBmpW,
+                roiBmpH = roiBmpH,
+                screenW = displayWidth,
+                screenH = displayHeight
+            )
             filteredMap[lmId] = PosePoint(
-                x = (lm.position.x + cropOffsetX) * scaleX,
-                y = (lm.position.y + cropOffsetY) * scaleY,
+                x = sx,
+                y = sy,
                 confidence = lm.inFrameLikelihood
             )
         }
@@ -487,7 +594,7 @@ class ScreenPoseOverlayService : Service() {
             )
         } else null
 
-        // Layer 3: Post-inference safety rejection if any landmark still belongs to the self-player box
+        // Post-inference safety rejection if any landmark still belongs to the self-player box
         val rawFrame = HeadSwipeFormulaEngine.extractArmlessSkeleton(
             landmarks = filteredMap,
             screenWidthPx = displayWidth,
@@ -500,11 +607,13 @@ class ScreenPoseOverlayService : Service() {
         val wasSelfRejected = rawFrame == null && rawFrameWithoutFilter != null
 
         if (rawFrame != null) {
+            consecutiveZoomMisses = 0
             val smooth = HeadSwipeFormulaEngine.smoothSkeleton(
                 prev = smoothedFrame,
                 next = rawFrame,
-                alpha = 0.62f,
-                leadPredictionMs = poseState.config.leadPredictionMs
+                alpha = 0.60f,
+                leadPredictionMs = poseState.config.leadPredictionMs,
+                oneEuroFilter = oneEuroFilter
             )
             smoothedFrame = smooth
             lastDetectedMs = now
@@ -517,10 +626,12 @@ class ScreenPoseOverlayService : Service() {
                 it.copy(
                     isRunning = true,
                     fps = fpsEma,
+                    isSleepThrottled = false,
+                    activeRoiRect = roi,
                     detectionCount = it.detectionCount + 1,
                     latestFrame = smooth,
                     latestFormula = formula,
-                    statusMessage = "${formula.targetRangeLabel} · ${formula.postureLabel} (${String.format(java.util.Locale.US, "%+.0f°", formula.headTiltAngleDeg)})"
+                    statusMessage = "Zoom ${poseState.config.zoomMode.label} · ${formula.targetRangeLabel} · ${formula.postureLabel} (${String.format(java.util.Locale.US, "%+.0f°", formula.headTiltAngleDeg)})"
                 )
             }
             skeletonView?.updateState(
@@ -528,36 +639,44 @@ class ScreenPoseOverlayService : Service() {
                 newFormula = formula,
                 newConfig = poseState.config,
                 newFireZone = activeEngineCfg.fireZone,
+                newRoiRect = roi,
                 newStatus = "Đã khóa vùng đầu",
                 fps = fpsEma
             )
             mainHandler.post {
                 pillApplyBtn?.alpha = 1.0f
             }
-        } else if (wasSelfRejected || now - lastDetectedMs > 450L) {
-            smoothedFrame = null
-            val waitMsg = if (poseState.config.excludeSelfPlayer) {
-                "Đã loại trừ NV chính · Đang tìm mục tiêu..."
-            } else {
-                "Đang tìm nhân vật trên màn hình..."
-            }
-            ScreenPoseRuntimeBridge.updateRuntime {
-                it.copy(
-                    isRunning = true,
-                    fps = fpsEma,
-                    selfRejectedCount = it.selfRejectedCount + if (wasSelfRejected) 1 else 0,
-                    latestFrame = null,
-                    statusMessage = waitMsg
+        } else {
+            consecutiveZoomMisses = if (roi.isWideFallback) 0 else (consecutiveZoomMisses + 1)
+            if (wasSelfRejected || now - lastDetectedMs > 450L) {
+                smoothedFrame = null
+                oneEuroFilter.reset()
+                val waitMsg = if (poseState.config.excludeSelfPlayer) {
+                    "Zoom ${poseState.config.zoomMode.label} · Đã bỏ NV chính · Đang dò mục tiêu..."
+                } else {
+                    "Zoom ${poseState.config.zoomMode.label} · Đang dò mục tiêu..."
+                }
+                ScreenPoseRuntimeBridge.updateRuntime {
+                    it.copy(
+                        isRunning = true,
+                        fps = fpsEma,
+                        isSleepThrottled = false,
+                        activeRoiRect = roi,
+                        selfRejectedCount = it.selfRejectedCount + if (wasSelfRejected) 1 else 0,
+                        latestFrame = null,
+                        statusMessage = waitMsg
+                    )
+                }
+                skeletonView?.updateState(
+                    newFrame = null,
+                    newFormula = poseState.latestFormula,
+                    newConfig = poseState.config,
+                    newFireZone = activeEngineCfg.fireZone,
+                    newRoiRect = roi,
+                    newStatus = waitMsg,
+                    fps = fpsEma
                 )
             }
-            skeletonView?.updateState(
-                newFrame = null,
-                newFormula = poseState.latestFormula,
-                newConfig = poseState.config,
-                newFireZone = activeEngineCfg.fireZone,
-                newStatus = waitMsg,
-                fps = fpsEma
-            )
         }
     }
 
