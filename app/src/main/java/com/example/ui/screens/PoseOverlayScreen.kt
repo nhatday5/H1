@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -269,6 +270,207 @@ fun PoseOverlayScreen(
                                 "Bật Quét Khung Xương Đè Màn Hình"
                             },
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1b. Head-Only & Skeleton Opacity / Stealth Mode Card (Reads & Computes Sensitivity at 100% even at 0% Visual!)
+        item {
+            val isStealthAllOff = poseCfg.headVisualAlpha <= 0.02f && (poseCfg.headOnlyVisualMode || poseCfg.skeletonVisualAlpha <= 0.02f)
+            val isHeadOnlyCrisp = poseCfg.headOnlyVisualMode && poseCfg.headVisualAlpha > 0.45f
+            val isHeadOnlyDim = poseCfg.headOnlyVisualMode && poseCfg.headVisualAlpha in 0.03f..0.45f
+            val isSkeletonShown = !poseCfg.headOnlyVisualMode && poseCfg.skeletonVisualAlpha > 0.02f
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = surface,
+                border = BorderStroke(1.dp, HeadGold.copy(alpha = 0.55f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Filled.VisibilityOff, contentDescription = null, tint = HeadGold)
+                        Column {
+                            Text(
+                                text = "Hiển Thị Đầu Địch · Nhạt / Tắt Xương (Giữ 100% Độ Nhạy)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Chỉ hiện mỗi đầu địch hoặc tắt hẳn hình xương, máy vẫn đọc khung xương & tính độ nhạy bình thường",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    // 4 Quick Presets
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = isHeadOnlyCrisp,
+                            onClick = {
+                                onUpdatePoseConfig {
+                                    it.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.85f)
+                                }
+                            },
+                            modifier = Modifier.testTag("pose_visual_head_only"),
+                            label = { Text("Chỉ Đầu Địch", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = if (isHeadOnlyCrisp) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = HeadGold.copy(alpha = 0.22f),
+                                selectedLabelColor = HeadGold
+                            )
+                        )
+                        FilterChip(
+                            selected = isHeadOnlyDim,
+                            onClick = {
+                                onUpdatePoseConfig {
+                                    it.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.28f)
+                                }
+                            },
+                            modifier = Modifier.testTag("pose_visual_head_dim"),
+                            label = { Text("Đầu Nhạt 28%", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = if (isHeadOnlyDim) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TorsoCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = TorsoCyan
+                            )
+                        )
+                        FilterChip(
+                            selected = isStealthAllOff,
+                            onClick = {
+                                onUpdatePoseConfig {
+                                    it.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.0f)
+                                }
+                            },
+                            modifier = Modifier.testTag("pose_visual_stealth_off"),
+                            label = { Text("Tắt Hết Hình (Đọc 100%)", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = if (isStealthAllOff) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LegEmerald.copy(alpha = 0.22f),
+                                selectedLabelColor = LegEmerald
+                            )
+                        )
+                        FilterChip(
+                            selected = isSkeletonShown,
+                            onClick = {
+                                onUpdatePoseConfig {
+                                    it.copy(headOnlyVisualMode = false, skeletonVisualAlpha = 0.35f, headVisualAlpha = 0.85f)
+                                }
+                            },
+                            modifier = Modifier.testTag("pose_visual_skeleton_dim"),
+                            label = { Text("Xương Mờ 35%", style = MaterialTheme.typography.labelSmall) },
+                            leadingIcon = if (isSkeletonShown) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+
+                    // Head Opacity Slider
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Độ rõ khung Đầu địch (0% = Ẩn hoàn toàn)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (poseCfg.headVisualAlpha <= 0.02f) "TẮT HÌNH · VẪN ĐỌC" else "${(poseCfg.headVisualAlpha * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = HeadGold
+                            )
+                        }
+                        Slider(
+                            value = poseCfg.headVisualAlpha,
+                            onValueChange = { v ->
+                                onUpdatePoseConfig { it.copy(headVisualAlpha = v) }
+                            },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(thumbColor = HeadGold, activeTrackColor = HeadGold)
+                        )
+                    }
+
+                    // Body Skeleton Opacity Slider (0% = Head-Only / No Body Skeleton!)
+                    val effectiveSkAlpha = if (poseCfg.headOnlyVisualMode) 0f else poseCfg.skeletonVisualAlpha
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Độ rõ xương thân & chân (0% = Chỉ hiện Đầu)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (effectiveSkAlpha <= 0.02f) "ĐÃ TẮT XƯƠNG" else "${(effectiveSkAlpha * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TorsoCyan
+                            )
+                        }
+                        Slider(
+                            value = effectiveSkAlpha,
+                            onValueChange = { v ->
+                                onUpdatePoseConfig {
+                                    it.copy(
+                                        headOnlyVisualMode = v <= 0.02f,
+                                        skeletonVisualAlpha = if (v <= 0.02f) 0f else v
+                                    )
+                                }
+                            },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(thumbColor = TorsoCyan, activeTrackColor = TorsoCyan)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tự duy trì & đồng bộ độ nhạy sống khi đọc",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Tự cập nhật công thức đầu theo thời gian thực kể cả khi bạn tắt/làm mờ hết khung xương",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = poseCfg.autoSyncFormulaLive,
+                            onCheckedChange = { checked ->
+                                onUpdatePoseConfig { it.copy(autoSyncFormulaLive = checked) }
+                            },
+                            modifier = Modifier.testTag("pose_auto_sync_live_switch"),
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = LegEmerald)
                         )
                     }
                 }
@@ -902,7 +1104,7 @@ fun PoseOverlayScreen(
                     )
 
                     if (!isLiveTelemetry) {
-                        // Posture & Diagonal Tilt quick simulation chips
+                        // Omni-angle combat posture quick simulation chips (standing, crouch, diagonal, steep flanks!)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -913,25 +1115,66 @@ fun PoseOverlayScreen(
                                 selected = !previewCrouching && previewTiltDeg == 0f,
                                 onClick = { previewCrouching = false; previewTiltDeg = 0f },
                                 modifier = Modifier.testTag("pose_sim_standing"),
-                                label = { Text("Đứng thẳng", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Đứng 0°", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
                                 selected = previewCrouching,
-                                onClick = { previewCrouching = true; previewTiltDeg = 14f },
+                                onClick = { previewCrouching = true; previewTiltDeg = 16f },
                                 modifier = Modifier.testTag("pose_sim_crouching"),
-                                label = { Text("Ngồi chéo +14°", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Ngồi +16°", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
-                                selected = !previewCrouching && previewTiltDeg < -5f,
-                                onClick = { previewCrouching = false; previewTiltDeg = -22f },
+                                selected = !previewCrouching && previewTiltDeg in -32f..-10f,
+                                onClick = { previewCrouching = false; previewTiltDeg = -24f },
                                 modifier = Modifier.testTag("pose_sim_strafe_left"),
-                                label = { Text("Chạy Trái -22°", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Chéo Trái -24°", style = MaterialTheme.typography.labelSmall) }
                             )
                             FilterChip(
-                                selected = !previewCrouching && previewTiltDeg > 5f,
-                                onClick = { previewCrouching = false; previewTiltDeg = 22f },
+                                selected = !previewCrouching && previewTiltDeg in 10f..32f,
+                                onClick = { previewCrouching = false; previewTiltDeg = 24f },
                                 modifier = Modifier.testTag("pose_sim_strafe_right"),
-                                label = { Text("Chạy Phải +22°", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("Chéo Phải +24°", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = !previewCrouching && previewTiltDeg <= -40f,
+                                onClick = { previewCrouching = false; previewTiltDeg = -52f },
+                                modifier = Modifier.testTag("pose_sim_steep_left"),
+                                label = { Text("Đảo Gắt -52°", style = MaterialTheme.typography.labelSmall) }
+                            )
+                            FilterChip(
+                                selected = !previewCrouching && previewTiltDeg >= 40f,
+                                onClick = { previewCrouching = false; previewTiltDeg = 52f },
+                                modifier = Modifier.testTag("pose_sim_steep_right"),
+                                label = { Text("Đảo Gắt +52°", style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+
+                        // Continuous Omni-Angle Tilt Slider (-62° .. +62°)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Thử mọi góc di chuyển địch (Đa góc -62° → +62°)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = String.format(Locale.US, "%+.0f° (%s)", previewTiltDeg, activeFormula.postureLabel),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TorsoCyan
+                                )
+                            }
+                            Slider(
+                                value = previewTiltDeg,
+                                onValueChange = { previewTiltDeg = it.roundToInt().toFloat() },
+                                valueRange = -62f..62f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = TorsoCyan,
+                                    activeTrackColor = TorsoCyan
+                                )
                             )
                         }
 
@@ -1397,75 +1640,82 @@ private fun ArmlessSkeletonPreviewCanvas(
                 )
             }
 
-            // Target Skeleton (Arm-free: ONLY Head, Torso, Legs)
+            val skAlpha = if (poseConfig.headOnlyVisualMode) 0f else poseConfig.skeletonVisualAlpha.coerceIn(0f, 1f)
+            val headAlpha = poseConfig.headVisualAlpha.coerceIn(0f, 1f)
+
+            // Target Body Skeleton — hidden when Head-Only or faded smoothly via skAlpha
             fun bone(a: PosePoint?, b: PosePoint?, color: Color, width: Float) {
                 if (a == null || b == null) return
-                drawLine(color = color, start = pt(a), end = pt(b), strokeWidth = width, cap = StrokeCap.Round)
+                drawLine(color = color.copy(alpha = skAlpha), start = pt(a), end = pt(b), strokeWidth = width, cap = StrokeCap.Round)
             }
 
-            // Legs
-            bone(frame.leftHip, frame.leftKnee, LegEmerald, 5f)
-            bone(frame.leftKnee, frame.leftAnkle, LegEmerald, 5f)
-            bone(frame.rightHip, frame.rightKnee, LegEmerald, 5f)
-            bone(frame.rightKnee, frame.rightAnkle, LegEmerald, 5f)
+            if (skAlpha > 0.02f) {
+                bone(frame.leftHip, frame.leftKnee, LegEmerald, 5f)
+                bone(frame.leftKnee, frame.leftAnkle, LegEmerald, 5f)
+                bone(frame.rightHip, frame.rightKnee, LegEmerald, 5f)
+                bone(frame.rightKnee, frame.rightAnkle, LegEmerald, 5f)
 
-            // Torso cage + center spine
-            bone(frame.leftShoulder, frame.rightShoulder, TorsoCyan, 5f)
-            bone(frame.leftHip, frame.rightHip, TorsoCyan, 5f)
-            bone(frame.leftShoulder, frame.leftHip, TorsoCyan, 4.5f)
-            bone(frame.rightShoulder, frame.rightHip, TorsoCyan, 4.5f)
-            bone(frame.chin, frame.neckMid, TorsoCyan, 4f)
-            bone(frame.neckMid, frame.hipMid, Color(0xFF22D3EE), 4f)
+                bone(frame.leftShoulder, frame.rightShoulder, TorsoCyan, 5f)
+                bone(frame.leftHip, frame.rightHip, TorsoCyan, 5f)
+                bone(frame.leftShoulder, frame.leftHip, TorsoCyan, 4.5f)
+                bone(frame.rightShoulder, frame.rightHip, TorsoCyan, 4.5f)
+                bone(frame.chin, frame.neckMid, TorsoCyan, 4f)
+                bone(frame.neckMid, frame.hipMid, Color(0xFF22D3EE), 4f)
+            }
 
-            // Head oval
+            // Head oval + Predicted 2D Head-Lock Brackets (scaled by headAlpha)
             val headTop = pt(frame.headTop)
             val chin = pt(frame.chin)
             val headCenter = pt(frame.headCenter)
             val predHead = pt(frame.predictedHeadCenter)
-            val halfW = (frame.headRadiusPx * sx * 0.85f).coerceAtLeast(9f)
-            drawOval(
-                color = HeadGold.copy(alpha = 0.24f),
-                topLeft = Offset(headCenter.x - halfW, headTop.y),
-                size = Size(halfW * 2f, (chin.y - headTop.y).coerceAtLeast(10f))
-            )
-            drawOval(
-                color = HeadGold,
-                topLeft = Offset(headCenter.x - halfW, headTop.y),
-                size = Size(halfW * 2f, (chin.y - headTop.y).coerceAtLeast(10f)),
-                style = Stroke(width = 3.5f)
-            )
+            if (headAlpha > 0.02f) {
+                val halfW = (frame.headRadiusPx * sx * 0.85f).coerceAtLeast(9f)
+                drawOval(
+                    color = HeadGold.copy(alpha = 0.24f * headAlpha),
+                    topLeft = Offset(headCenter.x - halfW, headTop.y),
+                    size = Size(halfW * 2f, (chin.y - headTop.y).coerceAtLeast(10f))
+                )
+                drawOval(
+                    color = HeadGold.copy(alpha = headAlpha),
+                    topLeft = Offset(headCenter.x - halfW, headTop.y),
+                    size = Size(halfW * 2f, (chin.y - headTop.y).coerceAtLeast(10f)),
+                    style = Stroke(width = 3.5f)
+                )
 
-            // 2D Head-Lock Hitbox Brackets around predicted head
-            if (poseConfig.showHeadLockCorridor) {
-                val bw = (frame.headBoxWidthPx * sx * 0.62f).coerceAtLeast(12f)
-                val bh = (frame.headBoxHeightPx * sy * 0.60f).coerceAtLeast(12f)
-                val arm = min(bw, bh) * 0.55f
-                val l = predHead.x - bw
-                val r = predHead.x + bw
-                val t = predHead.y - bh
-                val b = predHead.y + bh
-                drawLine(LegEmerald, Offset(l, t), Offset(l + arm, t), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(l, t), Offset(l, t + arm), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(r, t), Offset(r - arm, t), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(r, t), Offset(r, t + arm), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(l, b), Offset(l + arm, b), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(l, b), Offset(l, b - arm), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(r, b), Offset(r - arm, b), strokeWidth = 3f)
-                drawLine(LegEmerald, Offset(r, b), Offset(r, b - arm), strokeWidth = 3f)
+                if (poseConfig.showHeadLockCorridor) {
+                    val bw = (frame.headBoxWidthPx * sx * 0.62f).coerceAtLeast(12f)
+                    val bh = (frame.headBoxHeightPx * sy * 0.60f).coerceAtLeast(12f)
+                    val arm = min(bw, bh) * 0.55f
+                    val l = predHead.x - bw
+                    val r = predHead.x + bw
+                    val t = predHead.y - bh
+                    val b = predHead.y + bh
+                    val bracketCol = LegEmerald.copy(alpha = headAlpha)
+                    drawLine(bracketCol, Offset(l, t), Offset(l + arm, t), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(l, t), Offset(l, t + arm), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(r, t), Offset(r - arm, t), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(r, t), Offset(r, t + arm), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(l, b), Offset(l + arm, b), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(l, b), Offset(l, b - arm), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(r, b), Offset(r - arm, b), strokeWidth = 3f)
+                    drawLine(bracketCol, Offset(r, b), Offset(r, b - arm), strokeWidth = 3f)
+                }
             }
 
-            // 2D Diagonal Chest -> Predicted Head dashed vector
-            val chest = pt(frame.chestAnchor)
-            drawLine(
-                color = ExcludeRose,
-                start = chest,
-                end = predHead,
-                strokeWidth = 3f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-            )
+            // 2D Diagonal Chest -> Predicted Head dashed vector (only when body skeleton is shown)
+            if (skAlpha > 0.02f) {
+                val chest = pt(frame.chestAnchor)
+                drawLine(
+                    color = ExcludeRose.copy(alpha = skAlpha),
+                    start = chest,
+                    end = predHead,
+                    strokeWidth = 3f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                )
+            }
 
-            // Head & Body Rulers on right side of target
-            if (poseConfig.showRulerAxis) {
+            // Head & Body Rulers on right side of target (only when body skeleton is shown)
+            if (poseConfig.showRulerAxis && skAlpha > 0.04f) {
                 val maxX = listOfNotNull(
                     frame.headCenter.x + frame.headRadiusPx,
                     frame.rightShoulder?.x,
@@ -1485,7 +1735,7 @@ private fun ArmlessSkeletonPreviewCanvas(
                 drawLine(LegEmerald, Offset(bodyRulerX - 4f, bottomY), Offset(bodyRulerX + 4f, bottomY), strokeWidth = 2.2f)
             }
 
-            // Live Fire-Button 2D Head-Window Vector Guide Preview (bottom-right)
+            // Live Fire-Button 2D Head-Window Vector Guide Preview (supports full +/-72 deg omni-angles!)
             if (poseConfig.showFireSwipeGuide) {
                 val fx = w * 0.87f
                 val fy = h * 0.84f
@@ -1500,7 +1750,7 @@ private fun ArmlessSkeletonPreviewCanvas(
                     center = Offset(fx, fy),
                     style = Stroke(width = 2f)
                 )
-                val rad = Math.toRadians(formula.headTiltAngleDeg.coerceIn(-40f, 40f).toDouble())
+                val rad = Math.toRadians(formula.headTiltAngleDeg.coerceIn(-72f, 72f).toDouble())
                 val dx = sin(rad).toFloat()
                 val dy = -cos(rad).toFloat()
                 val px = -dy
@@ -1532,19 +1782,36 @@ private fun ArmlessSkeletonPreviewCanvas(
                 )
             }
 
-            // Joints
-            listOfNotNull(
-                frame.leftShoulder, frame.rightShoulder,
-                frame.chestAnchor, frame.hipMid,
-                frame.leftHip, frame.rightHip,
-                frame.leftKnee, frame.rightKnee,
-                frame.leftAnkle, frame.rightAnkle
-            ).forEach { j ->
-                drawCircle(Color.White, radius = 4.5f, center = pt(j))
+            // Joints (only when body skeleton is shown)
+            if (skAlpha > 0.02f) {
+                listOfNotNull(
+                    frame.leftShoulder, frame.rightShoulder,
+                    frame.chestAnchor, frame.hipMid,
+                    frame.leftHip, frame.rightHip,
+                    frame.leftKnee, frame.rightKnee,
+                    frame.leftAnkle, frame.rightAnkle
+                ).forEach { j ->
+                    drawCircle(Color.White.copy(alpha = skAlpha), radius = 4.5f, center = pt(j))
+                }
             }
         }
 
         // Compact corner tags over preview
+        val stealthActive = poseConfig.headVisualAlpha <= 0.02f &&
+            (poseConfig.headOnlyVisualMode || poseConfig.skeletonVisualAlpha <= 0.02f)
+        if (stealthActive) {
+            Text(
+                text = "TÀNG HÌNH · VẪN ĐỌC & TÍNH ĐỘ NHẠY 100%",
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC0B1220))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = LegEmerald,
+                fontWeight = FontWeight.Bold
+            )
+        }
         if (poseConfig.showZoomReticle) {
             Text(
                 text = "ZOOM ${poseConfig.zoomMode.label}",

@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -111,6 +112,8 @@ class ScreenPoseOverlayService : Service() {
     private var controlPillView: LinearLayout? = null
     private var controlPillParams: WindowManager.LayoutParams? = null
     private var pillApplyBtn: TextView? = null
+    private var pillVisualBtn: TextView? = null
+    private var lastAutoSyncMs = 0L
 
     private val processingFrame = AtomicBoolean(false)
     private val maskPaint = Paint().apply {
@@ -149,7 +152,7 @@ class ScreenPoseOverlayService : Service() {
                 ScreenPoseRuntimeBridge.updateRuntime {
                     it.copy(
                         isRunning = false,
-                        statusMessage = "Đã dừng quét màn hình",
+                        statusMessage = "Hệ thống đã dừng (MediaProjection kết thúc)",
                         latestFrame = null
                     )
                 }
@@ -162,9 +165,15 @@ class ScreenPoseOverlayService : Service() {
                 mainHandler.post {
                     displayWidth = width
                     displayHeight = height
-                    recreateVirtualDisplay()
+                    // CRITICAL Android 14+ fix: NEVER release/recreate VirtualDisplay! Resize in-place!
+                    resizeVirtualDisplayInPlace()
                 }
             }
+        }
+
+        override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+            // Never stop service when game transitions/immersive bars toggle; reset luma baseline cleanly
+            hasLumaBaseline = false
         }
     }
 
@@ -234,13 +243,13 @@ class ScreenPoseOverlayService : Service() {
             mediaProjection = mp
             // Mandatory on Android 14+ BEFORE createVirtualDisplay()
             mp.registerCallback(projectionCallback, mainHandler)
-            recreateVirtualDisplay()
+            createVirtualDisplayOnce()
 
             val cfg = ScreenPoseRuntimeBridge.state.value.config
             ScreenPoseRuntimeBridge.updateRuntime {
                 it.copy(
                     isRunning = true,
-                    statusMessage = "Đang quét khung xương trên ${cfg.targetAppLabel}"
+                    statusMessage = "Đang đọc đầu địch trên ${cfg.targetAppLabel}"
                 )
             }
         } catch (t: Throwable) {
@@ -253,7 +262,24 @@ class ScreenPoseOverlayService : Service() {
             stopSelf()
         }
 
-        return START_NOT_STICKY
+        return START_REDELIVER_INTENT
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Handles Portrait -> Landscape rotation when entering Free Fire / games without killing VirtualDisplay!
+        mainHandler.post {
+            refreshDisplayMetrics()
+            resizeVirtualDisplayInPlace()
+            reclampControlPill()
+            skeletonView?.requestLayout()
+            skeletonView?.postInvalidate()
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep overlay & projection alive when user launches or switches to fullscreen games!
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -332,21 +358,18 @@ class ScreenPoseOverlayService : Service() {
         }
     }
 
-    private fun recreateVirtualDisplay() {
+    /**
+     * Creates the MediaProjection VirtualDisplay EXACTLY ONCE per consent session.
+     * Required on Android 14/15/16 where calling createVirtualDisplay() a second time revokes the token!
+     */
+    private fun createVirtualDisplayOnce() {
         val mp = mediaProjection ?: return
-        runCatching { virtualDisplay?.release() }
-        virtualDisplay = null
-        runCatching { imageReader?.close() }
-        imageReader = null
-
         val perf = ScreenPoseRuntimeBridge.state.value.config.perfProfile
         activePerfShortSide = perf.shortSidePx
 
-        // Lightweight capture tuned for low-end phones (default 400px short side) — Foveated 256×256 zoom handles far targets!
-        val shortSide = min(displayWidth, displayHeight).toFloat()
-        val scale = (perf.shortSidePx.toFloat() / shortSide).coerceIn(0.22f, 0.85f)
-        captureWidth = max(160, (displayWidth * scale).toInt() and 0xFFFE)
-        captureHeight = max(160, (displayHeight * scale).toInt() and 0xFFFE)
+        val (newW, newH) = computeCaptureDimensions(perf.shortSidePx)
+        captureWidth = newW
+        captureHeight = newH
 
         val reader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
         reader.setOnImageAvailableListener({ r -> onScreenFrameAvailable(r) }, captureHandler)
@@ -362,6 +385,58 @@ class ScreenPoseOverlayService : Service() {
             null,
             captureHandler
         )
+    }
+
+    /**
+     * Safely resizes the existing VirtualDisplay in-place when entering a landscape game or switching
+     * performance profiles — ZERO token revocation on Android 14+!
+     */
+    private fun resizeVirtualDisplayInPlace() {
+        val vd = virtualDisplay ?: return
+        val perf = ScreenPoseRuntimeBridge.state.value.config.perfProfile
+        activePerfShortSide = perf.shortSidePx
+
+        val (newW, newH) = computeCaptureDimensions(perf.shortSidePx)
+        if (newW == captureWidth && newH == captureHeight && imageReader != null) {
+            return
+        }
+
+        captureWidth = newW
+        captureHeight = newH
+        hasLumaBaseline = false
+        smoothedFrame = null
+        oneEuroFilter.reset()
+
+        val oldReader = imageReader
+        val newReader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 2)
+        newReader.setOnImageAvailableListener({ r -> onScreenFrameAvailable(r) }, captureHandler)
+
+        runCatching {
+            vd.resize(captureWidth, captureHeight, displayDpi)
+            vd.setSurface(newReader.surface)
+        }.onSuccess {
+            imageReader = newReader
+            oldReader?.setOnImageAvailableListener(null, null)
+            runCatching { oldReader?.close() }
+        }.onFailure {
+            runCatching { newReader.close() }
+        }
+    }
+
+    private fun computeCaptureDimensions(targetShortSide: Int): Pair<Int, Int> {
+        val shortSide = min(displayWidth, displayHeight).toFloat().coerceAtLeast(160f)
+        val scale = (targetShortSide.toFloat() / shortSide).coerceIn(0.22f, 0.85f)
+        val w = max(160, (displayWidth * scale).toInt() and 0xFFFE)
+        val h = max(160, (displayHeight * scale).toInt() and 0xFFFE)
+        return w to h
+    }
+
+    private fun reclampControlPill() {
+        val root = controlPillView ?: return
+        val lp = controlPillParams ?: return
+        lp.x = lp.x.coerceIn(0, (displayWidth - 120).coerceAtLeast(0))
+        lp.y = lp.y.coerceIn(0, (displayHeight - 80).coerceAtLeast(0))
+        runCatching { windowManager.updateViewLayout(root, lp) }
     }
 
     private fun onScreenFrameAvailable(reader: ImageReader) {
@@ -386,11 +461,11 @@ class ScreenPoseOverlayService : Service() {
         }
         lastFrameProcessMs = now
 
-        // Dynamically adapt VirtualDisplay resolution if user switched PerfProfile live!
+        // Dynamically adapt VirtualDisplay resolution IN-PLACE if user switched PerfProfile live!
         if (perf.shortSidePx != activePerfShortSide) {
             image.close()
             processingFrame.set(false)
-            mainHandler.post { recreateVirtualDisplay() }
+            mainHandler.post { resizeVirtualDisplayInPlace() }
             return
         }
 
@@ -445,11 +520,11 @@ class ScreenPoseOverlayService : Service() {
             )
         }
 
-        // Layer 2: Foveated 256×256 Crosshair-Zoom ROI (exact BlazePose Lite native tensor size!)
+        // Layer 2: Foveated 256×256 Crosshair-Zoom ROI + Rapid 1-Miss Omni-Angle Full-Screen Sweep!
         val prevLocked = smoothedFrame
-        val lockedNormX = prevLocked?.let { (it.chestAnchor.x / displayWidth.coerceAtLeast(1)).coerceIn(0.08f, 0.92f) }
-        val lockedNormY = prevLocked?.let { (((it.headCenter.y + it.chestAnchor.y) * 0.5f) / displayHeight.coerceAtLeast(1)).coerceIn(0.18f, 0.82f) }
-        val useWideFallback = prevLocked == null && consecutiveZoomMisses >= 2
+        val lockedNormX = prevLocked?.let { (it.headCenter.x / displayWidth.coerceAtLeast(1)).coerceIn(0.04f, 0.96f) }
+        val lockedNormY = prevLocked?.let { (((it.headCenter.y + it.chestAnchor.y) * 0.5f) / displayHeight.coerceAtLeast(1)).coerceIn(0.08f, 0.92f) }
+        val useWideFallback = prevLocked == null && consecutiveZoomMisses >= 1
         val activeRoi = FoveaRoiCalculator.computeRoi(
             zoomMode = poseCfg.zoomMode,
             isLandscape = isLandscapeCapture,
@@ -622,6 +697,17 @@ class ScreenPoseOverlayService : Service() {
                 config = activeEngineCfg,
                 comfortDragPx = poseState.config.comfortDragPx
             )
+            // Keep sensitivity & TouchSwitch parameters synced live even when skeleton/head visuals are dimmed or hidden!
+            if (poseState.config.autoSyncFormulaLive && now - lastAutoSyncMs >= 420L) {
+                lastAutoSyncMs = now
+                val tuned = HeadSwipeFormulaEngine.applyFormulaToConfig(activeEngineCfg, formula)
+                OverlayRuntimeBridge.syncConfigFromApp(tuned)
+            }
+            val visualTag = when {
+                poseState.config.headVisualAlpha <= 0.02f && poseState.config.skeletonVisualAlpha <= 0.02f -> "Tàng hình · Đọc 100%"
+                poseState.config.headOnlyVisualMode && poseState.config.skeletonVisualAlpha <= 0.02f -> "Chỉ Đầu"
+                else -> "Xương ${(poseState.config.skeletonVisualAlpha * 100f).toInt()}%"
+            }
             ScreenPoseRuntimeBridge.updateRuntime {
                 it.copy(
                     isRunning = true,
@@ -631,7 +717,7 @@ class ScreenPoseOverlayService : Service() {
                     detectionCount = it.detectionCount + 1,
                     latestFrame = smooth,
                     latestFormula = formula,
-                    statusMessage = "Zoom ${poseState.config.zoomMode.label} · ${formula.targetRangeLabel} · ${formula.postureLabel} (${String.format(java.util.Locale.US, "%+.0f°", formula.headTiltAngleDeg)})"
+                    statusMessage = "$visualTag · ${formula.targetRangeLabel} · ${formula.postureLabel} (${String.format(java.util.Locale.US, "%+.0f°", formula.headTiltAngleDeg)})"
                 )
             }
             skeletonView?.updateState(
@@ -640,7 +726,7 @@ class ScreenPoseOverlayService : Service() {
                 newConfig = poseState.config,
                 newFireZone = activeEngineCfg.fireZone,
                 newRoiRect = roi,
-                newStatus = "Đã khóa vùng đầu",
+                newStatus = "Đã khóa đầu ($visualTag)",
                 fps = fpsEma
             )
             mainHandler.post {
@@ -728,19 +814,66 @@ class ScreenPoseOverlayService : Service() {
         }
 
         val dragHandle = TextView(this).apply {
-            text = "⠿ XƯƠNG"
+            text = "⠿ ĐẦU"
             setTextColor(Color.parseColor("#38BDF8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(4), dp(4), dp(8), dp(4))
+            setPadding(dp(4), dp(4), dp(6), dp(4))
         }
 
+        // 1-Tap Visual Mode Cycle right on top of the game: CHỈ ĐẦU -> NHẠT 25% -> ẨN (Đọc 100%) -> XƯƠNG
+        fun visualLabelFor(cfg: com.example.model.PoseOverlayConfig): String = when {
+            cfg.headVisualAlpha <= 0.02f && cfg.skeletonVisualAlpha <= 0.02f -> "ẨN (ĐỌC)"
+            cfg.headOnlyVisualMode && cfg.skeletonVisualAlpha <= 0.02f && cfg.headVisualAlpha <= 0.40f -> "ĐẦU NHẠT"
+            cfg.headOnlyVisualMode && cfg.skeletonVisualAlpha <= 0.02f -> "CHỈ ĐẦU"
+            else -> "XƯƠNG"
+        }
+
+        val visualBtn = TextView(this).apply {
+            text = visualLabelFor(ScreenPoseRuntimeBridge.state.value.config)
+            setTextColor(Color.parseColor("#34D399"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(55, 16, 185, 129))
+                cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener {
+                ScreenPoseRuntimeBridge.updateConfig { cfg ->
+                    when {
+                        // Mode 1: Head-Only bright -> Mode 2: Head-Only dim (25%)
+                        cfg.headOnlyVisualMode && cfg.skeletonVisualAlpha <= 0.02f && cfg.headVisualAlpha > 0.40f ->
+                            cfg.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.28f)
+                        // Mode 2: Head-Only dim -> Mode 3: Full Stealth (0% visuals, 100% reading & sensitivity!)
+                        cfg.headOnlyVisualMode && cfg.skeletonVisualAlpha <= 0.02f && cfg.headVisualAlpha > 0.02f ->
+                            cfg.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.0f)
+                        // Mode 3: Full Stealth -> Mode 4: Full Head-Only bright again
+                        else ->
+                            cfg.copy(headOnlyVisualMode = true, skeletonVisualAlpha = 0.0f, headVisualAlpha = 0.85f)
+                    }
+                }
+                val updated = ScreenPoseRuntimeBridge.state.value.config
+                text = visualLabelFor(updated)
+                skeletonView?.updateState(
+                    newFrame = smoothedFrame,
+                    newFormula = ScreenPoseRuntimeBridge.state.value.latestFormula,
+                    newConfig = updated,
+                    newFireZone = OverlayRuntimeBridge.state.value.activeConfig.fireZone,
+                    newRoiRect = ScreenPoseRuntimeBridge.state.value.activeRoiRect,
+                    newStatus = "Chế độ hiển thị: ${visualLabelFor(updated)}",
+                    fps = fpsEma
+                )
+            }
+        }
+        pillVisualBtn = visualBtn
+
         val applyBtn = TextView(this).apply {
-            text = "ÁP DỤNG"
+            text = "NẠP"
             setTextColor(Color.parseColor("#0B1120"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(9), dp(6), dp(9), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#F59E0B"))
                 cornerRadius = dp(12).toFloat()
@@ -749,22 +882,22 @@ class ScreenPoseOverlayService : Service() {
                 val fm = ScreenPoseRuntimeBridge.state.value.latestFormula
                 if (fm != null) {
                     ScreenPoseRuntimeBridge.requestApplyFormula(fm)
-                    text = "ĐÃ NẠP ✓"
-                    mainHandler.postDelayed({ text = "ÁP DỤNG" }, 1200L)
+                    text = "OK ✓"
+                    mainHandler.postDelayed({ text = "NẠP" }, 1200L)
                 } else {
-                    text = "CHƯA ĐO"
-                    mainHandler.postDelayed({ text = "ÁP DỤNG" }, 900L)
+                    text = "CHỜ"
+                    mainHandler.postDelayed({ text = "NẠP" }, 900L)
                 }
             }
         }
         pillApplyBtn = applyBtn
 
         val stopBtn = TextView(this).apply {
-            text = "DỪNG"
+            text = "TẮT"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(9), dp(6), dp(9), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E11D48"))
                 cornerRadius = dp(12).toFloat()
@@ -773,10 +906,14 @@ class ScreenPoseOverlayService : Service() {
         }
 
         root.addView(dragHandle)
+        root.addView(visualBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(5) })
         root.addView(applyBtn, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(6) })
+        ).apply { marginEnd = dp(5) })
         root.addView(stopBtn)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -795,6 +932,10 @@ class ScreenPoseOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.END
             x = dp(12)
             y = dp(38)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
 
         // Make handle draggable across the screen
@@ -837,6 +978,7 @@ class ScreenPoseOverlayService : Service() {
         controlPillView = null
         controlPillParams = null
         pillApplyBtn = null
+        pillVisualBtn = null
     }
 
     private fun stopProjectionResourcesOnly() {

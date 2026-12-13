@@ -137,11 +137,12 @@ object FoveaRoiCalculator {
         }
 
         if (useWideFallback) {
+            // Full-screen omni-angle sweep: catches left flank, right flank, high ground, low ground!
             return NormalizedRoiRect(
-                left = 0.04f,
-                top = 0.14f,
+                left = 0.02f,
+                top = 0.06f,
                 right = 0.98f,
-                bottom = 0.88f,
+                bottom = 0.94f,
                 isWideFallback = true
             )
         }
@@ -149,19 +150,20 @@ object FoveaRoiCalculator {
         val halfW = zoomMode.roiWidthFraction * 0.5f
         val halfH = zoomMode.roiHeightFraction * 0.5f
 
-        // Default crosshair combat center sits slightly right of center (0.555, 0.475) to clear main player
+        // Default crosshair combat center sits slightly right of center to clear main player
         val defaultCx = if (selfExclusion != null) {
             (selfExclusion.normalized().right + halfW * 0.42f).coerceIn(0.50f, 0.64f)
         } else 0.50f
         val defaultCy = 0.48f
 
-        val targetCx = (lockedTargetNormX ?: defaultCx).coerceIn(halfW + 0.03f, 0.97f - halfW)
-        val targetCy = (lockedTargetNormY ?: defaultCy).coerceIn(halfH + 0.12f, 0.90f - halfH)
+        // When locked onto ANY enemy (left flank, right flank, high ground, low ground), follow seamlessly!
+        val targetCx = (lockedTargetNormX ?: defaultCx).coerceIn(halfW + 0.01f, 0.99f - halfW)
+        val targetCy = (lockedTargetNormY ?: defaultCy).coerceIn(halfH + 0.04f, 0.96f - halfH)
 
-        val l = (targetCx - halfW).coerceIn(0.03f, 0.94f - zoomMode.roiWidthFraction)
-        val t = (targetCy - halfH).coerceIn(0.10f, 0.90f - zoomMode.roiHeightFraction)
-        val r = (l + zoomMode.roiWidthFraction).coerceAtMost(0.98f)
-        val b = (t + zoomMode.roiHeightFraction).coerceAtMost(0.92f)
+        val l = (targetCx - halfW).coerceIn(0.01f, 0.99f - zoomMode.roiWidthFraction)
+        val t = (targetCy - halfH).coerceIn(0.04f, 0.96f - zoomMode.roiHeightFraction)
+        val r = (l + zoomMode.roiWidthFraction).coerceAtMost(0.99f)
+        val b = (t + zoomMode.roiHeightFraction).coerceAtMost(0.96f)
 
         return NormalizedRoiRect(
             left = l,

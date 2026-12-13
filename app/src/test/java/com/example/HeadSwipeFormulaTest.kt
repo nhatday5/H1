@@ -250,6 +250,40 @@ class HeadSwipeFormulaTest {
         assertTrue(applied.daemon.optSoftBrake)
     }
 
+    @Test
+    fun headOnlyPeekBehindCoverAndSteepOmniAnglesAreDetectedCleanly() {
+        val cfg = EngineConfig()
+        // Enemy peeking ONLY head behind a gloo wall (zero shoulders/hips/legs visible!)
+        val peekLandmarks = mapOf(
+            HeadSwipeFormulaEngine.LM_NOSE to PosePoint(1500f, 440f, 0.72f),
+            HeadSwipeFormulaEngine.LM_LEFT_EYE to PosePoint(1490f, 434f, 0.68f),
+            HeadSwipeFormulaEngine.LM_RIGHT_EYE to PosePoint(1510f, 434f, 0.68f),
+            HeadSwipeFormulaEngine.LM_LEFT_EAR to PosePoint(1480f, 440f, 0.55f),
+            HeadSwipeFormulaEngine.LM_RIGHT_EAR to PosePoint(1520f, 440f, 0.55f)
+        )
+        val peekFrame = HeadSwipeFormulaEngine.extractArmlessSkeleton(
+            landmarks = peekLandmarks,
+            screenWidthPx = 2400,
+            screenHeightPx = 1080,
+            excludeSelfRect = SelfExclusionRect()
+        )
+        assertNotNull("Head-only enemy peeking behind cover must be detected", peekFrame)
+        assertEquals(com.example.model.TargetPosture.HEAD_PEEK, peekFrame!!.posture)
+
+        // Steep flank (+55 deg) & jumping enemy
+        val steepFlank = HeadSwipeFormulaEngine.buildPreviewSkeleton(bodyScaleRatio = 0.28f, tiltDeg = 55f)
+        assertEquals(com.example.model.TargetPosture.FLANK_STEEP_RIGHT, steepFlank.posture)
+        val steepFm = HeadSwipeFormulaEngine.computeHeadSwipeFormula(steepFlank, cfg, comfortDragPx = 48f)
+        assertTrue("Steep 55 deg tilt must stay above 32 deg", steepFm.headTiltAngleDeg > 32f)
+        assertTrue("Steep 55 deg must keep valid safe corridor", steepFm.maxThumbSwipePx > steepFm.requiredThumbSwipePx && steepFm.requiredThumbSwipePx > steepFm.minThumbSwipePx)
+
+        // Default config starts in Head-Only mode with live sensitivity sync ON
+        val defaultPoseCfg = com.example.model.PoseOverlayConfig()
+        assertTrue(defaultPoseCfg.headOnlyVisualMode)
+        assertEquals(0.0f, defaultPoseCfg.skeletonVisualAlpha, 0.001f)
+        assertTrue(defaultPoseCfg.autoSyncFormulaLive)
+    }
+
     private fun buildCharacterLandmarks(cx: Float, headY: Float, bodyH: Float): Map<Int, PosePoint> {
         val headH = bodyH * 0.145f
         val shoulderY = headY + headH * 0.80f

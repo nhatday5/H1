@@ -27,8 +27,13 @@ data class PosePoint(
 enum class TargetPosture(val label: String) {
     STANDING("Đứng thẳng"),
     CROUCHING("Ngồi / Cúi"),
+    HEAD_PEEK("Ló đầu sau keo"),
+    JUMPING_UP("Nhảy cao / Dốc lên"),
+    DROPPING_DOWN("Rơi / Ngồi gắt"),
     STRAFING_LEFT("Chạy chéo Trái"),
-    STRAFING_RIGHT("Chạy chéo Phải")
+    STRAFING_RIGHT("Chạy chéo Phải"),
+    FLANK_STEEP_LEFT("Đảo góc gắt Trái"),
+    FLANK_STEEP_RIGHT("Đảo góc gắt Phải")
 }
 
 /**
@@ -146,17 +151,21 @@ data class SelfExclusionRect(
 data class PoseOverlayConfig(
     val perfProfile: PosePerfProfile = PosePerfProfile.LOW_END_LITE,
     val zoomMode: CrosshairZoomMode = CrosshairZoomMode.STANDARD_2_2X,
-    val showZoomReticle: Boolean = true,
+    val headOnlyVisualMode: Boolean = true,
+    val skeletonVisualAlpha: Float = 0.0f,
+    val headVisualAlpha: Float = 0.85f,
+    val autoSyncFormulaLive: Boolean = true,
+    val showZoomReticle: Boolean = false,
     val motionSleepEnabled: Boolean = true,
-    val showRulerAxis: Boolean = true,
+    val showRulerAxis: Boolean = false,
     val showFormulaHud: Boolean = true,
     val showHeadCrosshair: Boolean = true,
     val showHeadLockCorridor: Boolean = true,
     val showFireSwipeGuide: Boolean = true,
-    val leadPredictionMs: Int = 45,
+    val leadPredictionMs: Int = 50,
     val autoLaunchTargetApp: Boolean = true,
     val excludeSelfPlayer: Boolean = true,
-    val showSelfExclusionBox: Boolean = true,
+    val showSelfExclusionBox: Boolean = false,
     val selfExclusion: SelfExclusionRect = SelfExclusionRect(),
     val comfortDragPx: Float = 48f,
     val targetPackageName: String? = null,
@@ -239,12 +248,12 @@ object HeadSwipeFormulaEngine {
         LM_LEFT_ANKLE, LM_RIGHT_ANKLE
     )
 
-    private const val MIN_CONFIDENCE = 0.42f
+    private const val MIN_CONFIDENCE = 0.34f
 
     /**
      * Builds a clean arm-free skeleton frame from raw landmark coordinates in screen pixels.
-     * Returns null when neither head nor torso landmarks meet minimum confidence, OR when the
-     * detected person lies inside [excludeSelfRect] (foreground main player avatar).
+     * Supports FULL omni-angle visibility — including head-only peeks behind gloo walls/hills where
+     * shoulders or legs are occluded! Strictly rejects foreground self-player when inside [excludeSelfRect].
      */
     fun extractArmlessSkeleton(
         landmarks: Map<Int, PosePoint>,
@@ -277,16 +286,10 @@ object HeadSwipeFormulaEngine {
         val shoulderPoints = listOfNotNull(leftShoulder, rightShoulder)
         val hipPoints = listOfNotNull(leftHip, rightHip)
 
-        if (headPoints.isEmpty() || shoulderPoints.isEmpty()) return null
+        // Allow head-only peek behind gloo wall/cover even when shoulders are occluded!
+        if (headPoints.isEmpty()) return null
+        val isHeadOnlyPeek = shoulderPoints.isEmpty()
 
-        val neckMid = averagePoint(shoulderPoints)
-        val shoulderWidth = if (leftShoulder != null && rightShoulder != null) {
-            hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y)
-        } else {
-            (screenHeightPx * 0.085f).coerceAtLeast(24f)
-        }
-
-        // Estimate anatomical head center, crown (headTop), and chin from facial landmarks + shoulder scale
         val rawHeadX = nose?.x ?: headPoints.map { it.x }.average().toFloat()
         val eyeY = listOfNotNull(leftEye, rightEye).takeIf { it.isNotEmpty() }?.map { it.y }?.average()?.toFloat()
         val earSpan = if (leftEar != null && rightEar != null) {
@@ -295,13 +298,33 @@ object HeadSwipeFormulaEngine {
         val eyeSpan = if (leftEye != null && rightEye != null) {
             hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y)
         } else 0f
-
         val mouthY = listOfNotNull(leftMouth, rightMouth).takeIf { it.isNotEmpty() }?.map { it.y }?.average()?.toFloat()
         val headCenterY = when {
             nose != null && eyeY != null -> (nose.y * 0.55f + eyeY * 0.45f)
             nose != null -> nose.y
             eyeY != null -> eyeY
             else -> headPoints.map { it.y }.average().toFloat()
+        }
+
+        val provisionalHeadLen = maxOf(
+            earSpan * 1.28f,
+            eyeSpan * 2.65f,
+            18f
+        ).coerceIn(18f, screenHeightPx * 0.35f)
+
+        val neckMid = if (shoulderPoints.isNotEmpty()) {
+            averagePoint(shoulderPoints)
+        } else {
+            PosePoint(
+                x = rawHeadX,
+                y = (headCenterY + provisionalHeadLen * 0.78f).coerceAtMost(screenHeightPx.toFloat()),
+                confidence = headPoints.maxOf { it.confidence } * 0.8f
+            )
+        }
+        val shoulderWidth = if (leftShoulder != null && rightShoulder != null) {
+            hypot(rightShoulder.x - leftShoulder.x, rightShoulder.y - leftShoulder.y)
+        } else {
+            max(provisionalHeadLen * 1.55f, (screenHeightPx * 0.075f).coerceAtLeast(22f))
         }
 
         // Anatomical head length estimate combining ear/eye span, nose-to-shoulder, and shoulder ratio (~0.56 * shoulderWidth)
@@ -377,14 +400,16 @@ object HeadSwipeFormulaEngine {
         val chestToHeadDxPx = headCenterFinal.x - chestAnchor.x
         val headTiltAngleDeg = Math.toDegrees(
             atan2(chestToHeadDxPx.toDouble(), chestToHeadPx.toDouble())
-        ).toFloat().coerceIn(-48f, 48f)
+        ).toFloat().coerceIn(-75f, 75f)
 
-        // Posture classification: detect crouching/ducking (compressed torso or compact leg/head ratio)
-        // or diagonal strafing lean so the head-corridor adapts automatically!
+        // Omni-angle posture classification: head-peek behind cover, crouch, steep flanks, diagonal strafes
         val torsoToShoulderRatio = torsoLenPx / shoulderWidth.coerceAtLeast(12f)
-        val isCrouching = torsoToShoulderRatio < 1.08f || (hasFullLegs && bodyLengthPx / finalHeadLen < 4.85f)
+        val isCrouching = !isHeadOnlyPeek && (torsoToShoulderRatio < 1.08f || (hasFullLegs && bodyLengthPx / finalHeadLen < 4.85f))
         val posture = when {
+            isHeadOnlyPeek -> TargetPosture.HEAD_PEEK
             isCrouching -> TargetPosture.CROUCHING
+            headTiltAngleDeg <= -32f -> TargetPosture.FLANK_STEEP_LEFT
+            headTiltAngleDeg >= 32f -> TargetPosture.FLANK_STEEP_RIGHT
             headTiltAngleDeg <= -9f -> TargetPosture.STRAFING_LEFT
             headTiltAngleDeg >= 9f -> TargetPosture.STRAFING_RIGHT
             else -> TargetPosture.STANDING
@@ -511,14 +536,19 @@ object HeadSwipeFormulaEngine {
             confidence = smoothHeadCenter.confidence
         )
 
-        val chestToHeadY = (smoothChest.y - predictedHead.y).coerceAtLeast(headLen * 0.60f)
+        val chestToHeadY = (smoothChest.y - predictedHead.y).coerceAtLeast(headLen * 0.55f)
         val chestToHeadDx = predictedHead.x - smoothChest.x
         val tiltDeg = Math.toDegrees(
             atan2(chestToHeadDx.toDouble(), chestToHeadY.toDouble())
-        ).toFloat().coerceIn(-48f, 48f)
+        ).toFloat().coerceIn(-75f, 75f)
 
         val refinedPosture = when {
+            next.posture == TargetPosture.HEAD_PEEK -> TargetPosture.HEAD_PEEK
+            vy <= -115f -> TargetPosture.JUMPING_UP
+            vy >= 115f -> TargetPosture.DROPPING_DOWN
             next.posture == TargetPosture.CROUCHING -> TargetPosture.CROUCHING
+            tiltDeg <= -32f || vx <= -420f -> TargetPosture.FLANK_STEEP_LEFT
+            tiltDeg >= 32f || vx >= 420f -> TargetPosture.FLANK_STEEP_RIGHT
             vx <= -85f || tiltDeg <= -8.5f -> TargetPosture.STRAFING_LEFT
             vx >= 85f || tiltDeg >= 8.5f -> TargetPosture.STRAFING_RIGHT
             else -> TargetPosture.STANDING
@@ -575,7 +605,11 @@ object HeadSwipeFormulaEngine {
         val safeComfort = comfortDragPx.coerceIn(22f, 110f)
 
         val refScale = TouchCurveEngine.REF_LANDSCAPE_H.toFloat() / safeScreenH
-        val crouchScaleComp = if (frame.posture == TargetPosture.CROUCHING) 1.24f else 1.0f
+        val crouchScaleComp = when (frame.posture) {
+            TargetPosture.CROUCHING -> 1.24f
+            TargetPosture.HEAD_PEEK -> 1.15f
+            else -> 1.0f
+        }
         val bodyRatio = ((frame.bodyLengthPx * crouchScaleComp) / safeScreenH).coerceIn(0.05f, 0.95f)
         val rangeLabel = when {
             bodyRatio >= 0.36f -> "Tầm Gần"
@@ -583,17 +617,23 @@ object HeadSwipeFormulaEngine {
             else -> "Tầm Xa"
         }
 
-        val absTiltDeg = abs(frame.headTiltAngleDeg).coerceIn(0f, 45f)
-        val cosTilt = cos(Math.toRadians(absTiltDeg.toDouble())).toFloat().coerceAtLeast(0.68f)
-        val diagFactor = 1f / cosTilt
+        // Full omni-angle 2D diagonal compensation up to +/-75 deg (capped smoothly at 2.15x so steep angles never overshoot)
+        val absTiltDeg = abs(frame.headTiltAngleDeg).coerceIn(0f, 75f)
+        val cosTilt = cos(Math.toRadians(absTiltDeg.coerceAtMost(62f).toDouble())).toFloat().coerceAtLeast(0.46f)
+        val diagFactor = (1f / cosTilt).coerceIn(1.0f, 2.15f)
+        val verticalMotionComp = when (frame.posture) {
+            TargetPosture.JUMPING_UP -> 1.18f
+            TargetPosture.DROPPING_DOWN -> 0.86f
+            else -> 1.0f
+        }
 
         val chestToChin = (frame.chestAnchor.y - frame.chin.y).coerceAtLeast(frame.headLengthPx * 0.32f)
         val chestToCrown = (frame.chestAnchor.y - frame.headTop.y).coerceAtLeast(frame.chestToHeadPx + frame.headLengthPx * 0.48f)
 
-        val minLiftPx = ((chestToChin + 0.14f * frame.headLengthPx) * diagFactor).coerceAtLeast(10f)
-        val targetLiftPx = ((frame.chestToHeadPx + 0.15f * frame.headLengthPx) * diagFactor)
+        val minLiftPx = ((chestToChin + 0.14f * frame.headLengthPx) * diagFactor * verticalMotionComp).coerceAtLeast(10f)
+        val targetLiftPx = ((frame.chestToHeadPx + 0.15f * frame.headLengthPx) * diagFactor * verticalMotionComp)
             .coerceAtLeast(minLiftPx + frame.headLengthPx * 0.28f)
-        val maxLiftPx = ((chestToCrown - 0.06f * frame.headLengthPx) * diagFactor)
+        val maxLiftPx = ((chestToCrown - 0.06f * frame.headLengthPx) * diagFactor * verticalMotionComp)
             .coerceAtLeast(targetLiftPx + frame.headLengthPx * 0.28f)
 
         val targetLift1220 = targetLiftPx * refScale
@@ -773,12 +813,12 @@ object HeadSwipeFormulaEngine {
         val kneeY = hipY + bodyH * (if (crouching) 0.15f else 0.24f)
         val ankleY = topY + bodyH
 
-        // Apply diagonal head/upper-body lean when crouching or strafing
+        // Apply full omni-angle diagonal head/upper-body lean when crouching, jumping, or flanking hard
         val chestYEst = shoulderY + torsoSpan * 0.28f
-        val clampedTilt = tiltDeg.coerceIn(-38f, 38f)
+        val clampedTilt = tiltDeg.coerceIn(-62f, 62f)
         val headShiftX = tan(Math.toRadians(clampedTilt.toDouble())).toFloat() * (chestYEst - headCenterY)
-        val headX = baseCx + headShiftX
-        val shoulderX = baseCx + headShiftX * 0.35f
+        val headX = (baseCx + headShiftX).coerceIn(canvasW * 0.12f, canvasW * 0.88f)
+        val shoulderX = (baseCx + headShiftX * 0.35f).coerceIn(canvasW * 0.12f, canvasW * 0.88f)
 
         val rawMap = mapOf(
             LM_NOSE to PosePoint(headX, headCenterY),

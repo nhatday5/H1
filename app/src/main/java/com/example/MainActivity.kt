@@ -5,10 +5,13 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -277,47 +280,59 @@ private fun TouchSwitchTabContent(
             OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
             ScreenPoseOverlayService.start(context, result.resultCode, data)
             val poseCfg = uiState.poseRuntime.config
-            viewModel.logExportAction("Đã bật Quét Xương thời gian thực trên ${poseCfg.targetAppLabel}")
+            viewModel.logExportAction("Đã bật Quét Đầu thời gian thực trên ${poseCfg.targetAppLabel}")
             val pkg = poseCfg.targetPackageName
             if (poseCfg.autoLaunchTargetApp && !pkg.isNullOrBlank()) {
-                runCatching {
-                    val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(launchIntent)
+                // Delay 550ms so Foreground Service + VirtualDisplay initialize cleanly BEFORE the game rotates/takes focus!
+                Handler(Looper.getMainLooper()).postDelayed({
+                    runCatching {
+                        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
+                        if (launchIntent != null) {
+                            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(launchIntent)
+                        }
                     }
-                }
+                }, 550L)
             }
         } else {
-            viewModel.logExportAction("Bạn cần bấm Bắt đầu ngay trong hộp thoại đọc màn hình để quét khung xương")
+            viewModel.logExportAction("Bạn cần bấm Bắt đầu ngay (Toàn màn hình) để bật đọc màn hình trong game")
         }
+    }
+
+    val launchScreenCaptureConsent: () -> Unit = {
+        val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Force entire-screen capture on Android 14+ so switching into Free Fire NEVER drops projection!
+            mpManager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpManager.createScreenCaptureIntent()
+        }
+        mediaProjectionLauncher.launch(captureIntent)
     }
 
     val poseOverlayPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         if (FloatingMacroService.canDrawOverlays(context)) {
-            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjectionLauncher.launch(mpManager.createScreenCaptureIntent())
+            launchScreenCaptureConsent()
         } else {
-            viewModel.logExportAction("Cần cấp quyền Hiển thị trên ứng dụng khác để vẽ lớp phủ khung xương")
+            viewModel.logExportAction("Cần cấp quyền Hiển thị trên ứng dụng khác để vẽ lớp phủ trong game")
         }
     }
 
     val onTogglePoseScan: () -> Unit = {
         if (uiState.poseRuntime.isRunning) {
             ScreenPoseOverlayService.stop(context)
-            viewModel.logExportAction("Đã dừng Quét Khung Xương màn hình")
+            viewModel.logExportAction("Đã dừng Quét Màn Hình")
         } else if (!FloatingMacroService.canDrawOverlays(context)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:${context.packageName}")
             )
             poseOverlayPermissionLauncher.launch(intent)
-            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác cho lớp phủ khung xương")
+            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác")
         } else {
-            val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjectionLauncher.launch(mpManager.createScreenCaptureIntent())
+            launchScreenCaptureConsent()
         }
     }
 

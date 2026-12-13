@@ -250,7 +250,7 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         }
         if (sk != null) {
             drawArmlessSkeleton(canvas, sk, cfg)
-            if (cfg.showRulerAxis) {
+            if (cfg.showRulerAxis && !cfg.headOnlyVisualMode && cfg.skeletonVisualAlpha > 0.04f) {
                 drawMeasurementRulers(canvas, sk)
             }
         }
@@ -309,97 +309,98 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         sk: ArmlessSkeletonFrame,
         cfg: PoseOverlayConfig
     ) {
-        // 1. Legs ONLY (Hip -> Knee -> Ankle, ZERO arms/hands!)
-        drawBone(canvas, sk.leftHip, sk.leftKnee, legPaint)
-        drawBone(canvas, sk.leftKnee, sk.leftAnkle, legPaint)
-        drawBone(canvas, sk.rightHip, sk.rightKnee, legPaint)
-        drawBone(canvas, sk.rightKnee, sk.rightAnkle, legPaint)
+        val skAlphaFrac = if (cfg.headOnlyVisualMode) 0f else cfg.skeletonVisualAlpha.coerceIn(0f, 1f)
+        val headAlphaFrac = cfg.headVisualAlpha.coerceIn(0f, 1f)
 
-        // 2. Torso cage (Shoulders, Hips, Side Ribs, Center Spine, Neck)
-        drawBone(canvas, sk.leftShoulder, sk.rightShoulder, torsoPaint)
-        drawBone(canvas, sk.leftHip, sk.rightHip, torsoPaint)
-        drawBone(canvas, sk.leftShoulder, sk.leftHip, torsoPaint)
-        drawBone(canvas, sk.rightShoulder, sk.rightHip, torsoPaint)
-        canvas.drawLine(sk.neckMid.x, sk.neckMid.y, sk.hipMid.x, sk.hipMid.y, spinePaint)
-        canvas.drawLine(sk.chin.x, sk.chin.y, sk.neckMid.x, sk.neckMid.y, spinePaint)
+        // 1 & 2. Body Skeleton (Torso, Spine, Legs, Joints) — ONLY drawn when NOT Head-Only & alpha > 2%
+        // Even at 0% (completely hidden), ML Kit pose reading + formula calculation continue at 100% sensitivity!
+        if (skAlphaFrac > 0.02f) {
+            val skAlphaInt = (skAlphaFrac * 255f).toInt().coerceIn(5, 255)
+            legPaint.alpha = skAlphaInt
+            torsoPaint.alpha = skAlphaInt
+            spinePaint.alpha = skAlphaInt
+            liftArrowPaint.alpha = skAlphaInt
+            jointFillPaint.alpha = skAlphaInt
+            jointStrokePaint.alpha = skAlphaInt
 
-        // 3. Head oval (HeadTop -> Chin) + Head Target Crosshair
-        val halfW = (sk.headRadiusPx * 0.84f).coerceAtLeast(dp(8f))
-        tempRect.set(
-            sk.headCenter.x - halfW,
-            sk.headTop.y,
-            sk.headCenter.x + halfW,
-            sk.chin.y
-        )
-        canvas.drawOval(tempRect, headFillPaint)
-        canvas.drawOval(tempRect, headRingPaint)
+            // Legs ONLY (Hip -> Knee -> Ankle, ZERO arms/hands!)
+            drawBone(canvas, sk.leftHip, sk.leftKnee, legPaint)
+            drawBone(canvas, sk.leftKnee, sk.leftAnkle, legPaint)
+            drawBone(canvas, sk.rightHip, sk.rightKnee, legPaint)
+            drawBone(canvas, sk.rightKnee, sk.rightAnkle, legPaint)
 
-        // Head vertical center axis (crown -> chin)
-        canvas.drawLine(sk.headTop.x, sk.headTop.y, sk.chin.x, sk.chin.y, headCrossPaint)
+            // Torso cage (Shoulders, Hips, Side Ribs, Center Spine, Neck)
+            drawBone(canvas, sk.leftShoulder, sk.rightShoulder, torsoPaint)
+            drawBone(canvas, sk.leftHip, sk.rightHip, torsoPaint)
+            drawBone(canvas, sk.leftShoulder, sk.leftHip, torsoPaint)
+            drawBone(canvas, sk.rightShoulder, sk.rightHip, torsoPaint)
+            canvas.drawLine(sk.neckMid.x, sk.neckMid.y, sk.hipMid.x, sk.hipMid.y, spinePaint)
+            canvas.drawLine(sk.chin.x, sk.chin.y, sk.neckMid.x, sk.neckMid.y, spinePaint)
 
-        if (cfg.showHeadCrosshair) {
-            val r = (sk.headRadiusPx * 0.42f).coerceIn(dp(6f), dp(18f))
-            val cx = sk.predictedHeadCenter.x
-            val cy = sk.predictedHeadCenter.y - sk.headLengthPx * 0.06f
-            canvas.drawLine(cx - r, cy, cx + r, cy, headCrossPaint)
-            canvas.drawLine(cx, cy - r, cx, cy + r, headCrossPaint)
-            canvas.drawCircle(cx, cy, dp(2.8f), headRingPaint)
+            // 2D Diagonal Chest-to-Predicted-Head target vector
+            val targetHead = sk.predictedHeadCenter
+            canvas.drawLine(sk.chestAnchor.x, sk.chestAnchor.y, targetHead.x, targetHead.y, liftArrowPaint)
+
+            val joints = listOfNotNull(
+                sk.leftShoulder, sk.rightShoulder,
+                sk.chestAnchor, sk.hipMid,
+                sk.leftHip, sk.rightHip,
+                sk.leftKnee, sk.rightKnee,
+                sk.leftAnkle, sk.rightAnkle
+            )
+            val jr = dp(3.4f)
+            for (pt in joints) {
+                canvas.drawCircle(pt.x, pt.y, jr, jointFillPaint)
+                canvas.drawCircle(pt.x, pt.y, jr, jointStrokePaint)
+            }
         }
 
-        // 3b. 2D Head-Lock Hitbox Brackets around predicted head (tracks diagonal lean & running lead!)
-        if (cfg.showHeadLockCorridor) {
+        // 3. Enemy HEAD Marker ONLY (oval + predicted 2D Head-Lock brackets + crosshair) — respects headVisualAlpha!
+        if (headAlphaFrac > 0.02f) {
+            val headAlphaInt = (headAlphaFrac * 255f).toInt().coerceIn(5, 255)
+            headRingPaint.alpha = headAlphaInt
+            headFillPaint.alpha = (headAlphaFrac * 44f).toInt().coerceIn(0, 80)
+            headCrossPaint.alpha = headAlphaInt
+            headBracketPaint.alpha = headAlphaInt
+
             val pred = sk.predictedHeadCenter
-            val bw = (sk.headBoxWidthPx * 0.54f).coerceAtLeast(dp(10f))
-            val bh = (sk.headBoxHeightPx * 0.54f).coerceAtLeast(dp(10f))
-            val arm = min(bw, bh) * 0.52f
-            val l = pred.x - bw
-            val r = pred.x + bw
-            val t = pred.y - bh
-            val b = pred.y + bh
-            // 4 crisp corner brackets
-            canvas.drawLine(l, t, l + arm, t, headBracketPaint)
-            canvas.drawLine(l, t, l, t + arm, headBracketPaint)
-            canvas.drawLine(r, t, r - arm, t, headBracketPaint)
-            canvas.drawLine(r, t, r, t + arm, headBracketPaint)
-            canvas.drawLine(l, b, l + arm, b, headBracketPaint)
-            canvas.drawLine(l, b, l, b - arm, headBracketPaint)
-            canvas.drawLine(r, b, r - arm, b, headBracketPaint)
-            canvas.drawLine(r, b, r, b - arm, headBracketPaint)
-        }
+            val halfW = (sk.headRadiusPx * 0.86f).coerceAtLeast(dp(7.5f))
+            val halfH = (sk.headLengthPx * 0.50f).coerceAtLeast(dp(8.0f))
+            tempRect.set(
+                pred.x - halfW,
+                pred.y - halfH,
+                pred.x + halfW,
+                pred.y + halfH
+            )
+            canvas.drawOval(tempRect, headFillPaint)
+            canvas.drawOval(tempRect, headRingPaint)
 
-        // 4. 2D Diagonal Chest-to-Predicted-Head target vector (handles crouching/strafing tilt!)
-        val targetHead = sk.predictedHeadCenter
-        canvas.drawLine(
-            sk.chestAnchor.x,
-            sk.chestAnchor.y,
-            targetHead.x,
-            targetHead.y,
-            liftArrowPaint
-        )
-        // Arrowhead aligned along the 2D vector
-        val vx = targetHead.x - sk.chestAnchor.x
-        val vy = targetHead.y - sk.chestAnchor.y
-        val len = kotlin.math.hypot(vx, vy).coerceAtLeast(1f)
-        val ux = vx / len
-        val uy = vy / len
-        val ah = dp(6.0f)
-        val backX = targetHead.x - ux * ah * 1.4f
-        val backY = targetHead.y - uy * ah * 1.4f
-        canvas.drawLine(targetHead.x, targetHead.y, backX - uy * ah * 0.8f, backY + ux * ah * 0.8f, headCrossPaint)
-        canvas.drawLine(targetHead.x, targetHead.y, backX + uy * ah * 0.8f, backY - ux * ah * 0.8f, headCrossPaint)
+            if (cfg.showHeadCrosshair) {
+                val r = (sk.headRadiusPx * 0.42f).coerceIn(dp(5f), dp(16f))
+                val cx = pred.x
+                val cy = pred.y - sk.headLengthPx * 0.05f
+                canvas.drawLine(cx - r, cy, cx + r, cy, headCrossPaint)
+                canvas.drawLine(cx, cy - r, cx, cy + r, headCrossPaint)
+                canvas.drawCircle(cx, cy, dp(2.4f), headRingPaint)
+            }
 
-        // 5. Key anatomical joints (Head/Torso/Legs only)
-        val joints = listOfNotNull(
-            sk.leftShoulder, sk.rightShoulder,
-            sk.chestAnchor, sk.hipMid,
-            sk.leftHip, sk.rightHip,
-            sk.leftKnee, sk.rightKnee,
-            sk.leftAnkle, sk.rightAnkle
-        )
-        val jr = dp(3.6f)
-        for (pt in joints) {
-            canvas.drawCircle(pt.x, pt.y, jr, jointFillPaint)
-            canvas.drawCircle(pt.x, pt.y, jr, jointStrokePaint)
+            if (cfg.showHeadLockCorridor) {
+                val bw = (sk.headBoxWidthPx * 0.54f).coerceAtLeast(dp(9.5f))
+                val bh = (sk.headBoxHeightPx * 0.54f).coerceAtLeast(dp(9.5f))
+                val arm = min(bw, bh) * 0.52f
+                val l = pred.x - bw
+                val r = pred.x + bw
+                val t = pred.y - bh
+                val b = pred.y + bh
+                canvas.drawLine(l, t, l + arm, t, headBracketPaint)
+                canvas.drawLine(l, t, l, t + arm, headBracketPaint)
+                canvas.drawLine(r, t, r - arm, t, headBracketPaint)
+                canvas.drawLine(r, t, r, t + arm, headBracketPaint)
+                canvas.drawLine(l, b, l + arm, b, headBracketPaint)
+                canvas.drawLine(l, b, l, b - arm, headBracketPaint)
+                canvas.drawLine(r, b, r - arm, b, headBracketPaint)
+                canvas.drawLine(r, b, r, b - arm, headBracketPaint)
+            }
         }
     }
 
@@ -493,8 +494,8 @@ class PoseSkeletonOverlayView(context: Context) : View(context) {
         val originX = fz.centerX.coerceIn(0.10f, 0.94f) * width
         val originY = fz.centerY.coerceIn(0.20f, 0.95f) * height
 
-        // Scale thumb-swipe corridor into clear physical pixels from the Fire Button center
-        val angleRad = Math.toRadians(fm.headTiltAngleDeg.coerceIn(-42f, 42f).toDouble())
+        // Scale thumb-swipe corridor into clear physical pixels across ALL combat angles (-72..+72 deg)
+        val angleRad = Math.toRadians(fm.headTiltAngleDeg.coerceIn(-72f, 72f).toDouble())
         val dirX = sin(angleRad).toFloat()
         val dirY = -cos(angleRad).toFloat()
         val perpX = -dirY
