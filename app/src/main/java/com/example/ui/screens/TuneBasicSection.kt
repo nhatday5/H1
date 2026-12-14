@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,12 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeveloperMode
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
@@ -60,14 +63,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.engine.TouchCurveEngine
+import com.example.model.CloseRangeTier
 import com.example.model.CrosshairStyle
 import com.example.model.DaemonCombatPreset
 import com.example.model.DeviceExecutionMode
 import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.SteadySprayTier
 import com.example.model.UnifiedTuningMapper
+import com.example.ui.components.GamingGlassCard
+import com.example.ui.theme.GlassBorderLight
+import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.RecessedWellSurface
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
@@ -83,8 +92,11 @@ fun LazyListScope.tuneBasicSection(
     uiState: TouchSwitchUiState,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
     onApplySteadySprayTier: (SteadySprayTier) -> Unit,
-    onUpdateMasterLift: (Int) -> Unit,
-    onUpdateMasterSteady: (Int) -> Unit,
+    onApplyHyperBoost: () -> Unit,
+    onToggleCloseRange: (Boolean) -> Unit,
+    onApplyCloseRangeTier: (CloseRangeTier) -> Unit,
+    onUpdateMasterF1CloseHead: (Int) -> Unit,
+    onUpdateMasterLiftAndSustain: (Int) -> Unit,
     onUpdateMasterStrafe: (Int) -> Unit,
     onUpdateMasterGlooReflex: (Int) -> Unit,
     onToggleFloatingOverlay: () -> Unit,
@@ -113,18 +125,11 @@ fun LazyListScope.tuneBasicSection(
         val isOverlayRunning = rt.isOverlayRunning
         val modeAccent = if (isRootMode) StatusPassGreen else TelemetryCyan
 
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("basic_status_bento"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, modeAccent.copy(alpha = 0.45f))
+        GamingGlassCard(
+            modifier = Modifier.testTag("basic_status_bento"),
+            accentBorder = modeAccent,
+            contentPadding = 14.dp
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
                 if (isRootMode) {
                     val rootSt = uiState.daemonRootStatus
                     val statusColor = when {
@@ -448,144 +453,247 @@ fun LazyListScope.tuneBasicSection(
                             }
                         }
                     }
-                }
             }
         }
     }
 
-    // 2. Preset & Strength Selector (1-Tap Combat Style)
+    // 2. Minimalist Carbon Bento Preset Selector (Zero Raster Images — Pure Precision Geometry)
     item(key = "basic_preset_card") {
         val primary = MaterialTheme.colorScheme.primary
         val d = cfg.daemon
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("daemon_59key_preset_card"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+        GamingGlassCard(
+            modifier = Modifier.testTag("daemon_59key_preset_card"),
+            contentPadding = 16.dp
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "Chọn nhanh lối bắn",
+                        text = "Lối bắn tối ưu",
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = primary.copy(alpha = 0.14f)
-                    ) {
-                        Text(
-                            text = d.activePreset.badge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
+                    Text(
+                        text = d.activePreset.badge,
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TelemetryCyan
+                    )
                 }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(items = DaemonCombatPreset.entries, key = { it.key }) { preset ->
-                        val selected = d.activePreset == preset
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectDaemonPreset(preset) },
-                            label = {
-                                Text(
-                                    text = preset.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            modifier = Modifier.testTag("daemon_preset_${preset.key}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = primary.copy(alpha = 0.22f),
-                                selectedLabelColor = primary
-                            )
-                        )
-                    }
-                }
-
-                Text(
-                    text = d.activePreset.shortDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Clean 3-tier segmented bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = RecessedWellSurface,
+                    border = BorderStroke(0.85.dp, GlassBorderSubtle)
                 ) {
-                    SteadySprayTier.entries.forEach { tier ->
-                        val isMatch = when (tier) {
-                            SteadySprayTier.DAM -> cfg.gMid in 2.65f..3.15f
-                            SteadySprayTier.CAN_BANG -> cfg.gMid in 3.16f..3.74f
-                            SteadySprayTier.SIEU_MANH -> cfg.gMid >= 3.75f
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (isMatch) primary else Color.Transparent)
-                                .clickable { onApplySteadySprayTier(tier) }
-                                .testTag("steady_tier_${tier.key}"),
-                            contentAlignment = Alignment.Center
+                    Text(
+                        text = "5 PROFILES",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.8.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            // Crisp Minimalist Bento Preset Cards (Zero Photos)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(items = DaemonCombatPreset.entries, key = { it.key }) { preset ->
+                    val selected = d.activePreset == preset
+                    val presetIcon = when (preset) {
+                        DaemonCombatPreset.SMG_STEADY_SPRAY -> Icons.Rounded.Bolt
+                        DaemonCombatPreset.SCOPE_2X_4X -> Icons.Rounded.CenterFocusStrong
+                        DaemonCombatPreset.MOVING_ALLROUND -> Icons.Rounded.Speed
+                        DaemonCombatPreset.SHOTGUN_JDRAG -> Icons.Rounded.FlashOn
+                        DaemonCombatPreset.STOCK_1357 -> Icons.Rounded.Tune
+                    }
+                    val cardAccent = when (preset) {
+                        DaemonCombatPreset.SMG_STEADY_SPRAY -> primary
+                        DaemonCombatPreset.SCOPE_2X_4X -> TelemetryCyan
+                        DaemonCombatPreset.MOVING_ALLROUND -> StatusPassGreen
+                        DaemonCombatPreset.SHOTGUN_JDRAG -> StatusWarnAmber
+                        DaemonCombatPreset.STOCK_1357 -> Color(0xFF94A3B8)
+                    }
+                    val cardShape = RoundedCornerShape(16.dp)
+                    Column(
+                        modifier = Modifier
+                            .width(154.dp)
+                            .clip(cardShape)
+                            .background(if (selected) Color(0xFF191D2B) else Color(0xFF0E1018))
+                            .border(
+                                width = if (selected) 1.2.dp else 0.85.dp,
+                                color = if (selected) cardAccent.copy(alpha = 0.72f) else GlassBorderSubtle,
+                                shape = cardShape
+                            )
+                            .clickable { onSelectDaemonPreset(preset) }
+                            .padding(12.dp)
+                            .testTag("daemon_preset_${preset.key}"),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(cardAccent.copy(alpha = if (selected) 0.18f else 0.10f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = presetIcon,
+                                    contentDescription = null,
+                                    tint = if (selected) cardAccent else cardAccent.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (selected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(cardAccent)
+                                )
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = tier.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isMatch) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                text = preset.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) Color(0xFFF8FAFC) else Color(0xFFCBD5E1),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = preset.badge.substringAfter("· ").ifBlank { preset.badge },
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = if (selected) cardAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
+
+            Text(
+                text = d.activePreset.shortDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // Recessed 3-tier segmented bar (Đầm tay | Cân bằng | Siêu mạnh)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(RecessedWellSurface)
+                    .border(0.85.dp, GlassBorderSubtle, RoundedCornerShape(13.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                SteadySprayTier.entries.forEach { tier ->
+                    val isMatch = when (tier) {
+                        SteadySprayTier.DAM -> cfg.gMid < 8.40f
+                        SteadySprayTier.CAN_BANG -> cfg.gMid in 8.40f..11.50f
+                        SteadySprayTier.SIEU_MANH -> cfg.gMid > 11.50f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isMatch) Color(0xFF1C2030) else Color.Transparent)
+                            .border(
+                                width = if (isMatch) 0.85.dp else 0.dp,
+                                color = if (isMatch) primary.copy(alpha = 0.55f) else Color.Transparent,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onApplySteadySprayTier(tier) }
+                            .testTag("steady_tier_${tier.key}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tier.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isMatch) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isMatch) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Clean 1-tap Hyper-Sensitivity +30% booster
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .clickable(onClick = onApplyHyperBoost)
+                    .testTag("hyper_boost_all_button"),
+                shape = RoundedCornerShape(13.dp),
+                color = StatusWarnAmber.copy(alpha = 0.10f),
+                border = BorderStroke(0.85.dp, StatusWarnAmber.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        tint = StatusWarnAmber,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Bơm Siêu Nhạy +30% (${TouchCurveEngine.fmt(cfg.gMid)}x · sấy ${TouchCurveEngine.fmt(cfg.sustainUpGain)}x)",
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StatusWarnAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 
-    // 3. 4 Consolidated Master Unified Sliders (All Formulas Harmonized!)
+    // 3. 4 Strictly Orthogonal Smart Master Sliders (Kéo 1 thanh tự tính toàn bộ công thức liên quan)
     item(key = "basic_master_sliders_card") {
         val primary = MaterialTheme.colorScheme.primary
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("master_unified_controls_card"),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f))
+        val cr = cfg.closeRange
+        GamingGlassCard(
+            modifier = Modifier.testTag("master_unified_controls_card"),
+            accentBorder = primary,
+            contentPadding = 14.dp
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Tinh chỉnh cơ bản tổng hợp",
+                            text = "4 Thanh Chính Thông Minh",
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "4 thanh gộp điều khiển đồng bộ toàn bộ 6 công thức bên dưới",
+                            text = "Kéo 1 thanh tự tính đồng bộ toàn bộ công thức liên quan · Ít phải chỉnh nhất",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -619,54 +727,111 @@ fun LazyListScope.tuneBasicSection(
                     }
                 }
 
-                MasterUnifiedSliderRow(
-                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                    title = "1. Lực kéo lên đầu tổng",
-                    summary = "g_mid ${TouchCurveEngine.fmt(cfg.gMid)}x · Đệm ngực ${TouchCurveEngine.fmt(cfg.daemon.cushionGain)}x · 2X ${TouchCurveEngine.fmt(cfg.scopeConfig.baseGain)}x",
-                    tip = "Tăng khi kéo nặng tay, tâm kẹt ở cổ. Giảm nếu tâm bay quá đầu.",
-                    percent = master.liftPowerPct,
-                    accent = primary,
-                    testTag = "master_slider_lift",
-                    onPercentChange = onUpdateMasterLift,
-                    onExplainClick = { onSwitchToGuide("rawaccel_curve") }
-                )
-
+                // Thanh 1: Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Stribeck-Jerk F1) — includes inline ON/OFF + 3 F1 chips
                 MasterUnifiedSliderRow(
                     icon = Icons.Rounded.CenterFocusStrong,
-                    title = "2. Độ đều & Chống tụt ngực (Viên 2–15)",
-                    summary = "v_mid ${cfg.syncSpeed.toInt()} · Giữ sấy ${TouchCurveEngine.fmt(cfg.daemon.sustainUpClamp)}x · Khóa tụt ${TouchCurveEngine.fmt(cfg.daemon.sustainDownDamp)}",
-                    tip = "Tăng khi viên đầu vào đầu nhưng các viên sấy sau bị rớt xuống ngực.",
-                    percent = master.steadyAntiDropPct,
-                    accent = StatusPassGreen,
-                    testTag = "master_slider_steady",
-                    onPercentChange = onUpdateMasterSteady,
-                    onExplainClick = { onSwitchToGuide("anti_decay_sustain") }
+                    title = "1. Bật Đầu Viên 1 & Tầm Gần",
+                    summary = if (cr.enabled) {
+                        "Tự tính: Bứt ${TouchCurveEngine.fmt(cr.boostMult)}x · Giật F1 ${TouchCurveEngine.fmt(cr.f1JerkBoost)}x · +${cr.snapKickPx.toInt()}px · Phá ngực ${TouchCurveEngine.fmt(cfg.breakBoost)} · Tách 2X & Keo"
+                    } else {
+                        "Đang tắt · Bật hoặc kéo thanh để kích hoạt phá ngực Viên 1 tầm gần (0% xung đột)"
+                    },
+                    tip = "Viên 1 bắn gần dính ngực → Tăng · Bay vọt qua đầu → Giảm (0% ảnh hưởng tầm xa & 2X).",
+                    percent = master.f1CloseHeadPct,
+                    accent = TelemetryCyan,
+                    testTag = "master_slider_f1_close",
+                    onPercentChange = onUpdateMasterF1CloseHead,
+                    onExplainClick = { onSwitchToGuide("f1_close_head") },
+                    headerTrailingExtra = {
+                        Switch(
+                            checked = cr.enabled,
+                            onCheckedChange = onToggleCloseRange,
+                            modifier = Modifier.testTag("close_range_enabled_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = TelemetryCyan
+                            )
+                        )
+                    },
+                    inlineContent = if (cr.enabled) {
+                        {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                                    .padding(3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                CloseRangeTier.entries.forEach { tier ->
+                                    val isSelected = when (tier) {
+                                        CloseRangeTier.VUA_TAY -> cr.boostMult < 1.95f
+                                        CloseRangeTier.MANH -> cr.boostMult in 1.95f..2.55f
+                                        CloseRangeTier.CUC_DAI -> cr.boostMult > 2.55f
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) TelemetryCyan else Color.Transparent)
+                                            .clickable { onApplyCloseRangeTier(tier) }
+                                            .testTag("close_range_tier_${tier.key}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = tier.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color(0xFF070B14) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else null
                 )
 
+                // Thanh 2: Độ Nhạy Tổng & Sấy Viên 2–15
+                MasterUnifiedSliderRow(
+                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                    title = "2. Độ Nhạy Tổng & Sấy Viên 2–15",
+                    summary = "Tự tính: Nền ${TouchCurveEngine.fmt(cfg.gMid)}x · Sấy ${TouchCurveEngine.fmt(cfg.sustainUpGain)}x · Đệm ${TouchCurveEngine.fmt(cfg.daemon.cushionGain)}x · 2X ${TouchCurveEngine.fmt(cfg.scopeConfig.baseGain)}x · Macro ${cfg.steadyClimb.speedPxS}px/s",
+                    tip = "Kéo nặng tay hoặc viên 2–15 hay rớt ngực → Tăng · Mới nhích đã lố đầu → Giảm.",
+                    percent = master.liftAndSustainPct,
+                    accent = StatusPassGreen,
+                    testTag = "master_slider_lift_sustain",
+                    onPercentChange = onUpdateMasterLiftAndSustain,
+                    onExplainClick = { onSwitchToGuide("lift_sustain") }
+                )
+
+                // Thanh 3: Bám Địch Chạy Ngang & Kéo Chéo
                 MasterUnifiedSliderRow(
                     icon = Icons.Rounded.MyLocation,
-                    title = "3. Bám địch chạy ngang & kéo chéo",
-                    summary = "Bám X ${TouchCurveEngine.fmt(cfg.strafeXBoost)}x · Hao góc ${TouchCurveEngine.fmt(cfg.daemon.conePower)}",
-                    tip = "Tăng khi địch chạy cắt ngang mà tâm kéo chéo không đuổi kịp.",
+                    title = "3. Bám Địch Chạy Ngang & Kéo Chéo",
+                    summary = "Tự tính: Bám X ${TouchCurveEngine.fmt(cfg.strafeXBoost)}x · Sấy X ${TouchCurveEngine.fmt(cfg.daemon.sustainXGain)}x · Hao góc ${TouchCurveEngine.fmt(cfg.daemon.conePower)} · Móc J ${TouchCurveEngine.fmt(cfg.jdragValleyBoost)}x",
+                    tip = "Địch chạy ngang kéo chéo không kịp hoặc bắn dính thân → Tăng · Lia ngang lố mặt → Giảm.",
                     percent = master.strafeTrackPct,
-                    accent = TelemetryCyan,
+                    accent = primary,
                     testTag = "master_slider_strafe",
                     onPercentChange = onUpdateMasterStrafe,
                     onExplainClick = { onSwitchToGuide("strafe_jdrag") }
                 )
 
+                // Thanh 4: Đặt Keo Ngược & Phản Xạ 2X
                 MasterUnifiedSliderRow(
                     icon = Icons.Rounded.Shield,
-                    title = "4. Đặt keo ngược & Phản xạ bật ngắm",
-                    summary = "Keo xuống ${TouchCurveEngine.fmt(cfg.downBoostMax)}x · Trễ ngắm ${cfg.quickScope.triggerDelayMs}ms",
-                    tip = "Tăng để vuốt ngược đặt bom keo nhanh hơn và mở 2X nhạy hơn.",
+                    title = "4. Đặt Keo Ngược & Phản Xạ 2X",
+                    summary = "Tự tính: Keo ${TouchCurveEngine.fmt(cfg.downBoostMax)}x · Thoát ${cfg.daemon.sustainEscapePx.toInt()}px · Trễ 2X ${cfg.quickScope.triggerDelayMs}ms · Lọc 1€ ${TouchCurveEngine.fmt(cfg.euroMinCutoff, 1)}Hz",
+                    tip = "Kéo keo xuống còn nặng hoặc bật 2X chậm → Tăng · Vuốt xuống quá gắt → Giảm.",
                     percent = master.glooReflexPct,
                     accent = StatusWarnAmber,
                     testTag = "master_slider_gloo",
                     onPercentChange = onUpdateMasterGlooReflex,
                     onExplainClick = { onSwitchToGuide("gloo_euro") }
                 )
-            }
         }
     }
 
@@ -675,111 +840,98 @@ fun LazyListScope.tuneBasicSection(
         item(key = "noroot_sensitivity_advisor_card") {
             val context = LocalContext.current
             val rec = remember(cfg) { NoRootSensitivityAdvisor.compute(cfg) }
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("noroot_sensitivity_card"),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.5f))
+            GamingGlassCard(
+                modifier = Modifier.testTag("noroot_sensitivity_card"),
+                accentBorder = TelemetryCyan,
+                contentPadding = 14.dp
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Text(
+                    text = "Thông số quy đổi cho máy Không Root",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Tự tính từ công thức hiện tại — nhập trực tiếp vào Cài đặt Độ nhạy Free Fire & DPI máy:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Thông số quy đổi cho máy Không Root",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "Tự tính từ công thức hiện tại — nhập trực tiếp vào Cài đặt Độ nhạy Free Fire & DPI máy:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SensitivityMetricTile("Nhìn quanh", "${rec.general}", TelemetryCyan, Modifier.weight(1f))
+                    SensitivityMetricTile("Red Dot", "${rec.redDot}", StatusPassGreen, Modifier.weight(1f))
+                    SensitivityMetricTile("Ống 2X", "${rec.scope2x}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SensitivityMetricTile("Ống 4X", "${rec.scope4x}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                    SensitivityMetricTile("Nút bắn", "${rec.fireButtonPct}%", StatusWarnAmber, Modifier.weight(1f))
+                    SensitivityMetricTile("DPI máy", "${rec.recommendedSmallestWidthDp}dp", TelemetryCyan, Modifier.weight(1f))
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = rec.playStyleTip,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                            }.onFailure {
+                                runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_dev_options_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.65f))
                     ) {
-                        SensitivityMetricTile("Nhìn quanh", "${rec.general}", TelemetryCyan, Modifier.weight(1f))
-                        SensitivityMetricTile("Red Dot", "${rec.redDot}", StatusPassGreen, Modifier.weight(1f))
-                        SensitivityMetricTile("Ống 2X", "${rec.scope2x}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                        Icon(
+                            imageVector = Icons.Rounded.DeveloperMode,
+                            contentDescription = null,
+                            tint = TelemetryCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Đổi DPI máy", style = MaterialTheme.typography.labelLarge, color = TelemetryCyan)
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                    OutlinedButton(
+                        onClick = onJumpToZoneTab,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
-                        SensitivityMetricTile("Ống 4X", "${rec.scope4x}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                        SensitivityMetricTile("Nút bắn", "${rec.fireButtonPct}%", StatusWarnAmber, Modifier.weight(1f))
-                        SensitivityMetricTile("DPI máy", "${rec.recommendedSmallestWidthDp}dp", TelemetryCyan, Modifier.weight(1f))
-                    }
-
-                    Text(
-                        text = rec.playStyleTip,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                                }.onFailure {
-                                    runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("open_dev_options_button"),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.65f))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeveloperMode,
-                                contentDescription = null,
-                                tint = TelemetryCyan,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Đổi DPI máy", style = MaterialTheme.typography.labelLarge, color = TelemetryCyan)
-                        }
-
-                        OutlinedButton(
-                            onClick = onJumpToZoneTab,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Text("Căn nút & Tập kéo", style = MaterialTheme.typography.labelLarge)
-                        }
+                        Text("Căn nút & Tập kéo", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
     } else {
         item(key = "root_zone_shortcut") {
-            Surface(
+            GamingGlassCard(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .clickable(onClick = onJumpToZoneTab)
                     .testTag("dual_gate_summary_card"),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                contentPadding = 14.dp
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -857,15 +1009,18 @@ private fun MasterUnifiedSliderRow(
     accent: Color,
     testTag: String,
     onPercentChange: (Int) -> Unit,
-    onExplainClick: () -> Unit
+    onExplainClick: () -> Unit,
+    headerTrailingExtra: (@Composable () -> Unit)? = null,
+    inlineContent: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF0E1018))
+            .border(0.85.dp, GlassBorderSubtle, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -875,14 +1030,22 @@ private fun MasterUnifiedSliderRow(
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
@@ -894,28 +1057,45 @@ private fun MasterUnifiedSliderRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "$percent%",
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = accent
-                )
                 Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onExplainClick),
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface
+                    shape = RoundedCornerShape(8.dp),
+                    color = accent.copy(alpha = 0.12f),
+                    border = BorderStroke(0.85.dp, accent.copy(alpha = 0.30f))
                 ) {
                     Text(
-                        text = "Ví dụ",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        text = "$percent%",
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onExplainClick),
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF171A26),
+                    border = BorderStroke(0.85.dp, GlassBorderSubtle)
+                ) {
+                    Text(
+                        text = "?",
+                        fontFamily = MonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                if (headerTrailingExtra != null) {
+                    headerTrailingExtra()
+                }
             }
+        }
+
+        if (inlineContent != null) {
+            inlineContent()
         }
 
         Slider(
@@ -926,17 +1106,17 @@ private fun MasterUnifiedSliderRow(
                 .fillMaxWidth()
                 .testTag(testTag),
             colors = SliderDefaults.colors(
-                thumbColor = accent,
+                thumbColor = Color(0xFFF8FAFC),
                 activeTrackColor = accent,
-                inactiveTrackColor = MaterialTheme.colorScheme.surface
+                inactiveTrackColor = Color.White.copy(alpha = 0.08f)
             )
         )
 
         Text(
             text = summary,
             fontFamily = MonoFontFamily,
-            style = MaterialTheme.typography.labelSmall,
-            color = accent.copy(alpha = 0.9f)
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = accent.copy(alpha = 0.88f)
         )
         Text(
             text = tip,
@@ -955,12 +1135,12 @@ private fun SensitivityMetricTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.3f))
+        shape = RoundedCornerShape(12.dp),
+        color = RecessedWellSurface,
+        border = BorderStroke(0.85.dp, GlassBorderSubtle)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {

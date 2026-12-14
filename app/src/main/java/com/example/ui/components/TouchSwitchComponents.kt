@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,9 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,27 +80,16 @@ fun TacticalHeroHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(106.dp)
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_telemetry_banner_1796968412417),
-                contentDescription = stringResource(R.string.cd_telemetry_banner),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                alpha = 0.34f
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                surface.copy(alpha = 0.94f),
-                                surface.copy(alpha = 0.72f),
-                                primary.copy(alpha = 0.14f)
-                            )
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            surface,
+                            surface,
+                            primary.copy(alpha = 0.10f)
                         )
                     )
-            )
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()

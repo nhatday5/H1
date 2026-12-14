@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.TouchCurveEngine
+import com.example.model.CloseRangeTier
 import com.example.model.CustomModuleId
 import com.example.model.DeviceExecutionMode
 import com.example.model.EngineMode
@@ -90,6 +91,8 @@ fun LazyListScope.tuneDetailSection(
     onSelectQuickScopeMode: (QuickScopeInjectionMode) -> Unit,
     onToggleQuickScopeFlash: (Boolean) -> Unit,
     onToggleSteadyClimb: (Boolean) -> Unit,
+    onToggleCloseRange: (Boolean) -> Unit,
+    onApplyCloseRangeTier: (CloseRangeTier) -> Unit,
     onSliderChange: (String, Float) -> Unit,
     onStepSlider: (String, Int) -> Unit,
     onOpenMaxCap: (String) -> Unit,
@@ -110,14 +113,14 @@ fun LazyListScope.tuneDetailSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Chỉnh chi tiết từng công thức",
+                    text = "Chỉnh sâu từng công thức con",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Chạm nhóm muốn chỉnh · Bấm ô giá trị để mở trần MAX",
+                    text = "4 thanh Cơ bản đã tự tính sẵn · Chỉ mở khi cần tinh chỉnh riêng từng thông số nhỏ (bấm ô số để mở MAX)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -141,28 +144,59 @@ fun LazyListScope.tuneDetailSection(
         }
     }
 
-    // 01: Base Curve & RawAccel Tanh
-    item(key = "detail_group_rawaccel") {
+    // 01: Bullet #1 Close-Range Headshot & Chest-Break (Matches Master Slider #1)
+    item(key = "detail_group_f1_close") {
+        val cr = cfg.closeRange
         FormulaAccordionCard(
             numberTag = "01",
-            title = "Đường cong nền & RawAccel Tanh",
-            liveSummary = "g_mid ${TouchCurveEngine.fmt(cfg.gMid)}x · v_mid ${cfg.syncSpeed.toInt()} · motivity ${TouchCurveEngine.fmt(cfg.syncMotivity)}",
-            quickHint = "Điều chỉnh lực kéo lên cơ bản, ngưỡng tốc độ giữa và độ bật phá ngực đầu tiên.",
-            accent = MaterialTheme.colorScheme.primary,
-            expanded = expandedGroupId == "rawaccel_curve",
-            testTag = "detail_accordion_rawaccel",
-            onToggle = { onToggleGroup("rawaccel_curve") },
-            onOpenGuide = { onOpenFormulaGuide("rawaccel_curve") }
+            title = "Bật Đầu Viên 1 & Tầm Gần (Khớp Thanh 1)",
+            liveSummary = "${if (cr.enabled) "BẬT" else "TẮT"} · Bứt ${TouchCurveEngine.fmt(cr.boostMult)}x · Giật F1 ${TouchCurveEngine.fmt(cr.f1JerkBoost)}x · +${cr.snapKickPx.toInt()}px",
+            quickHint = "Phá nam châm dính ngực ngay 10–35ms đầu của Viên 1 khi áp sát 2–10m; tự đóng 0% khi bắn xa, mở 2X hoặc đặt keo.",
+            accent = TelemetryCyan,
+            expanded = expandedGroupId == "f1_close_head",
+            testTag = "detail_accordion_f1_close",
+            onToggle = { onToggleGroup("f1_close_head") },
+            onOpenGuide = { onOpenFormulaGuide("f1_close_head") }
         ) {
+            DetailToggleRow(
+                label = "Bật Bật Đầu Viên 1 & Tầm Gần (0% xung đột 2X & Keo)",
+                checked = cr.enabled,
+                accent = TelemetryCyan,
+                testTag = "detail_close_range_switch",
+                onCheckedChange = onToggleCloseRange
+            )
+            if (cr.enabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CloseRangeTier.entries.forEach { tier ->
+                        val selected = when (tier) {
+                            CloseRangeTier.VUA_TAY -> cr.boostMult < 1.95f
+                            CloseRangeTier.MANH -> cr.boostMult in 1.95f..2.55f
+                            CloseRangeTier.CUC_DAI -> cr.boostMult > 2.55f
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onApplyCloseRangeTier(tier) },
+                            label = { Text(tier.label, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("detail_cr_tier_${tier.key}"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
+                                selectedLabelColor = TelemetryCyan
+                            )
+                        )
+                    }
+                }
+            }
             SliderListBlock(
-                specs = listOf(
-                    SliderCatalog.coreSpecs[0], // g_mid
-                    SliderCatalog.syncSpeedSpec,
-                    SliderCatalog.syncMotivitySpec,
-                    SliderCatalog.syncSmoothSpec,
+                specs = SliderCatalog.closeRangeSpecs + listOf(
                     SliderCatalog.coreSpecs[1], // break_boost
                     SliderCatalog.daemonBreakPxSpec,
-                    SliderCatalog.daemonLeadGainSpec
+                    SliderCatalog.daemonLeadGainSpec,
+                    SliderCatalog.shotDelayMsSpec
                 ),
                 uiState = uiState,
                 compact = compact,
@@ -173,27 +207,31 @@ fun LazyListScope.tuneDetailSection(
         }
     }
 
-    // 02: Anti-Decay Sustain & Chest-Drop Lock (Bullets #2-#15)
-    item(key = "detail_group_sustain") {
+    // 02: Base Sensitivity Curve & Bullet #2-#15 Anti-Decay Sustain (Matches Master Slider #2)
+    item(key = "detail_group_lift_sustain") {
         FormulaAccordionCard(
             numberTag = "02",
-            title = "Chống tụt ngực & Sấy liên hoàn (Viên 2–15)",
-            liveSummary = "trễ ${(d.sustainDelayS * 1000).toInt()}ms · sấy ${TouchCurveEngine.fmt(d.sustainUpClamp)}x · khóa tụt ${TouchCurveEngine.fmt(d.sustainDownDamp)}",
-            quickHint = "Giữ lực kéo phẳng đều khi ngón cái kéo chậm lại giữa băng đạn MP40/UMP/MP5.",
+            title = "Độ Nhạy Nền & Sấy Viên 2–15 (Khớp Thanh 2)",
+            liveSummary = "g_mid ${TouchCurveEngine.fmt(cfg.gMid)}x · sấy ${TouchCurveEngine.fmt(d.sustainUpClamp)}x · đệm ${TouchCurveEngine.fmt(d.cushionGain)}x · v_mid ${cfg.syncSpeed.toInt()}",
+            quickHint = "Đường cong nền RawAccel, cầu nối viên 1→2 và tầng Bù Lực Nghịch Đảo giữ viên 2–15 luôn nhẹ tay.",
             accent = StatusPassGreen,
-            expanded = expandedGroupId == "anti_decay_sustain",
-            testTag = "detail_accordion_sustain",
-            onToggle = { onToggleGroup("anti_decay_sustain") },
-            onOpenGuide = { onOpenFormulaGuide("anti_decay_sustain") }
+            expanded = expandedGroupId == "lift_sustain",
+            testTag = "detail_accordion_lift_sustain",
+            onToggle = { onToggleGroup("lift_sustain") },
+            onOpenGuide = { onOpenFormulaGuide("lift_sustain") }
         ) {
             SliderListBlock(
                 specs = listOf(
+                    SliderCatalog.coreSpecs[0], // g_mid
+                    SliderCatalog.syncSpeedSpec,
+                    SliderCatalog.syncMotivitySpec,
+                    SliderCatalog.syncSmoothSpec,
+                    SliderCatalog.daemonCushionGainSpec,
+                    SliderCatalog.coreSpecs[2], // brake_gain
                     SliderCatalog.daemonSustainDelaySpec,
                     SliderCatalog.coreSpecs[3], // sustain_up_gain
                     SliderCatalog.daemonSustainUpClampSpec,
                     SliderCatalog.daemonSustainDownDampSpec,
-                    SliderCatalog.daemonCushionGainSpec,
-                    SliderCatalog.coreSpecs[2], // brake_gain
                     SliderCatalog.daemonGainYMaxSpec,
                     SliderCatalog.driveCapSpec
                 ),
@@ -206,17 +244,76 @@ fun LazyListScope.tuneDetailSection(
         }
     }
 
-    // 03: Scope 2X / 4X Headshot v6
-    item(key = "detail_group_scope") {
-        val sc = cfg.scopeConfig
+    // 03: Strafe Lead, Diagonal Aim & J-Drag (Matches Master Slider #3)
+    item(key = "detail_group_strafe") {
         FormulaAccordionCard(
             numberTag = "03",
-            title = "Bắn Ống Ngắm 2X / 4X (Phá ngực F1)",
-            liveSummary = "${if (sc.enabled) "BẬT" else "TẮT"} · ${sc.rangePreset.label} · Nền ${TouchCurveEngine.fmt(sc.baseGain)}x · Giữ ${TouchCurveEngine.fmt(sc.afterCap)}x",
-            quickHint = "Bù nặng khi mở 2X/4X: Nhịp 1 bung ngực tức thì → Nhịp 2 hãm mượt đúng tầm đầu.",
+            title = "Bám Địch Chạy Ngang & Móc Chữ J (Khớp Thanh 3)",
+            liveSummary = "${cfg.weaponPreset.label} · Strafe ${TouchCurveEngine.fmt(cfg.strafeXBoost)}x · cone ${TouchCurveEngine.fmt(d.conePower)} · J ${TouchCurveEngine.fmt(cfg.jdragValleyBoost)}x",
+            quickHint = "Giữ trọn lực kéo lên khi vuốt chéo theo địch đang chạy và căn chuẩn độ nhạy móc chữ J.",
+            accent = MaterialTheme.colorScheme.primary,
+            expanded = expandedGroupId == "strafe_jdrag",
+            testTag = "detail_accordion_strafe",
+            onToggle = { onToggleGroup("strafe_jdrag") },
+            onOpenGuide = { onOpenFormulaGuide("strafe_jdrag") }
+        ) {
+            DetailToggleRow(
+                label = "Bật Kéo Chéo Địch Chạy (Strafe Lead)",
+                checked = cfg.strafeMode,
+                accent = MaterialTheme.colorScheme.primary,
+                testTag = "strafe_mode_switch",
+                onCheckedChange = onToggleStrafe
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(items = WeaponPreset.entries, key = { it.key }) { wp ->
+                    val selected = cfg.weaponPreset == wp
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSelectWeaponPreset(wp) },
+                        label = { Text(wp.label, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.testTag("weapon_preset_${wp.key}"),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                            selectedLabelColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            }
+            SliderListBlock(
+                specs = listOf(
+                    SliderCatalog.strafeSpec,
+                    SliderCatalog.daemonSustainXGainSpec,
+                    SliderCatalog.daemonConePowerSpec,
+                    SliderCatalog.corridorXDampSpec,
+                    SliderCatalog.jdragValleyBoostSpec,
+                    SliderCatalog.daemonJUnhookPxSpec
+                ),
+                uiState = uiState,
+                compact = compact,
+                onSliderChange = onSliderChange,
+                onStepSlider = onStepSlider,
+                onOpenMaxCap = onOpenMaxCap
+            )
+        }
+    }
+
+    // 04: Scope 2X / 4X Headshot & Floating Macro (2X Quick-Scope + 100Hz Steady-Climb)
+    item(key = "detail_group_scope_macro") {
+        val sc = cfg.scopeConfig
+        val qs = cfg.quickScope
+        val scClimb = cfg.steadyClimb
+        FormulaAccordionCard(
+            numberTag = "04",
+            title = "Ống Ngắm 2X/4X & Macro Icon Nổi",
+            liveSummary = "2X ${if (sc.enabled) sc.rangePreset.label else "TẮT"} (${TouchCurveEngine.fmt(sc.baseGain)}x) · Ngắm ${qs.triggerDelayMs}ms · Macro ${scClimb.speedPxS}px/s",
+            quickHint = if (isRootMode) {
+                "Công thức riêng khi mở Ống Ngắm 2X/4X (tách 100% khỏi bắn gần) + tinh chỉnh Macro 2X & Bù Kéo Đều 100Hz."
+            } else {
+                "Công thức riêng cho Ống Ngắm 2X/4X + tốc độ chạm 2X và vuốt Bù Kéo Đều cho dịch vụ Trợ năng Không Root."
+            },
             accent = ScopeAccentPurple,
             expanded = expandedGroupId == "scope_stribeck",
-            testTag = "detail_accordion_scope",
+            testTag = "detail_accordion_scope_macro",
             onToggle = { onToggleGroup("scope_stribeck") },
             onOpenGuide = { onOpenFormulaGuide("scope_stribeck") }
         ) {
@@ -281,84 +378,10 @@ fun LazyListScope.tuneDetailSection(
                     onOpenMaxCap = onOpenMaxCap
                 )
             }
-        }
-    }
 
-    // 04: Strafe Lead, Diagonal Aim & J-Drag Bullet Sync
-    item(key = "detail_group_strafe") {
-        FormulaAccordionCard(
-            numberTag = "04",
-            title = "Kéo chéo địch chạy & Móc chữ J",
-            liveSummary = "${cfg.weaponPreset.label} · Strafe ${TouchCurveEngine.fmt(cfg.strafeXBoost)}x · cone ${TouchCurveEngine.fmt(d.conePower)}",
-            quickHint = "Giữ nguyên lực kéo lên khi vuốt chéo theo địch chạy và căn đúng tick ra đạn từng dòng súng.",
-            accent = TelemetryCyan,
-            expanded = expandedGroupId == "strafe_jdrag",
-            testTag = "detail_accordion_strafe",
-            onToggle = { onToggleGroup("strafe_jdrag") },
-            onOpenGuide = { onOpenFormulaGuide("strafe_jdrag") }
-        ) {
+            // Macro Icon Nổi controls
             DetailToggleRow(
-                label = "Bật Kéo Chéo Địch Chạy (Strafe Lead)",
-                checked = cfg.strafeMode,
-                accent = TelemetryCyan,
-                testTag = "strafe_mode_switch",
-                onCheckedChange = onToggleStrafe
-            )
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(items = WeaponPreset.entries, key = { it.key }) { wp ->
-                    val selected = cfg.weaponPreset == wp
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectWeaponPreset(wp) },
-                        label = { Text(wp.label, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.testTag("weapon_preset_${wp.key}"),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
-                            selectedLabelColor = TelemetryCyan
-                        )
-                    )
-                }
-            }
-            SliderListBlock(
-                specs = listOf(
-                    SliderCatalog.strafeSpec,
-                    SliderCatalog.daemonSustainXGainSpec,
-                    SliderCatalog.daemonConePowerSpec,
-                    SliderCatalog.corridorXDampSpec,
-                    SliderCatalog.shotDelayMsSpec,
-                    SliderCatalog.jdragValleyBoostSpec,
-                    SliderCatalog.daemonJUnhookPxSpec
-                ),
-                uiState = uiState,
-                compact = compact,
-                onSliderChange = onSliderChange,
-                onStepSlider = onStepSlider,
-                onOpenMaxCap = onOpenMaxCap
-            )
-        }
-    }
-
-    // 05: Floating Macro (Quick-Scope 2X + 100Hz Steady-Climb)
-    item(key = "detail_group_macro") {
-        val qs = cfg.quickScope
-        val scClimb = cfg.steadyClimb
-        FormulaAccordionCard(
-            numberTag = "05",
-            title = "Macro Icon Nổi · Bật Ngắm & Bù Kéo Đều",
-            liveSummary = "2X ${qs.triggerDelayMs}ms/${qs.tapHoldMs}ms · Kéo đều ${scClimb.speedPxS} px/s",
-            quickHint = if (isRootMode) {
-                "Tinh chỉnh độ trễ bật ngắm 2X, kênh bơm chạm Root và tốc độ Bù Kéo Đều 100Hz."
-            } else {
-                "Tinh chỉnh tốc độ giữ chạm 2X và tốc độ vuốt Bù Kéo Đều cho dịch vụ Trợ năng Không Root."
-            },
-            accent = MaterialTheme.colorScheme.primary,
-            expanded = expandedGroupId == "macro_overlay",
-            testTag = "detail_accordion_macro",
-            onToggle = { onToggleGroup("macro_overlay") },
-            onOpenGuide = { onOpenFormulaGuide("macro_overlay") }
-        ) {
-            DetailToggleRow(
-                label = "Bật Ngắm 2X nhanh",
+                label = "Tự bấm Ngắm 2X nhanh khi lia nút bắn",
                 checked = qs.quickScopeArmed,
                 accent = ScopeAccentPurple,
                 testTag = "detail_qs_arm_switch",
@@ -372,7 +395,6 @@ fun LazyListScope.tuneDetailSection(
                 onCheckedChange = onToggleSteadyClimb
             )
 
-            // Quick timing chips
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val speeds = listOf(
                     Triple("Siêu tốc 0ms", 0, 24) to 2,
@@ -438,13 +460,13 @@ fun LazyListScope.tuneDetailSection(
         }
     }
 
-    // 06: Gloo Wall Reversal, Head Brake & 1€ Anti-Jitter Filter
+    // 05: Gloo Wall Reversal, Head Brake & 1€ Anti-Jitter Filter (Matches Master Slider #4)
     item(key = "detail_group_gloo_euro") {
         FormulaAccordionCard(
-            numberTag = "06",
-            title = "Đặt keo ngược & Lọc rung tay 1€",
-            liveSummary = "Keo ${TouchCurveEngine.fmt(cfg.downBoostMax)}x · 1€ ${TouchCurveEngine.fmt(cfg.euroMinCutoff, 1)}Hz · Cam ${TouchCurveEngine.fmt(cfg.camGainHigh)}x",
-            quickHint = "Tăng tốc vuốt xuống đặt bom keo siêu nhanh và làm mượt đường vuốt chống run tay.",
+            numberTag = "05",
+            title = "Đặt Keo Ngược, Phanh Đầu & Lọc 1€ (Khớp Thanh 4)",
+            liveSummary = "Keo ${TouchCurveEngine.fmt(cfg.downBoostMax)}x · Thoát ${d.sustainEscapePx.toInt()}px · 1€ ${TouchCurveEngine.fmt(cfg.euroMinCutoff, 1)}Hz",
+            quickHint = "Tăng tốc vuốt xuống đặt bom keo siêu nhẹ, tinh chỉnh phanh giữ đầu và bộ lọc khử rung tay 1€.",
             accent = StatusWarnAmber,
             expanded = expandedGroupId == "gloo_euro",
             testTag = "detail_accordion_gloo",

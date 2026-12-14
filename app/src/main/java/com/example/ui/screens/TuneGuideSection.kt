@@ -132,12 +132,12 @@ fun LazyListScope.tuneGuideSection(
     item(key = "guide_list_header") {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "6 Công thức kéo tâm · Giải thích & Ví dụ thực tế",
+                text = "6 Công thức kéo tâm · Sắp theo thứ tự từ Viên 1 đến Đặt keo",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Chạm vào từng mục để đọc ví dụ thực chiến và mẹo tăng/giảm chuẩn",
+                text = "Chạm vào từng mục để xem cách 4 Thanh Chính tự tính và ví dụ thực chiến",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

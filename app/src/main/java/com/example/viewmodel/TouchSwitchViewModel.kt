@@ -1,7 +1,6 @@
 package com.example.viewmodel
 
 import android.app.Application
-import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +10,7 @@ import com.example.engine.TouchCurveEngine
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
 import com.example.model.CalibrationTarget
+import com.example.model.CloseRangeTier
 import com.example.model.ConflictWarning
 import com.example.model.CrosshairStyle
 import com.example.model.CustomModuleId
@@ -20,18 +20,11 @@ import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.GainSample
-import com.example.model.HeadSwipeFormulaEngine
-import com.example.model.HeadSwipeFormulaResult
-import com.example.model.InstalledAppEntry
 import com.example.model.MainTab
-import com.example.model.PoseOverlayConfig
-import com.example.model.PoseOverlayRuntimeState
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
 import com.example.model.ScopeRangePreset
-import com.example.model.ScreenPoseRuntimeBridge
-import com.example.model.SelfExclusionRect
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
 import com.example.model.UiSettings
@@ -42,7 +35,6 @@ import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
 import com.example.overlay.RootDaemonSync
 import com.example.overlay.TouchAssistAccessibilityService
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +42,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,16 +65,14 @@ data class TouchSwitchUiState(
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
         "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
-        "[Overdrive v7] Viên 2+ Siêu Nhẹ (sustain 16.5x · đệm 11.5x · trần 28x) + Kéo Keo Xuống 15x (thoát 14px)"
+        "[Hyper v8] Siêu Nhạy toàn hệ thống (g_mid 9.6x · sấy 26x · keo 24x) + Kéo Tầm Gần Vào Đầu (0% xung đột)"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
     val editingMaxCapKey: String? = null,
     val toastMessage: String? = null,
     val overlayRuntime: OverlayRuntimeState = OverlayRuntimeState(),
-    val daemonRootStatus: DaemonRootStatus = DaemonRootStatus(),
-    val poseRuntime: PoseOverlayRuntimeState = PoseOverlayRuntimeState(),
-    val installedApps: List<InstalledAppEntry> = emptyList()
+    val daemonRootStatus: DaemonRootStatus = DaemonRootStatus()
 )
 
 class TouchSwitchViewModel(application: Application) : AndroidViewModel(application) {
@@ -93,7 +82,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     val uiState: StateFlow<TouchSwitchUiState> = _uiState.asStateFlow()
 
     private var rootAutoApplyJob: Job? = null
-    private var handledV7Migration = false
+    private var handledV8Migration = false
 
     init {
         OverlayRuntimeBridge.onConfigMutatedFromOverlay = { overlayCfg ->
@@ -127,18 +116,18 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         conflicts = TouchCurveEngine.evaluateConflicts(persisted.config)
                     )
                 }
-                if (persisted.wasAutoMigrated && !handledV7Migration) {
-                    handledV7Migration = true
-                    appendLog("[Overdrive v7] Tự động nâng cấp thông số cũ lên Viên 2+ 16.5x & Kéo Keo 15x")
+                if (persisted.wasAutoMigrated && !handledV8Migration) {
+                    handledV8Migration = true
+                    appendLog("[Hyper v8] Tự nâng cấp toàn bộ thông số lên Siêu Nhạy (g_mid 9.6x · sấy 26x) + Kéo Tầm Gần")
                     viewModelScope.launch {
                         repository.saveConfig(persisted.config)
                         repository.saveMaxCaps(persisted.maxCaps)
                     }
                     if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
-                        scheduleRootAutoApply(persisted.config, "Overdrive v7")
-                        showToast("Đã tự nâng cấp & nạp Overdrive v7 (Viên 2+ & Kéo Keo Siêu Nhẹ)")
+                        scheduleRootAutoApply(persisted.config, "Hyper v8")
+                        showToast("Đã nâng cấp & nạp Hyper v8 Siêu Nhạy + Kéo Tầm Gần")
                     } else {
-                        showToast("Đã tự nâng cấp cấu hình lên Overdrive v7")
+                        showToast("Đã tự nâng cấp cấu hình lên Hyper v8 Siêu Nhạy + Kéo Tầm Gần")
                     }
                 }
             }
@@ -150,87 +139,68 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
-        ScreenPoseRuntimeBridge.onApplyMeasuredFormula = { result ->
-            applyMeasuredHeadFormula(result)
-        }
-
-        viewModelScope.launch {
-            ScreenPoseRuntimeBridge.state.collect { poseState ->
-                _uiState.update { it.copy(poseRuntime = poseState) }
-            }
-        }
-
         refreshAccessibilityStatus()
         refreshDaemonRootStatus()
-        loadInstalledApps()
     }
 
     override fun onCleared() {
         OverlayRuntimeBridge.onConfigMutatedFromOverlay = null
-        ScreenPoseRuntimeBridge.onApplyMeasuredFormula = null
         super.onCleared()
     }
 
-    fun loadInstalledApps() {
-        viewModelScope.launch {
-            val apps = withContext(Dispatchers.IO) {
-                runCatching {
-                    val app = getApplication<Application>()
-                    val pm = app.packageManager
-                    val queryIntent = Intent(Intent.ACTION_MAIN).apply {
-                        addCategory(Intent.CATEGORY_LAUNCHER)
-                    }
-                    val resolved = pm.queryIntentActivities(queryIntent, 0)
-                    val selfPkg = app.packageName
-                    resolved.mapNotNull { info ->
-                        val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
-                        if (pkg == selfPkg) return@mapNotNull null
-                        val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifEmpty { pkg }
-                        InstalledAppEntry(packageName = pkg, label = label)
-                    }
-                        .distinctBy { it.packageName }
-                        .sortedWith(
-                            compareByDescending<InstalledAppEntry> { entry ->
-                                val p = entry.packageName.lowercase(Locale.US)
-                                when {
-                                    p.contains("freefire") || p.contains("ffvn") || p.contains("garena") -> 3
-                                    p.contains("pubg") || p.contains("cod") || p.contains("game") || p.contains("mobilelegends") -> 2
-                                    else -> 1
-                                }
-                            }.thenBy { it.label.lowercase(Locale.US) }
-                        )
-                }.getOrDefault(emptyList())
-            }
-            _uiState.update { it.copy(installedApps = apps) }
+    fun toggleCloseRangeEnabled(enabled: Boolean) {
+        mutateConfig("Kéo Tầm Gần Vào Đầu (0% xung đột) -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(closeRange = it.closeRange.copy(enabled = enabled))
         }
+        showToast(
+            if (enabled) {
+                "ĐÃ BẬT: Kéo Tầm Gần Vào Đầu (tách biệt 2X & Keo)"
+            } else {
+                "Đã tắt Kéo Tầm Gần Vào Đầu"
+            }
+        )
     }
 
-    fun selectPoseTargetApp(packageName: String?, label: String) {
-        ScreenPoseRuntimeBridge.updateConfig {
-            it.copy(
-                targetPackageName = packageName,
-                targetAppLabel = label
+    fun applyCloseRangeTier(tier: CloseRangeTier) {
+        val updated = _uiState.value.config.let { cur ->
+            cur.copy(
+                closeRange = cur.closeRange.copy(
+                    enabled = true,
+                    boostMult = tier.boostMult,
+                    f1JerkBoost = tier.f1JerkBoost,
+                    snapKickPx = tier.snapKickPx,
+                    punchPx = tier.punchPx,
+                    velMinPxS = tier.velMinPxS,
+                    settleDamp = tier.settleDamp,
+                    scopeBypass = true
+                )
             )
         }
-        appendLog("[Quét xương] Ứng dụng đích -> $label")
-        showToast("Đã chọn ứng dụng quét: $label")
+        applyConfigWithAutoCaps(
+            updated = updated,
+            logEntry = "Bật Đầu Viên 1 -> ${tier.label} (Bứt ${TouchCurveEngine.fmt(tier.boostMult)}x · Giật F1 ${TouchCurveEngine.fmt(tier.f1JerkBoost)}x · +${tier.snapKickPx.toInt()}px)",
+            toast = "Viên 1 Tầm Gần: ${tier.label} (${TouchCurveEngine.fmt(tier.boostMult)}x · F1 ${TouchCurveEngine.fmt(tier.f1JerkBoost)}x)",
+            rootReason = "Viên 1 ${tier.label}"
+        )
     }
 
-    fun updatePoseOverlayConfig(transform: (PoseOverlayConfig) -> PoseOverlayConfig) {
-        ScreenPoseRuntimeBridge.updateConfig(transform)
+    fun applyHyperSensitivityBoost() {
+        val cur = _uiState.value.config
+        val boosted = DaemonPresetFactory.applyHyperSensitivityBoost(cur, factor = 1.30f)
+        applyConfigWithAutoCaps(
+            updated = boosted,
+            logEntry = "[Bơm Siêu Nhạy +30%] g_mid=${TouchCurveEngine.fmt(boosted.gMid)}x · sấy=${TouchCurveEngine.fmt(boosted.sustainUpGain)}x · keo=${TouchCurveEngine.fmt(boosted.downBoostMax)}x · 2X=${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x",
+            toast = "Đã bơm Siêu Nhạy +30% (g_mid ${TouchCurveEngine.fmt(boosted.gMid)}x · sấy ${TouchCurveEngine.fmt(boosted.sustainUpGain)}x)",
+            rootReason = "Bơm Siêu Nhạy +30%"
+        )
     }
 
-    fun applySelfExclusionPreset(label: String, rect: SelfExclusionRect) {
-        ScreenPoseRuntimeBridge.updateConfig {
-            it.copy(excludeSelfPlayer = true, selfExclusion = rect.normalized())
-        }
-        appendLog("[Quét xương] Vùng loại NV chính -> $label")
-        showToast("Đã đặt vùng loại trừ NV chính: $label")
-    }
-
-    fun applyMeasuredHeadFormula(result: HeadSwipeFormulaResult) {
-        val current = _uiState.value.config
-        val updated = HeadSwipeFormulaEngine.applyFormulaToConfig(current, result)
+    private fun applyConfigWithAutoCaps(
+        updated: EngineConfig,
+        logEntry: String,
+        toast: String,
+        rootReason: String
+    ) {
         val caps = _uiState.value.maxCaps.toMutableMap()
         var capsChanged = false
         for (spec in SliderCatalog.allSpecs) {
@@ -249,17 +219,14 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 conflicts = TouchCurveEngine.evaluateConflicts(updated)
             )
         }
-        appendLog(
-            "[Quét xương] Áp dụng công thức ${result.targetRangeLabel}: g_mid=${TouchCurveEngine.fmt(result.recommendedGMid)} · " +
-                "sấy=${TouchCurveEngine.fmt(result.recommendedSustainGain)} · budget=${result.recommendedHeadBudgetPx.toInt()}px"
-        )
-        showToast("Đã nạp công thức vuốt đầu (${result.targetRangeLabel} · g_mid ${TouchCurveEngine.fmt(result.recommendedGMid)}x)")
+        appendLog(logEntry)
+        showToast(toast)
         viewModelScope.launch {
             repository.saveConfig(updated)
             if (capsChanged) repository.saveMaxCaps(caps)
         }
         if (_uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && updated.daemon.autoApplyDaemonRoot) {
-            scheduleRootAutoApply(updated, "Công thức Quét xương")
+            scheduleRootAutoApply(updated, rootReason)
         }
     }
 
@@ -283,6 +250,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
+            preserveCloseRange = cur.closeRange,
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
@@ -413,12 +381,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         showToast(if (enabled) "Đã bật Vạch dẫn kéo đầu trên nút Bắn" else "Đã tắt Vạch dẫn kéo đầu")
     }
 
-    fun updateMasterLift(pct: Int) {
-        applyUnifiedTransform("Lực kéo tổng -> $pct%") { UnifiedTuningMapper.applyMasterLift(it, pct) }
+    fun updateMasterF1CloseHead(pct: Int) {
+        applyUnifiedTransform("Bật Đầu Viên 1 & Tầm Gần -> $pct%") { UnifiedTuningMapper.applyMasterF1CloseHead(it, pct) }
     }
 
-    fun updateMasterSteady(pct: Int) {
-        applyUnifiedTransform("Chống tụt & Sấy đều -> $pct%") { UnifiedTuningMapper.applyMasterSteady(it, pct) }
+    fun updateMasterLiftAndSustain(pct: Int) {
+        applyUnifiedTransform("Độ Nhạy Tổng & Sấy Viên 2–15 -> $pct%") { UnifiedTuningMapper.applyMasterLiftAndSustain(it, pct) }
     }
 
     fun updateMasterStrafe(pct: Int) {
@@ -681,6 +649,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
+            preserveCloseRange = cur.closeRange,
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
@@ -824,7 +793,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     glooReversalEnabled = glooReversalEnabled,
                     glooReversalPx = glooReversalPx.coerceIn(4f, 30f),
                     glooReversalVelPxS = glooReversalVelPxS.coerceIn(40f, 280f),
-                    glooReversalMult = glooReversalMult.coerceIn(1.00f, 8.00f)
+                    glooReversalMult = glooReversalMult.coerceIn(1.00f, 12.00f)
                 )
             )
         }

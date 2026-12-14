@@ -137,6 +137,18 @@ object TouchCurveEngine {
             )
         }
 
+        if (config.closeRange.enabled &&
+            (d.optDriveCap || (isCustom && CustomModuleId.CAP_CORRIDOR in config.activeModules)) &&
+            config.driveCapMax < 16.0f
+        ) {
+            warnings += ConflictWarning(
+                id = "close_range_cap_clip",
+                severity = ConflictSeverity.WARNING,
+                title = "Trần lực drive_cap_max (${fmt(config.driveCapMax)}x) đang bóp Kéo Tầm Gần",
+                detail = "Khi bật Kéo Tầm Gần Vào Đầu, hãy nâng drive_cap_max >= 24.0x hoặc tắt CAP_CORRIDOR để không cắt xung phá ngực."
+            )
+        }
+
         return warnings
     }
 
@@ -296,15 +308,15 @@ object TouchCurveEngine {
             return GainSample(1.0f, 1.0f, "Tắt")
         }
 
-        // 1. ZERO-LAG TURBO GLOO REVERSAL (Instant full boost on very first downward sample)
+        // 1. ZERO-LAG TURBO GLOO REVERSAL (Instant full boost on very first downward sample — 100% isolated from Close-Range)
         if (isContinuousReversal) {
             val revGain = (config.downBoostMax * config.gestureGate.glooReversalMult)
-                .coerceIn(1.50f, 36.00f)
+                .coerceIn(1.50f, 85.00f)
             return GainSample(revGain, 1.0f, "Turbo Keo (0-lag)")
         }
         if (isDownwardGloo) {
             val downFactor = (0.85f + 0.15f * (velocityPxS / 420f).coerceIn(0f, 1f))
-            val dnGain = (config.downBoostMax * downFactor).coerceIn(1.20f, 28.00f)
+            val dnGain = (config.downBoostMax * downFactor).coerceIn(1.20f, 65.00f)
             return GainSample(dnGain, 1.0f, "Keo nhanh (Down)")
         }
 
@@ -336,7 +348,7 @@ object TouchCurveEngine {
             } else {
                 exp((-(travelPx - 20f) / 18f).toDouble()).toFloat()
             }
-            val kickGainContrib = ((rawAdditiveKick / (safeDeltaIn * 1.45f)) * f1WindowMult).coerceAtMost(4.8f)
+            val kickGainContrib = ((rawAdditiveKick / (safeDeltaIn * 1.45f)) * f1WindowMult).coerceAtMost(7.5f)
 
             // Derivative phase-lead kick in first 35ms (eliminates static thumb startup lag)
             val accelJump = (safeDeltaIn - prevDeltaUpPx.coerceAtLeast(0f)).coerceAtLeast(0f)
@@ -354,7 +366,7 @@ object TouchCurveEngine {
                 maxLift + (0.75f - maxLift) * taper
             }
 
-            // Integrated upward output displacement (1220p budget: 215..380px)
+            // Integrated upward output displacement (1220p budget: 215..680px)
             val estOutUpPx = if (cumulativeOutUpPx >= 0f) {
                 cumulativeOutUpPx
             } else {
@@ -382,9 +394,9 @@ object TouchCurveEngine {
 
             val blendedGain = holdTarget + (climbTorque - holdTarget) * climbWeight
             val finalGainY = if (uBudget >= 1.15f) {
-                min(blendedGain, sc.afterCap).coerceIn(1.20f, 18.00f)
+                min(blendedGain, sc.afterCap).coerceIn(1.20f, 34.00f)
             } else {
-                blendedGain.coerceIn(1.35f, 26.00f)
+                blendedGain.coerceIn(1.35f, 48.00f)
             }
 
             // Adaptive Moving-Target X-Lead + Curvature Arc Boost (decoupled from Y budget so X tracks freely at head height!)
@@ -397,7 +409,7 @@ object TouchCurveEngine {
                 val moveWeight = tanh((angleDrive + velDrive).toDouble()).toFloat().coerceIn(0f, 1f)
                 val strafeBonus = if (config.strafeMode) (1f + (config.strafeXBoost - 1f) * 0.55f) else 1.0f
                 val arcLead = 1f + 0.32f * (abs(turnRateDeg) / 28f).coerceIn(0f, 1f)
-                val trackTargetX = (sc.baseGain * sc.movingTrackX * strafeBonus * arcLead).coerceIn(1.40f, 5.20f)
+                val trackTargetX = (sc.baseGain * sc.movingTrackX * strafeBonus * arcLead).coerceIn(1.40f, 9.50f)
                 sc.xRailDamp + (trackTargetX - sc.xRailDamp) * moveWeight
             }
 
@@ -438,11 +450,11 @@ object TouchCurveEngine {
             velocityPxS * cosHip
         }
 
-        val vMid = config.syncSpeed.coerceAtLeast(50f)
-        val vNorm = (vyEff / vMid).coerceIn(0.05f, 3.6f)
+        val vMid = config.syncSpeed.coerceAtLeast(35f)
+        val vNorm = (vyEff / vMid).coerceIn(0.05f, 4.2f)
 
         val baseCurve: Float = if (hasSyncTanh) {
-            val vSafe = vyEff.coerceAtLeast(40f)
+            val vSafe = vyEff.coerceAtLeast(35f)
             val motivity = config.syncMotivity.coerceAtLeast(1.05f)
             val smooth = config.syncSmooth.coerceIn(0.15f, 1.50f)
             val gamma = (0.5 / smooth).coerceIn(0.30, 3.50)
@@ -450,7 +462,7 @@ object TouchCurveEngine {
             val syncScale = exp(ln(motivity.toDouble()) * tanh(gamma * logRatio)).toFloat()
             config.gMid * syncScale
         } else {
-            val kSlope = d.kSlope.coerceIn(0.60f, 2.50f)
+            val kSlope = d.kSlope.coerceIn(0.60f, 3.50f)
             config.gMid * (0.76f + 0.56f * (1f / (1f + exp((-kSlope * (vNorm - 1.0f)).toDouble()))).toFloat())
         }
 
@@ -466,23 +478,81 @@ object TouchCurveEngine {
             baseJ * jDaemonBonus
         } else 1f
 
-        val leadMult = 1f + d.leadGain.coerceIn(0f, 2.5f) * (if (inFirstBulletWindow) 0.18f else 0.08f)
+        // 3b. CONFLICT-FREE CLOSE-RANGE FIRST-BULLET STRIKE (Stribeck-Jerk F1 · 100% Isolated from Scope 2X/4X & Gloo Down)
+        val cr = config.closeRange
+        val crVelGate = smoothstep(cr.velMinPxS * 0.80f, cr.velMinPxS * 1.45f, vyEff)
+        val crDistGate = 1f - smoothstep(cr.punchPx * 0.45f, cr.punchPx, travelPx)
+        val crTimeGate = 1f - smoothstep(70f, 130f, elapsedMs.toFloat())
+        val crWeight = if (cr.enabled) (crVelGate * crDistGate * crTimeGate) else 0f
 
-        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(20L)
+        // Frame-0/1 First-Bullet Jerk & Sub-Linear Stiction Shatter:
+        // Fires inside bullet-1 release window (0..shotDelayMs, 0..32px) when thumb launches briskly (>= 0.80*velMin)
+        // so Bullet #1 breaks close-range chest magnet BEFORE leaving the barrel, while staying 0% on slow far pulls!
+        val f1WindowMs = config.shotDelayMs.coerceIn(32f, 80f)
+        val f1TimeGate = 1f - smoothstep(f1WindowMs * 0.55f, f1WindowMs * 1.25f, elapsedMs.toFloat())
+        val f1DistGate = 1f - smoothstep(14f, (cr.punchPx * 0.55f).coerceAtLeast(28f), travelPx)
+        val f1AccelJump = (deltaUpPx.coerceAtLeast(0f) - prevDeltaUpPx.coerceAtLeast(0f)).coerceAtLeast(0f)
+        val f1JerkSignal = if (cr.enabled && crVelGate > 0.02f) {
+            max(crVelGate, smoothstep(0.8f, 3.0f, f1AccelJump) * smoothstep(cr.velMinPxS * 0.78f, cr.velMinPxS * 1.05f, vyEff))
+        } else 0f
+        val f1Weight = if (cr.enabled) (f1JerkSignal * f1TimeGate * f1DistGate).coerceIn(0f, 1f) else 0f
+        val safeF1Delta = deltaUpPx.coerceAtLeast(1.2f)
+        val f1SubLinearLift = if (f1Weight > 0.05f) {
+            1f + (((safeF1Delta / 4.2f).pow(-0.26f).coerceIn(1.0f, 1.42f)) - 1f) * f1Weight
+        } else 1f
+        val f1JerkMult = 1f + (cr.f1JerkBoost.coerceIn(1.0f, 5.0f) - 1f) * 0.42f * f1Weight
+
+        val crMult = (1f + (cr.boostMult - 1f) * 0.55f * crWeight) * f1JerkMult * f1SubLinearLift
+        // Dominant-envelope blending with J-Drag so both NEVER double-stack into sky overshoot
+        val punchEnvelope = if (isJDragHook && (crWeight > 0.05f || f1Weight > 0.05f)) {
+            val dominant = max(jDragMult, crMult)
+            val minor = min(jDragMult, crMult)
+            dominant * (1f + (minor - 1f) * 0.25f)
+        } else {
+            jDragMult * crMult
+        }
+        val crKickPx = if (crWeight > 0.02f || f1Weight > 0.02f) {
+            val lambdaCr = (cr.punchPx * 0.34f).coerceAtLeast(12f)
+            val effectiveKickWeight = max(crWeight, f1Weight)
+            cr.snapKickPx * effectiveKickWeight * exp((-travelPx / lambdaCr).toDouble()).toFloat()
+        } else 0f
+        // Immediate ballistic torque contribution on Bullet #1 micro-frames (0..26px)
+        val f1KickTorqueBonus = if (f1Weight > 0.05f) {
+            (crKickPx / (safeF1Delta * 4.5f)).coerceAtMost(4.5f) * f1Weight
+        } else 0f
+
+        // Gentle head settle transition right after close-range punch finishes (never affects slow-thumb sustain!)
+        val crSettleWindow = if (cr.enabled && crVelGate > 0.30f && travelPx > cr.punchPx * 0.78f && travelPx < cr.punchPx * 1.45f) {
+            val rise = smoothstep(cr.punchPx * 0.78f, cr.punchPx * 1.02f, travelPx)
+            val fall = 1f - smoothstep(cr.punchPx * 1.15f, cr.punchPx * 1.45f, travelPx)
+            (rise * fall * crVelGate).coerceIn(0f, 1f)
+        } else 0f
+        val crSettleMult = 1f - (1f - cr.settleDamp.coerceIn(0.55f, 1.0f)) * crSettleWindow
+
+        val leadMult = 1f + d.leadGain.coerceIn(0f, 7.0f) * (if (inFirstBulletWindow) 0.16f else 0.07f)
+
+        val sustainTriggerMs = (d.sustainDelayS * 1000f).toLong().coerceAtLeast(10L)
         val inSustainWindow = elapsedMs >= sustainTriggerMs && travelPx >= breakPx * 0.45f
 
-        val phaseLabel: String
+        var phaseLabel: String
         var gainY: Float = when {
             travelPx < breakPx || (hasJDragSync && inFirstBulletWindow && travelPx < breakPx * 1.35f) -> {
-                phaseLabel = if (isJDragHook) "Pha 1 · J-Drag Bật đầu" else "Pha 1 · Phá ngực"
+                phaseLabel = when {
+                    f1Weight >= 0.30f && isJDragHook -> "Viên 1 Tầm Gần + J-Drag"
+                    f1Weight >= 0.30f -> "Viên 1 Tầm Gần · Phá ngực F1"
+                    crWeight >= 0.25f && isJDragHook -> "Tầm Gần + J-Drag · Không chồng xung"
+                    crWeight >= 0.25f -> "Tầm Gần · Phá ngực vào đầu"
+                    isJDragHook -> "Pha 1 · J-Drag Bật đầu"
+                    else -> "Pha 1 · Phá ngực"
+                }
                 val syncLead = if (hasJDragSync) 1.08f else 1.0f
-                baseCurve * (1f + config.breakBoost) * syncLead * leadMult * jDragMult * coneFactor
+                (baseCurve * (1f + config.breakBoost) * syncLead * leadMult * punchEnvelope + f1KickTorqueBonus) * coneFactor
             }
             !inSustainWindow && travelPx < d.cushionPxFar.coerceAtLeast(breakPx + 10f) -> {
-                phaseLabel = "Pha 2a · Cầu đẩy viên 1→2"
+                phaseLabel = if (crWeight >= 0.25f) "Tầm Gần · Nối đà lên đầu" else "Pha 2a · Cầu đẩy viên 1→2"
                 // Zero-drop bridge: cushion_gain >= 1.5 acts as an anti-heavy booster so Bullet #2 never stalls!
-                val bridgeGain = max(baseCurve, d.cushionGain.coerceIn(0.35f, 28.0f) * 1.25f)
-                bridgeGain * coneFactor
+                val bridgeGain = max(baseCurve, d.cushionGain.coerceIn(0.35f, 50.0f) * 1.25f)
+                bridgeGain * crMult * crSettleMult * coneFactor
             }
             !inSustainWindow && (travelPx < headBandPx * 0.72f || (hasJDragSync && inHeadHoldWindow)) -> {
                 phaseLabel = "Pha 2b · Giữ lực vùng đầu"
@@ -496,7 +566,7 @@ object TouchCurveEngine {
                     val decelFactor = if (isDecelerating) 1.0f else 0.45f
                     brakeMult = softBlend * (1f - config.headLockStrength * (0.45f * gaussianBell + 0.35f * decelFactor))
                 }
-                max(baseCurve, brakeMult * 1.20f) * coneFactor
+                max(baseCurve, brakeMult * 1.20f) * crSettleMult * coneFactor
             }
             else -> {
                 phaseLabel = "Pha 3 · Bù lực nghịch đảo viên 2–15"
@@ -507,7 +577,7 @@ object TouchCurveEngine {
                 val rawSustain = config.sustainUpGain * invVelBoost
                 val clampCeiling = max(d.sustainUpClamp.coerceAtLeast(0.50f) * 1.45f, config.sustainUpGain * 1.15f)
                 val boostedSustain = min(rawSustain, clampCeiling)
-                max(baseCurve, boostedSustain) * coneFactor
+                max(baseCurve, boostedSustain) * crSettleMult * coneFactor
             }
         }
 
@@ -517,7 +587,7 @@ object TouchCurveEngine {
 
         val hipStraightMicro = absAngle < 10f && lateralVelPxS < 130f
         val gainX = if (hipStraightMicro) {
-            if (hasCapCorridor && d.optVelCorridor) config.corridorXDamp else d.gainX.coerceIn(0.50f, 2.50f)
+            if (hasCapCorridor && d.optVelCorridor) config.corridorXDamp else d.gainX.coerceIn(0.50f, 6.50f)
         } else {
             val angleDrive = (absAngle - 9f).coerceAtLeast(0f) / 22f
             val velDrive = (lateralVelPxS - 110f).coerceAtLeast(0f) / 380f
@@ -532,13 +602,20 @@ object TouchCurveEngine {
         }
 
         return GainSample(
-            gainY = gainY.coerceIn(0.40f, 45.0f),
-            gainX = gainX.coerceIn(0.35f, 4.50f),
-            phaseLabel = phaseLabel
+            gainY = gainY.coerceIn(0.40f, 240.0f),
+            gainX = gainX.coerceIn(0.35f, 10.00f),
+            phaseLabel = phaseLabel,
+            additiveKickPx = crKickPx
         )
     }
 
-    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(50f)
+    private fun vSyncSafe(v: Float): Float = v.coerceAtLeast(35f)
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
 
     fun generateCurvePoints(config: EngineConfig, angleDeg: Float, steps: Int = 28): List<Pair<Float, Float>> {
         val list = mutableListOf<Pair<Float, Float>>()
@@ -603,6 +680,17 @@ object TouchCurveEngine {
         val optSoftBrake = if (d.optSoftBrake || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
         val optVelCorridor = if (d.optVelCorridor) 1 else 0
 
+        // Conflict-free Close-Range F1 modulation mapped ONLY onto non-slider daemon keys (preserves 100% 1:1 slider values & exact 59 keys)
+        val cr = config.closeRange
+        val crFactor = if (cr.enabled) {
+            (((cr.boostMult - 1.0f) / 1.15f) + ((cr.f1JerkBoost - 1.0f) * 0.55f)).coerceIn(0f, 3.0f)
+        } else 0f
+        val effKSlope = (d.kSlope + 0.16f * crFactor).coerceAtMost(3.50f)
+        val effLeadMax = (d.leadMax + 0.28f * crFactor).coerceAtMost(3.40f)
+        val effCushionClose = if (cr.enabled) (d.cushionPxClose + cr.snapKickPx * 0.65f).coerceAtMost(920f) else d.cushionPxClose
+        val effVelLow = (d.velLowPx * (1f - 0.16f * crFactor.coerceAtMost(1.6f))).coerceAtLeast(3f)
+        val effVelHigh = (d.velHighPx * (1f - 0.12f * crFactor.coerceAtMost(1.6f))).coerceAtLeast(105f)
+
         return listOf(
             "fire_x_min" to fmt(bounds[0], 3),
             "fire_x_max" to fmt(bounds[1], 3),
@@ -624,17 +712,17 @@ object TouchCurveEngine {
             "auto_tilt" to if (d.autoTilt) "1" else "0",
             "g_mid" to fmt(config.gMid),
             "motivity" to fmt(config.syncMotivity),
-            "k_slope" to fmt(d.kSlope),
+            "k_slope" to fmt(effKSlope),
             "v_mid" to fmt(config.syncSpeed, 0),
             "lead_gain" to fmt(d.leadGain),
-            "lead_max" to fmt(d.leadMax),
+            "lead_max" to fmt(effLeadMax),
             "break_boost" to fmt(config.breakBoost),
             "break_px" to fmt(d.breakPx, 1),
             "j_unhook_px" to fmt(d.jUnhookPx, 1),
             "j_span_px" to fmt(d.jSpanPx, 1),
             "pressure_gain" to fmt(d.pressureGain),
             "cushion_px_far" to fmt(d.cushionPxFar, 1),
-            "cushion_px_close" to fmt(d.cushionPxClose, 1),
+            "cushion_px_close" to fmt(effCushionClose, 1),
             "cushion_gain" to fmt(d.cushionGain),
             "head_px_far" to fmt(d.headPxFar, 1),
             "head_px_close" to fmt(d.headPxClose, 1),
@@ -659,8 +747,8 @@ object TouchCurveEngine {
             "cam_euro_beta" to fmt(d.camEuroBeta),
             "gain_y_base" to fmt(d.gainYBase),
             "gain_y_max" to fmt(d.gainYMax),
-            "vel_low_px" to fmt(d.velLowPx, 0),
-            "vel_high_px" to fmt(d.velHighPx, 0)
+            "vel_low_px" to fmt(effVelLow, 0),
+            "vel_high_px" to fmt(effVelHigh, 0)
         )
     }
 

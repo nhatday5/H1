@@ -70,9 +70,9 @@ class TouchCurveEngineTest {
             isDownwardGloo = true,
             isContinuousReversal = true
         )
-        val expectedFullTorque = (cfg.downBoostMax * cfg.gestureGate.glooReversalMult).coerceIn(1.50f, 36.00f)
+        val expectedFullTorque = (cfg.downBoostMax * cfg.gestureGate.glooReversalMult).coerceIn(1.50f, 85.00f)
         assertEquals(expectedFullTorque, glooGain.gainY, 0.01f)
-        assertTrue("Overdrive v7 Gloo reversal torque must be very strong >= 15.0x (got ${glooGain.gainY})", glooGain.gainY >= 15.0f)
+        assertTrue("Hyper v8 Gloo reversal torque must be very strong >= 30.0x (got ${glooGain.gainY})", glooGain.gainY >= 30.0f)
 
         val directDown = TouchCurveEngine.sampleGainCurve(
             config = cfg,
@@ -80,7 +80,7 @@ class TouchCurveEngineTest {
             isDownwardGloo = true,
             isContinuousReversal = false
         )
-        assertTrue("Direct Gloo pull-down torque must be strong >= 12.0x (got ${directDown.gainY})", directDown.gainY >= 12.0f)
+        assertTrue("Direct Gloo pull-down torque must be strong >= 20.0x (got ${directDown.gainY})", directDown.gainY >= 20.0f)
     }
 
     @Test
@@ -304,25 +304,25 @@ class TouchCurveEngineTest {
         assertFalse(conf.contains("fire_zone_nx="))
         assertFalse(conf.contains("opt_sync_tanh="))
 
-        // Verify SCOPE_2X_4X Overdrive v7 fixes all daemon culprits & delivers ultra-light Bullet #2+ & Gloo Down torque
+        // Verify SCOPE_2X_4X Hyper v8 fixes all daemon culprits & delivers ultra-light Bullet #2+ & Gloo Down torque
         assertTrue(conf.contains("enabled=1"))
         assertTrue(conf.contains("mode=custom"))
         assertTrue(conf.contains("opt_drive_cap=0"))
-        assertTrue(conf.contains("v_mid=95"))
-        assertTrue(conf.contains("g_mid=5.80"))
-        assertTrue(conf.contains("cushion_gain=10.50"))
-        assertTrue(conf.contains("brake_gain=10.00"))
-        assertTrue(conf.contains("brake_min_out_px=800.0"))
-        assertTrue(conf.contains("sustain_delay_s=0.03"))
-        assertTrue(conf.contains("sustain_up_gain=15.00"))
-        assertTrue(conf.contains("sustain_up_clamp=15.00"))
-        assertTrue(conf.contains("sustain_down_damp=0.40"))
-        assertTrue(conf.contains("sustain_escape_px=14"))
-        assertTrue(conf.contains("gain_y_down=9.50"))
-        assertTrue(conf.contains("down_boost_max=15.00"))
-        assertTrue(conf.contains("cone_power=0.16"))
-        assertTrue(conf.contains("gain_y_max=24.00"))
-        assertTrue(conf.contains("drive_cap_max=26.00"))
+        assertTrue(conf.contains("v_mid=75"))
+        assertTrue(conf.contains("g_mid=8.80"))
+        assertTrue(conf.contains("cushion_gain=16.50"))
+        assertTrue(conf.contains("brake_gain=15.50"))
+        assertTrue(conf.contains("brake_min_out_px=900.0"))
+        assertTrue(conf.contains("sustain_delay_s=0.02"))
+        assertTrue(conf.contains("sustain_up_gain=23.00"))
+        assertTrue(conf.contains("sustain_up_clamp=23.00"))
+        assertTrue(conf.contains("sustain_down_damp=0.38"))
+        assertTrue(conf.contains("sustain_escape_px=10"))
+        assertTrue(conf.contains("gain_y_down=15.50"))
+        assertTrue(conf.contains("down_boost_max=24.00"))
+        assertTrue(conf.contains("cone_power=0.14"))
+        assertTrue(conf.contains("gain_y_max=40.00"))
+        assertTrue(conf.contains("drive_cap_max=42.00"))
 
         // 2. Verify 98-auto-dpi.sh command: preset + strictly numeric tune + accel on + optional DPI/FPS
         val cmd = TouchCurveEngine.generateShellCommand(cfg)
@@ -420,25 +420,25 @@ class TouchCurveEngineTest {
         )
         val conf = TouchCurveEngine.generateConfText(smg)
         assertTrue(conf.contains("opt_drive_cap=0"))
-        assertTrue(conf.contains("v_mid=85"))
-        assertTrue(conf.contains("motivity=1.65"))
-        assertTrue(conf.contains("g_mid=6.20"))
-        assertTrue(conf.contains("gain_y_base=6.50"))
-        assertTrue(conf.contains("cushion_gain=11.50"))
-        assertTrue(conf.contains("brake_gain=11.00"))
-        assertTrue(conf.contains("brake_min_out_px=850.0"))
-        assertTrue(conf.contains("sustain_delay_s=0.03"))
-        assertTrue(conf.contains("sustain_up_gain=16.50"))
-        assertTrue(conf.contains("sustain_up_clamp=16.50"))
-        assertTrue(conf.contains("sustain_down_damp=0.40"))
-        assertTrue(conf.contains("sustain_escape_px=14"))
-        assertTrue(conf.contains("gain_y_down=9.50"))
-        assertTrue(conf.contains("down_boost_max=15.00"))
-        assertTrue(conf.contains("gain_y_max=26.00"))
-        assertTrue(conf.contains("drive_cap_max=28.00"))
+        assertTrue(conf.contains("v_mid=65"))
+        assertTrue(conf.contains("motivity=2.15"))
+        assertTrue(conf.contains("g_mid=9.60"))
+        assertTrue(conf.contains("gain_y_base=10.00"))
+        assertTrue(conf.contains("cushion_gain=18.50"))
+        assertTrue(conf.contains("brake_gain=17.50"))
+        assertTrue(conf.contains("brake_min_out_px=960.0"))
+        assertTrue(conf.contains("sustain_delay_s=0.02"))
+        assertTrue(conf.contains("sustain_up_gain=26.00"))
+        assertTrue(conf.contains("sustain_up_clamp=26.00"))
+        assertTrue(conf.contains("sustain_down_damp=0.38"))
+        assertTrue(conf.contains("sustain_escape_px=10"))
+        assertTrue(conf.contains("gain_y_down=15.50"))
+        assertTrue(conf.contains("down_boost_max=24.00"))
+        assertTrue(conf.contains("gain_y_max=45.00"))
+        assertTrue(conf.contains("drive_cap_max=48.00"))
 
-        // Inverse-Velocity Constant-Output Torque check (Bullets #2-#15 Overdrive v7):
-        // At elapsedMs=90ms (> 30ms sustain_delay_s), when thumb slows down to 150 px/s,
+        // Inverse-Velocity Constant-Output Torque check (Bullets #2-#15 Hyper v8):
+        // At elapsedMs=90ms (> 20ms sustain_delay_s), when thumb slows down to 150 px/s,
         // inverse-velocity compensation MUST boost gain HIGHER than at 650 px/s so Bullet #2+ feels unmistakably light!
         val slowSustain = TouchCurveEngine.sampleGainCurve(
             config = smg,
@@ -459,8 +459,8 @@ class TouchCurveEngineTest {
             slowSustain.gainY > fastSustain.gainY
         )
         assertTrue(
-            "Slow-thumb Bullet #2+ sustain lift must be Overdrive strong >= 18.0x (got ${slowSustain.gainY})",
-            slowSustain.gainY >= 18.0f
+            "Slow-thumb Bullet #2+ sustain lift must be Hyper v8 strong >= 30.0x (got ${slowSustain.gainY})",
+            slowSustain.gainY >= 30.0f
         )
 
         // Verify 3 SteadySprayTier presets scale strictly upward
@@ -503,16 +503,54 @@ class TouchCurveEngineTest {
     @Test
     fun unifiedMasterControlsAndNoRootAdvisorValidate() {
         val base = EngineConfig()
-        val lowLift = com.example.model.UnifiedTuningMapper.applyMasterLift(base, 20)
-        val highLift = com.example.model.UnifiedTuningMapper.applyMasterLift(base, 90)
-        assertTrue(lowLift.gMid < highLift.gMid)
-        assertTrue(lowLift.scopeConfig.baseGain < highLift.scopeConfig.baseGain)
 
-        val lowSteady = com.example.model.UnifiedTuningMapper.applyMasterSteady(base, 15)
-        val highSteady = com.example.model.UnifiedTuningMapper.applyMasterSteady(base, 90)
-        assertTrue(lowSteady.syncSpeed > highSteady.syncSpeed)
-        assertTrue(lowSteady.daemon.sustainDownDamp > highSteady.daemon.sustainDownDamp)
-        assertTrue(lowSteady.daemon.sustainUpClamp < highSteady.daemon.sustainUpClamp)
+        // 1. Thanh 1: Bật Đầu Viên 1 & Tầm Gần scales all F1/close-range sub-formulas together
+        val lowF1 = com.example.model.UnifiedTuningMapper.applyMasterF1CloseHead(base, 20)
+        val highF1 = com.example.model.UnifiedTuningMapper.applyMasterF1CloseHead(base, 90)
+        assertTrue(lowF1.closeRange.boostMult < highF1.closeRange.boostMult)
+        assertTrue(lowF1.closeRange.f1JerkBoost < highF1.closeRange.f1JerkBoost)
+        assertTrue(lowF1.closeRange.snapKickPx < highF1.closeRange.snapKickPx)
+        assertTrue(lowF1.breakBoost < highF1.breakBoost)
+        assertTrue(lowF1.daemon.leadGain < highF1.daemon.leadGain)
+        assertTrue(lowF1.scopeConfig.stictionKickPx < highF1.scopeConfig.stictionKickPx)
+
+        // 2. Thanh 2: Độ Nhạy Tổng & Sấy Viên 2–15 scales base curve + sustain + scope base + macro
+        val lowLift = com.example.model.UnifiedTuningMapper.applyMasterLiftAndSustain(base, 15)
+        val highLift = com.example.model.UnifiedTuningMapper.applyMasterLiftAndSustain(base, 90)
+        assertTrue(lowLift.gMid < highLift.gMid)
+        assertTrue(lowLift.sustainUpGain < highLift.sustainUpGain)
+        assertTrue(lowLift.daemon.cushionGain < highLift.daemon.cushionGain)
+        assertTrue(lowLift.daemon.sustainUpClamp < highLift.daemon.sustainUpClamp)
+        assertTrue(lowLift.syncSpeed > highLift.syncSpeed)
+        assertTrue(lowLift.daemon.sustainDownDamp > highLift.daemon.sustainDownDamp)
+        assertTrue(lowLift.scopeConfig.baseGain < highLift.scopeConfig.baseGain)
+        assertTrue(lowLift.steadyClimb.speedPxS < highLift.steadyClimb.speedPxS)
+
+        // 3. Strict Orthogonality Proof (ZERO parameter collision between the 4 Master Sliders!)
+        val afterT1 = com.example.model.UnifiedTuningMapper.applyMasterF1CloseHead(base, 85)
+        assertEquals("Thanh 1 must NOT mutate Thanh 2 gMid", base.gMid, afterT1.gMid, 0.001f)
+        assertEquals("Thanh 1 must NOT mutate Thanh 2 cushionGain", base.daemon.cushionGain, afterT1.daemon.cushionGain, 0.001f)
+        assertEquals("Thanh 1 must NOT mutate Thanh 2 sustainUpGain", base.sustainUpGain, afterT1.sustainUpGain, 0.001f)
+        assertEquals("Thanh 1 must NOT mutate Thanh 3 strafeXBoost", base.strafeXBoost, afterT1.strafeXBoost, 0.001f)
+        assertEquals("Thanh 1 must NOT mutate Thanh 4 downBoostMax", base.downBoostMax, afterT1.downBoostMax, 0.001f)
+
+        val afterT2 = com.example.model.UnifiedTuningMapper.applyMasterLiftAndSustain(base, 80)
+        assertEquals("Thanh 2 must NOT mutate Thanh 1 closeRange", base.closeRange, afterT2.closeRange)
+        assertEquals("Thanh 2 must NOT mutate Thanh 1 breakBoost", base.breakBoost, afterT2.breakBoost, 0.001f)
+        assertEquals("Thanh 2 must NOT mutate Thanh 3 strafeXBoost", base.strafeXBoost, afterT2.strafeXBoost, 0.001f)
+        assertEquals("Thanh 2 must NOT mutate Thanh 4 downBoostMax", base.downBoostMax, afterT2.downBoostMax, 0.001f)
+
+        // 4. Exact percentage round-trip for all 4 Master Sliders
+        val roundTripped = base
+            .let { com.example.model.UnifiedTuningMapper.applyMasterF1CloseHead(it, 72) }
+            .let { com.example.model.UnifiedTuningMapper.applyMasterLiftAndSustain(it, 65) }
+            .let { com.example.model.UnifiedTuningMapper.applyMasterStrafe(it, 55) }
+            .let { com.example.model.UnifiedTuningMapper.applyMasterGlooReflex(it, 40) }
+        val snap = com.example.model.UnifiedTuningMapper.snapshot(roundTripped)
+        assertEquals(72, snap.f1CloseHeadPct)
+        assertEquals(65, snap.liftAndSustainPct)
+        assertEquals(55, snap.strafeTrackPct)
+        assertEquals(40, snap.glooReflexPct)
 
         val rec = com.example.model.NoRootSensitivityAdvisor.compute(highLift)
         assertTrue(rec.general in 145..200)
@@ -527,10 +565,141 @@ class TouchCurveEngineTest {
         assertFalse(adbCmd.contains("su -c"))
 
         assertEquals(6, com.example.model.FormulaGuideCatalog.guides.size)
+        assertEquals("f1_close_head", com.example.model.FormulaGuideCatalog.guides.first().id)
         for (guide in com.example.model.FormulaGuideCatalog.guides) {
             assertTrue(guide.plainExplanation.isNotBlank())
             assertTrue(guide.exampleScenario.isNotBlank())
             assertTrue(guide.keyBreakdown.isNotEmpty())
         }
+    }
+
+    @Test
+    fun closeRangeHeadshotPullIsConflictFreeAndHyperBoostScalesAllAxes() {
+        val baseOn = EngineConfig().copy(
+            closeRange = com.example.model.CloseRangeHeadConfig(
+                enabled = true,
+                boostMult = 2.25f,
+                f1JerkBoost = 1.58f,
+                snapKickPx = 44f,
+                punchPx = 68f,
+                velMinPxS = 240f,
+                settleDamp = 0.87f,
+                scopeBypass = true
+            )
+        )
+        val baseNoJerk = baseOn.copy(closeRange = baseOn.closeRange.copy(f1JerkBoost = 1.00f))
+        val baseOff = baseOn.copy(closeRange = baseOn.closeRange.copy(enabled = false))
+
+        // 0. Stribeck-Jerk F1 Bullet #1 Chest-Shatter (Frame 1: 15ms, 10px travel, sudden launch deltaUp 0 -> 3.0px)
+        val f1BulletWithJerk = TouchCurveEngine.sampleGainCurve(
+            config = baseOn,
+            velocityPxS = 380f,
+            angleDeg = 6f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 0f
+        )
+        val f1BulletNoJerk = TouchCurveEngine.sampleGainCurve(
+            config = baseNoJerk,
+            velocityPxS = 380f,
+            angleDeg = 6f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 0f
+        )
+        val f1BulletOff = TouchCurveEngine.sampleGainCurve(
+            config = baseOff,
+            velocityPxS = 380f,
+            angleDeg = 6f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 0f
+        )
+        assertTrue(
+            "Bullet #1 F1 Jerk (${f1BulletWithJerk.gainY}) must strongly outperform non-jerk close-range (${f1BulletNoJerk.gainY})",
+            f1BulletWithJerk.gainY > f1BulletNoJerk.gainY * 1.18f
+        )
+        assertTrue(
+            "Bullet #1 Close-Range F1 (${f1BulletWithJerk.gainY}) must dramatically shatter chest vs OFF (${f1BulletOff.gainY})",
+            f1BulletWithJerk.gainY > f1BulletOff.gainY * 1.65f
+        )
+        assertTrue(
+            "Bullet #1 F1 micro-frame must emit strong ballistic kick > 15px (got ${f1BulletWithJerk.additiveKickPx})",
+            f1BulletWithJerk.additiveKickPx > 15f
+        )
+        assertEquals(1.85f, baseOn.withValue("cr_f1_jerk_boost", 1.85f).valueFor("cr_f1_jerk_boost"), 0.001f)
+
+        // 1. Fast close-range upward snap gets significant boost + ballistic snap kick
+        val fastCloseOn = TouchCurveEngine.sampleGainCurve(
+            config = baseOn,
+            velocityPxS = 620f,
+            angleDeg = 8f,
+            travelPx = 24f,
+            elapsedMs = 32L
+        )
+        val fastCloseOff = TouchCurveEngine.sampleGainCurve(
+            config = baseOff,
+            velocityPxS = 620f,
+            angleDeg = 8f,
+            travelPx = 24f,
+            elapsedMs = 32L
+        )
+        assertTrue(
+            "Close-Range ON (${fastCloseOn.gainY}) must strongly boost fast close snap over OFF (${fastCloseOff.gainY})",
+            fastCloseOn.gainY > fastCloseOff.gainY * 1.40f
+        )
+        assertTrue("Close-Range fast snap must emit additive kick > 10px (got ${fastCloseOn.additiveKickPx})", fastCloseOn.additiveKickPx > 10f)
+
+        // 2. Slow mid/far pull below velocity gate is NOT disturbed by Close-Range or F1 Jerk
+        val slowFarOn = TouchCurveEngine.sampleGainCurve(
+            config = baseOn,
+            velocityPxS = 180f,
+            angleDeg = 4f,
+            travelPx = 12f,
+            elapsedMs = 18L,
+            deltaUpPx = 2.0f,
+            prevDeltaUpPx = 0f
+        )
+        val slowFarOff = TouchCurveEngine.sampleGainCurve(
+            config = baseOff,
+            velocityPxS = 180f,
+            angleDeg = 4f,
+            travelPx = 12f,
+            elapsedMs = 18L,
+            deltaUpPx = 2.0f,
+            prevDeltaUpPx = 0f
+        )
+        assertEquals("Slow pull below velMin gate must remain untouched", slowFarOff.gainY, slowFarOn.gainY, 0.01f)
+        assertEquals(0f, slowFarOn.additiveKickPx, 0.01f)
+
+        // 3. ZERO conflict with Scope 2X/4X and Gloo Down
+        val scopeOn = TouchCurveEngine.sampleGainCurve(baseOn, velocityPxS = 680f, travelPx = 18f, elapsedMs = 24L, isScopeShot = true)
+        val scopeOff = TouchCurveEngine.sampleGainCurve(baseOff, velocityPxS = 680f, travelPx = 18f, elapsedMs = 24L, isScopeShot = true)
+        assertEquals("Scope 2X/4X must be 100% isolated from Close-Range", scopeOff.gainY, scopeOn.gainY, 0.001f)
+        assertEquals(scopeOff.additiveKickPx, scopeOn.additiveKickPx, 0.001f)
+
+        val glooOn = TouchCurveEngine.sampleGainCurve(baseOn, velocityPxS = 520f, isDownwardGloo = true, isContinuousReversal = true)
+        val glooOff = TouchCurveEngine.sampleGainCurve(baseOff, velocityPxS = 520f, isDownwardGloo = true, isContinuousReversal = true)
+        assertEquals("Gloo Reversal must be 100% isolated from Close-Range", glooOff.gainY, glooOn.gainY, 0.001f)
+
+        // 4. Dominant-envelope blending with J-Drag prevents uncontrolled double-stacking
+        val jOnly = TouchCurveEngine.sampleGainCurve(baseOff, velocityPxS = 620f, travelPx = 24f, elapsedMs = 32L, isJDragHook = true)
+        val both = TouchCurveEngine.sampleGainCurve(baseOn, velocityPxS = 620f, travelPx = 24f, elapsedMs = 32L, isJDragHook = true)
+        val naiveDoubleStack = fastCloseOff.gainY * (jOnly.gainY / fastCloseOff.gainY) * (fastCloseOn.gainY / fastCloseOff.gainY)
+        assertTrue("J-Drag + Close-Range (${both.gainY}) must stay strictly below naive double-stack ($naiveDoubleStack)", both.gainY < naiveDoubleStack * 0.88f)
+        assertTrue("J-Drag + Close-Range (${both.gainY}) must still outperform either alone", both.gainY > fastCloseOn.gainY && both.gainY > jOnly.gainY)
+
+        // 5. 1-tap Hyper Sensitivity +30% Booster increases all key sensitivity axes cleanly
+        val boosted = com.example.model.DaemonPresetFactory.applyHyperSensitivityBoost(baseOn, factor = 1.30f)
+        assertTrue(boosted.gMid > baseOn.gMid * 1.25f)
+        assertTrue(boosted.sustainUpGain > baseOn.sustainUpGain * 1.25f)
+        assertTrue(boosted.downBoostMax > baseOn.downBoostMax * 1.25f)
+        assertTrue(boosted.scopeConfig.baseGain > baseOn.scopeConfig.baseGain * 1.25f)
+        assertTrue(boosted.closeRange.boostMult > baseOn.closeRange.boostMult)
+        assertTrue(boosted.closeRange.f1JerkBoost > baseOn.closeRange.f1JerkBoost)
+        assertTrue(boosted.steadyClimb.speedPxS > baseOn.steadyClimb.speedPxS)
     }
 }

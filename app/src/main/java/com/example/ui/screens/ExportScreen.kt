@@ -67,6 +67,7 @@ import com.example.engine.TouchCurveEngine
 import com.example.model.DeviceExecutionMode
 import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.SavedProfile
+import com.example.ui.components.CreatorBylinePill
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.TelemetryCyan
@@ -113,16 +114,25 @@ fun ExportScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "export_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (isRootMode) "Xuất Cấu Hình & Nạp Root" else "Xuất Thông Số & Lệnh Không Root",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isRootMode) "Xuất Cấu Hình & Nạp Root" else "Xuất Thông Số & Lệnh Không Root",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CreatorBylinePill(showAvatar = false, compact = true)
+                }
                 Text(
                     text = if (isRootMode) {
                         "Đồng bộ chuẩn 100% /data/adb/auto_touch_accel & 98-auto-dpi.sh"

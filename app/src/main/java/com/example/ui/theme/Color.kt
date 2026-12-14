@@ -4,44 +4,66 @@ import androidx.compose.ui.graphics.Color
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
 
-// Navy Dark Gaming Palette
-val NavyBackground = Color(0xFF0A0F1E)
-val NavySurface = Color(0xFF11192E)
-val NavySurfaceVariant = Color(0xFF1A2542)
-val NavyOutline = Color(0xFF283659)
+// Obsidian Carbon Precision Palette (Linear × Apple Pro Control × Nothing OS)
+val NavyBackground = Color(0xFF090A0F)
+val NavySurface = Color(0xFF11131B)
+val NavySurfaceVariant = Color(0xFF181B26)
+val NavyOutline = Color(0xFF262B3A)
 
-// AMOLED Pure Black Gaming Palette
+// Pure OLED Black Precision Palette
 val AmoledBackground = Color(0xFF000000)
-val AmoledSurface = Color(0xFF0B0F17)
-val AmoledSurfaceVariant = Color(0xFF141B29)
-val AmoledOutline = Color(0xFF232E42)
+val AmoledSurface = Color(0xFF0A0B10)
+val AmoledSurfaceVariant = Color(0xFF13151E)
+val AmoledOutline = Color(0xFF222633)
 
-// Graphite Industrial Palette
-val GraphiteBackground = Color(0xFF121418)
-val GraphiteSurface = Color(0xFF1A1E25)
-val GraphiteSurfaceVariant = Color(0xFF242A34)
-val GraphiteOutline = Color(0xFF343C4A)
+// Satin Graphite Studio Palette
+val GraphiteBackground = Color(0xFF101218)
+val GraphiteSurface = Color(0xFF181B24)
+val GraphiteSurfaceVariant = Color(0xFF222632)
+val GraphiteOutline = Color(0xFF313748)
 
-// Semantic Status Colors
-val StatusPassGreen = Color(0xFF22C55E)
-val StatusWarnAmber = Color(0xFFF59E0B)
-val StatusFailRed = Color(0xFFEF4444)
-val TelemetryCyan = Color(0xFF38BDF8)
+// Minimalist Liquid Glass 2.0 & Hairline Specular Tokens
+val NeonIndigo = Color(0xFF6E7BFF)
+val NeonViolet = Color(0xFF8B7CFF)
+val NeonMagenta = Color(0xFFD946EF)
+val AmbientGlowTop = Color(0xFF273066)
+val AmbientGlowSide = Color(0xFF1A2240)
+val GlassBorderLight = Color(0x24FFFFFF)
+val GlassBorderSubtle = Color(0x0EFFFFFF)
+val GlassSurfaceTint = Color(0xEB11131B)
+val GlassDockSurface = Color(0xF00F1119)
+val RecessedWellSurface = Color(0xFF0B0D13)
 
-// Text Hierarchy
-val TextPrimaryDark = Color(0xFFF1F5F9)
-val TextSecondaryDark = Color(0xFF94A3B8)
-val TextOnAccentDark = Color(0xFF090D16)
+// Crisp Semantic Telemetry Colors
+val StatusPassGreen = Color(0xFF10E88A)
+val StatusWarnAmber = Color(0xFFF5B041)
+val StatusFailRed = Color(0xFFFF556E)
+val TelemetryCyan = Color(0xFF22D3EE)
 
-fun AccentTheme.primaryColor(): Color = Color(hex)
+// High-Contrast Architectural Typography Hierarchy
+val TextPrimaryDark = Color(0xFFF4F6FA)
+val TextSecondaryDark = Color(0xFF8E97AD)
+val TextOnAccentDark = Color(0xFF07090F)
+val TextOnAccentLight = Color(0xFFFFFFFF)
+
+fun AccentTheme.primaryColor(): Color = when (this) {
+    AccentTheme.INDIGO -> NeonIndigo
+    else -> Color(hex)
+}
+
+fun AccentTheme.onPrimaryColor(): Color = when (this) {
+    AccentTheme.INDIGO, AccentTheme.PURPLE, AccentTheme.CRIMSON -> TextOnAccentLight
+    AccentTheme.AMBER, AccentTheme.SKY, AccentTheme.EMERALD, AccentTheme.ORANGE -> TextOnAccentDark
+}
 
 fun AccentTheme.secondaryColor(): Color = when (this) {
-    AccentTheme.AMBER -> Color(0xFF38BDF8)
-    AccentTheme.SKY -> Color(0xFFF59E0B)
-    AccentTheme.EMERALD -> Color(0xFF38BDF8)
-    AccentTheme.PURPLE -> Color(0xFF22D3EE)
+    AccentTheme.INDIGO -> TelemetryCyan
+    AccentTheme.AMBER -> TelemetryCyan
+    AccentTheme.SKY -> NeonViolet
+    AccentTheme.EMERALD -> TelemetryCyan
+    AccentTheme.PURPLE -> TelemetryCyan
     AccentTheme.CRIMSON -> Color(0xFFFB923C)
-    AccentTheme.ORANGE -> Color(0xFF38BDF8)
+    AccentTheme.ORANGE -> TelemetryCyan
 }
 
 fun BackgroundStyle.palette(): Triple<Color, Color, Color> = when (this) {

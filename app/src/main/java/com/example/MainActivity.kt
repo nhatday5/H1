@@ -1,17 +1,11 @@
 package com.example
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.graphics.Color
-import android.media.projection.MediaProjectionConfig
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -20,30 +14,39 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -55,11 +58,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -70,14 +80,18 @@ import com.example.model.MainTab
 import com.example.model.SliderCatalog
 import com.example.overlay.FloatingMacroService
 import com.example.overlay.OverlayRuntimeBridge
-import com.example.overlay.ScreenPoseOverlayService
 import com.example.ui.components.MaxCapEditorDialog
+import com.example.ui.components.MidnightAmbientBackdrop
 import com.example.ui.components.ModulePickerDialog
 import com.example.ui.components.SettingsDialog
 import com.example.ui.screens.ExportScreen
 import com.example.ui.screens.FireZoneScreen
-import com.example.ui.screens.PoseOverlayScreen
+import com.example.ui.screens.SplashIntroScreen
 import com.example.ui.screens.TuneScreen
+import com.example.ui.theme.GlassBorderLight
+import com.example.ui.theme.GlassDockSurface
+import com.example.ui.theme.NeonIndigo
+import com.example.ui.theme.TelemetryCyan
 import com.example.ui.theme.TouchSwitchTheme
 import com.example.viewmodel.TouchSwitchUiState
 import com.example.viewmodel.TouchSwitchViewModel
@@ -100,6 +114,7 @@ fun TouchSwitchApp(viewModel: TouchSwitchViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val lifecycleOwner = LocalLifecycleOwner.current
+    var showSplash by rememberSaveable { mutableStateOf(true) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -120,7 +135,7 @@ fun TouchSwitchApp(viewModel: TouchSwitchViewModel = viewModel()) {
     }
 
     // Handle system back press when on secondary tabs
-    BackHandler(enabled = uiState.selectedTab != MainTab.TUNE) {
+    BackHandler(enabled = !showSplash && uiState.selectedTab != MainTab.TUNE) {
         viewModel.selectTab(MainTab.TUNE)
     }
 
@@ -128,95 +143,104 @@ fun TouchSwitchApp(viewModel: TouchSwitchViewModel = viewModel()) {
         accentTheme = uiState.uiSettings.accentTheme,
         backgroundStyle = uiState.uiSettings.backgroundStyle
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        ) {
-            val useNavRail = maxWidth >= 640.dp
+        Box(modifier = Modifier.fillMaxSize()) {
+            MidnightAmbientBackdrop(accentColor = MaterialTheme.colorScheme.primary) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useNavRail = maxWidth >= 640.dp
 
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
-                containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                bottomBar = {
-                    if (!useNavRail) {
-                        TouchSwitchBottomBar(
-                            selectedTab = uiState.selectedTab,
-                            onSelectTab = viewModel::selectTab
-                        )
-                    }
-                }
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    if (useNavRail) {
-                        TouchSwitchNavRail(
-                            selectedTab = uiState.selectedTab,
-                            onSelectTab = viewModel::selectTab
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Box(
+                    Scaffold(
+                        modifier = Modifier.fillMaxSize(),
+                        containerColor = ComposeColor.Transparent,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        bottomBar = {
+                            if (!useNavRail) {
+                                TouchSwitchFloatingGlassDock(
+                                    selectedTab = uiState.selectedTab,
+                                    onSelectTab = viewModel::selectTab
+                                )
+                            }
+                        }
+                    ) { innerPadding ->
+                        Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = 720.dp)
+                                .padding(innerPadding)
                         ) {
-                            TouchSwitchTabContent(
-                                uiState = uiState,
-                                viewModel = viewModel
-                            )
+                            if (useNavRail) {
+                                TouchSwitchNavRail(
+                                    selectedTab = uiState.selectedTab,
+                                    onSelectTab = viewModel::selectTab
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .widthIn(max = 720.dp)
+                                ) {
+                                    TouchSwitchTabContent(
+                                        uiState = uiState,
+                                        viewModel = viewModel
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    // Settings dialog
+                    if (uiState.showSettingsDialog) {
+                        SettingsDialog(
+                            uiSettings = uiState.uiSettings,
+                            onSelectAccent = viewModel::setAccentTheme,
+                            onSelectBackground = viewModel::setBackgroundStyle,
+                            onToggleCompact = { compact ->
+                                viewModel.updateUiSettings { it.copy(compactSliders = compact) }
+                            },
+                            onToggleShowLog = { show ->
+                                viewModel.updateUiSettings { it.copy(showCommandLog = show) }
+                            },
+                            onResetAllMaxCaps = viewModel::resetAllMaxCaps,
+                            onDismiss = { viewModel.openSettings(false) }
+                        )
+                    }
+
+                    // Per-slider MAX ceiling editor dialog
+                    val editingKey = uiState.editingMaxCapKey
+                    val editingSpec = editingKey?.let { SliderCatalog.byKey(it) }
+                    if (editingSpec != null) {
+                        MaxCapEditorDialog(
+                            spec = editingSpec,
+                            currentMax = uiState.maxCaps[editingSpec.key] ?: editingSpec.defaultMax,
+                            onSaveMax = { newMax -> viewModel.updateMaxCap(editingSpec.key, newMax) },
+                            onDismiss = { viewModel.openMaxCapEditor(null) }
+                        )
+                    }
+
+                    // Custom build module picker dialog
+                    if (uiState.showModulePickerDialog) {
+                        ModulePickerDialog(
+                            activeModules = uiState.config.activeModules,
+                            onAddModule = viewModel::addCustomModule,
+                            onDismiss = { viewModel.openModulePicker(false) }
+                        )
                     }
                 }
             }
 
-            // Settings dialog
-            if (uiState.showSettingsDialog) {
-                SettingsDialog(
-                    uiSettings = uiState.uiSettings,
-                    onSelectAccent = viewModel::setAccentTheme,
-                    onSelectBackground = viewModel::setBackgroundStyle,
-                    onToggleCompact = { compact ->
-                        viewModel.updateUiSettings { it.copy(compactSliders = compact) }
-                    },
-                    onToggleShowLog = { show ->
-                        viewModel.updateUiSettings { it.copy(showCommandLog = show) }
-                    },
-                    onResetAllMaxCaps = viewModel::resetAllMaxCaps,
-                    onDismiss = { viewModel.openSettings(false) }
-                )
-            }
-
-            // Per-slider MAX ceiling editor dialog
-            val editingKey = uiState.editingMaxCapKey
-            val editingSpec = editingKey?.let { SliderCatalog.byKey(it) }
-            if (editingSpec != null) {
-                MaxCapEditorDialog(
-                    spec = editingSpec,
-                    currentMax = uiState.maxCaps[editingSpec.key] ?: editingSpec.defaultMax,
-                    onSaveMax = { newMax -> viewModel.updateMaxCap(editingSpec.key, newMax) },
-                    onDismiss = { viewModel.openMaxCapEditor(null) }
-                )
-            }
-
-            // Custom build module picker dialog
-            if (uiState.showModulePickerDialog) {
-                ModulePickerDialog(
-                    activeModules = uiState.config.activeModules,
-                    onAddModule = viewModel::addCustomModule,
-                    onDismiss = { viewModel.openModulePicker(false) }
-                )
+            // Cinematic Waiting / Splash Intro Overlay before entering the dashboard
+            AnimatedVisibility(
+                visible = showSplash,
+                enter = fadeIn(),
+                exit = fadeOut() + scaleOut(targetScale = 1.04f)
+            ) {
+                SplashIntroScreen(onFinished = { showSplash = false })
             }
         }
     }
@@ -231,7 +255,6 @@ private fun TouchSwitchTabContent(
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
-        // Proceed to launch floating overlay whether notification is granted or not
         if (FloatingMacroService.canDrawOverlays(context)) {
             OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
             FloatingMacroService.start(context)
@@ -272,70 +295,6 @@ private fun TouchSwitchTabContent(
         }
     }
 
-    val mediaProjectionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val data = result.data
-        if (result.resultCode == Activity.RESULT_OK && data != null) {
-            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
-            ScreenPoseOverlayService.start(context, result.resultCode, data)
-            val poseCfg = uiState.poseRuntime.config
-            viewModel.logExportAction("Đã bật Quét Đầu thời gian thực trên ${poseCfg.targetAppLabel}")
-            val pkg = poseCfg.targetPackageName
-            if (poseCfg.autoLaunchTargetApp && !pkg.isNullOrBlank()) {
-                // Delay 550ms so Foreground Service + VirtualDisplay initialize cleanly BEFORE the game rotates/takes focus!
-                Handler(Looper.getMainLooper()).postDelayed({
-                    runCatching {
-                        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)
-                        if (launchIntent != null) {
-                            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(launchIntent)
-                        }
-                    }
-                }, 550L)
-            }
-        } else {
-            viewModel.logExportAction("Bạn cần bấm Bắt đầu ngay (Toàn màn hình) để bật đọc màn hình trong game")
-        }
-    }
-
-    val launchScreenCaptureConsent: () -> Unit = {
-        val mpManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // Force entire-screen capture on Android 14+ so switching into Free Fire NEVER drops projection!
-            mpManager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
-        } else {
-            mpManager.createScreenCaptureIntent()
-        }
-        mediaProjectionLauncher.launch(captureIntent)
-    }
-
-    val poseOverlayPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (FloatingMacroService.canDrawOverlays(context)) {
-            launchScreenCaptureConsent()
-        } else {
-            viewModel.logExportAction("Cần cấp quyền Hiển thị trên ứng dụng khác để vẽ lớp phủ trong game")
-        }
-    }
-
-    val onTogglePoseScan: () -> Unit = {
-        if (uiState.poseRuntime.isRunning) {
-            ScreenPoseOverlayService.stop(context)
-            viewModel.logExportAction("Đã dừng Quét Màn Hình")
-        } else if (!FloatingMacroService.canDrawOverlays(context)) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:${context.packageName}")
-            )
-            poseOverlayPermissionLauncher.launch(intent)
-            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác")
-        } else {
-            launchScreenCaptureConsent()
-        }
-    }
-
     when (uiState.selectedTab) {
         MainTab.TUNE -> TuneScreen(
             uiState = uiState,
@@ -345,8 +304,11 @@ private fun TouchSwitchTabContent(
             onSelectMode = viewModel::selectMode,
             onSelectDaemonPreset = viewModel::selectDaemonCombatPreset,
             onApplySteadySprayTier = viewModel::applySteadySprayTier,
-            onUpdateMasterLift = viewModel::updateMasterLift,
-            onUpdateMasterSteady = viewModel::updateMasterSteady,
+            onApplyHyperBoost = viewModel::applyHyperSensitivityBoost,
+            onToggleCloseRange = viewModel::toggleCloseRangeEnabled,
+            onApplyCloseRangeTier = viewModel::applyCloseRangeTier,
+            onUpdateMasterF1CloseHead = viewModel::updateMasterF1CloseHead,
+            onUpdateMasterLiftAndSustain = viewModel::updateMasterLiftAndSustain,
             onUpdateMasterStrafe = viewModel::updateMasterStrafe,
             onUpdateMasterGlooReflex = viewModel::updateMasterGlooReflex,
             onToggleAutoApplyRoot = viewModel::toggleAutoApplyDaemonRoot,
@@ -403,16 +365,6 @@ private fun TouchSwitchTabContent(
             onRecordSandboxSwipe = viewModel::recordSandboxSwipe
         )
 
-        MainTab.POSE -> PoseOverlayScreen(
-            uiState = uiState,
-            onTogglePoseScan = onTogglePoseScan,
-            onSelectTargetApp = viewModel::selectPoseTargetApp,
-            onRefreshInstalledApps = viewModel::loadInstalledApps,
-            onUpdatePoseConfig = viewModel::updatePoseOverlayConfig,
-            onApplySelfPreset = viewModel::applySelfExclusionPreset,
-            onApplyMeasuredFormula = viewModel::applyMeasuredHeadFormula
-        )
-
         MainTab.EXPORT -> ExportScreen(
             uiState = uiState,
             onSaveProfile = viewModel::saveCurrentAsProfile,
@@ -426,37 +378,79 @@ private fun TouchSwitchTabContent(
     }
 }
 
+/**
+ * Liquid Glass 2.0 Floating Capsule Navigation Dock — minimal, tactile, and edge-to-edge safe
+ * via navigationBarsPadding().
+ */
 @Composable
-private fun TouchSwitchBottomBar(
+private fun TouchSwitchFloatingGlassDock(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
+    val dockShape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
     ) {
-        MainTab.entries.forEach { tab ->
-            val selected = tab == selectedTab
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onSelectTab(tab) },
-                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}"),
-                icon = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .clip(dockShape)
+                .background(GlassDockSurface)
+                .border(
+                    width = 0.85.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            GlassBorderLight,
+                            ComposeColor.White.copy(alpha = 0.05f)
+                        )
+                    ),
+                    shape = dockShape
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.entries.forEach { tab ->
+                val selected = tab == selectedTab
+                val itemShape = RoundedCornerShape(22.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(itemShape)
+                        .background(
+                            if (selected) ComposeColor(0xFF1C2030) else ComposeColor.Transparent
+                        )
+                        .border(
+                            width = if (selected) 0.85.dp else 0.dp,
+                            color = if (selected) ComposeColor.White.copy(alpha = 0.14f) else ComposeColor.Transparent,
+                            shape = itemShape
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .testTag("nav_tab_${tab.name.lowercase()}"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = tabIcon(tab, selected),
-                        contentDescription = tab.label
+                        contentDescription = tab.label,
+                        tint = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
                     )
-                },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = primary,
-                    selectedTextColor = primary,
-                    indicatorColor = primary.copy(alpha = 0.16f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
+                    Text(
+                        text = tab.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) ComposeColor(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -468,7 +462,7 @@ private fun TouchSwitchNavRail(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surface
+        containerColor = GlassDockSurface
     ) {
         MainTab.entries.forEach { tab ->
             val selected = tab == selectedTab
@@ -484,9 +478,9 @@ private fun TouchSwitchNavRail(
                 },
                 label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                 colors = NavigationRailItemDefaults.colors(
-                    selectedIconColor = primary,
-                    selectedTextColor = primary,
-                    indicatorColor = primary.copy(alpha = 0.16f),
+                    selectedIconColor = ComposeColor.White,
+                    selectedTextColor = ComposeColor.White,
+                    indicatorColor = primary.copy(alpha = 0.28f),
                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -498,6 +492,5 @@ private fun TouchSwitchNavRail(
 private fun tabIcon(tab: MainTab, selected: Boolean) = when (tab) {
     MainTab.TUNE -> if (selected) Icons.Filled.Tune else Icons.Outlined.Tune
     MainTab.ZONE -> if (selected) Icons.Filled.MyLocation else Icons.Outlined.MyLocation
-    MainTab.POSE -> if (selected) Icons.Filled.AccessibilityNew else Icons.Outlined.AccessibilityNew
     MainTab.EXPORT -> if (selected) Icons.Filled.Description else Icons.Outlined.Description
 }
