@@ -602,9 +602,9 @@ fun LazyListScope.tuneBasicSection(
             ) {
                 SteadySprayTier.entries.forEach { tier ->
                     val isMatch = when (tier) {
-                        SteadySprayTier.DAM -> cfg.gMid < 8.40f
-                        SteadySprayTier.CAN_BANG -> cfg.gMid in 8.40f..11.50f
-                        SteadySprayTier.SIEU_MANH -> cfg.gMid > 11.50f
+                        SteadySprayTier.DAM -> cfg.gMid < 13.50f
+                        SteadySprayTier.CAN_BANG -> cfg.gMid in 13.50f..24.00f
+                        SteadySprayTier.SIEU_MANH -> cfg.gMid > 24.00f
                     }
                     Box(
                         modifier = Modifier
@@ -658,7 +658,7 @@ fun LazyListScope.tuneBasicSection(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Bơm Siêu Nhạy +30% (${TouchCurveEngine.fmt(cfg.gMid)}x · sấy ${TouchCurveEngine.fmt(cfg.sustainUpGain)}x)",
+                        text = "Bơm Siêu Nhạy +40% (${TouchCurveEngine.fmt(cfg.gMid)}x · sấy ${TouchCurveEngine.fmt(cfg.sustainUpGain)}x)",
                         fontFamily = MonoFontFamily,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -765,9 +765,9 @@ fun LazyListScope.tuneBasicSection(
                             ) {
                                 CloseRangeTier.entries.forEach { tier ->
                                     val isSelected = when (tier) {
-                                        CloseRangeTier.VUA_TAY -> cr.boostMult < 1.95f
-                                        CloseRangeTier.MANH -> cr.boostMult in 1.95f..2.55f
-                                        CloseRangeTier.CUC_DAI -> cr.boostMult > 2.55f
+                                        CloseRangeTier.VUA_TAY -> cr.boostMult < 2.90f
+                                        CloseRangeTier.MANH -> cr.boostMult in 2.90f..4.60f
+                                        CloseRangeTier.CUC_DAI -> cr.boostMult > 4.60f
                                     }
                                     Box(
                                         modifier = Modifier

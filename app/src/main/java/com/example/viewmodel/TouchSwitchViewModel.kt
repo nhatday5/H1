@@ -65,7 +65,7 @@ data class TouchSwitchUiState(
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
         "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
-        "[Hyper v8] Siêu Nhạy toàn hệ thống (g_mid 9.6x · sấy 26x · keo 24x) + Kéo Tầm Gần Vào Đầu (0% xung đột)"
+        "[Hyper v9] Siêu Nhạy Cực Đại (g_mid 16x · sấy 42x · keo 38x · 1€ 0-lag) + Bật Đầu Viên 1 Tầm Gần"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -118,16 +118,16 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (persisted.wasAutoMigrated && !handledV8Migration) {
                     handledV8Migration = true
-                    appendLog("[Hyper v8] Tự nâng cấp toàn bộ thông số lên Siêu Nhạy (g_mid 9.6x · sấy 26x) + Kéo Tầm Gần")
+                    appendLog("[Hyper v9] Tự nâng cấp toàn bộ thông số lên Siêu Nhạy Cực Đại (g_mid 16x · sấy 42x · trần 220x · 1€ 0-lag)")
                     viewModelScope.launch {
                         repository.saveConfig(persisted.config)
                         repository.saveMaxCaps(persisted.maxCaps)
                     }
                     if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
-                        scheduleRootAutoApply(persisted.config, "Hyper v8")
-                        showToast("Đã nâng cấp & nạp Hyper v8 Siêu Nhạy + Kéo Tầm Gần")
+                        scheduleRootAutoApply(persisted.config, "Hyper v9")
+                        showToast("Đã nâng cấp & nạp Hyper v9 Siêu Nhạy Cực Đại")
                     } else {
-                        showToast("Đã tự nâng cấp cấu hình lên Hyper v8 Siêu Nhạy + Kéo Tầm Gần")
+                        showToast("Đã tự nâng cấp cấu hình lên Hyper v9 Siêu Nhạy Cực Đại")
                     }
                 }
             }
@@ -186,12 +186,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun applyHyperSensitivityBoost() {
         val cur = _uiState.value.config
-        val boosted = DaemonPresetFactory.applyHyperSensitivityBoost(cur, factor = 1.30f)
+        val boosted = DaemonPresetFactory.applyHyperSensitivityBoost(cur, factor = 1.40f)
         applyConfigWithAutoCaps(
             updated = boosted,
-            logEntry = "[Bơm Siêu Nhạy +30%] g_mid=${TouchCurveEngine.fmt(boosted.gMid)}x · sấy=${TouchCurveEngine.fmt(boosted.sustainUpGain)}x · keo=${TouchCurveEngine.fmt(boosted.downBoostMax)}x · 2X=${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x",
-            toast = "Đã bơm Siêu Nhạy +30% (g_mid ${TouchCurveEngine.fmt(boosted.gMid)}x · sấy ${TouchCurveEngine.fmt(boosted.sustainUpGain)}x)",
-            rootReason = "Bơm Siêu Nhạy +30%"
+            logEntry = "[Bơm Siêu Nhạy +40%] g_mid=${TouchCurveEngine.fmt(boosted.gMid)}x · sấy=${TouchCurveEngine.fmt(boosted.sustainUpGain)}x · keo=${TouchCurveEngine.fmt(boosted.downBoostMax)}x · 2X=${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x · macro=${boosted.steadyClimb.speedPxS}px/s",
+            toast = "Đã bơm Siêu Nhạy +40% (g_mid ${TouchCurveEngine.fmt(boosted.gMid)}x · sấy ${TouchCurveEngine.fmt(boosted.sustainUpGain)}x)",
+            rootReason = "Bơm Siêu Nhạy +40%"
         )
     }
 

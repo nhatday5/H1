@@ -67,21 +67,21 @@ object UnifiedTuningMapper {
         val f1CloseHead = if (!cfg.closeRange.enabled) {
             0
         } else {
-            val boostNorm = ((cfg.closeRange.boostMult - 1.30f) / (3.20f - 1.30f)).coerceIn(0f, 1f)
-            val jerkNorm = ((cfg.closeRange.f1JerkBoost - 1.10f) / (2.25f - 1.10f)).coerceIn(0f, 1f)
+            val boostNorm = ((cfg.closeRange.boostMult - 1.60f) / (6.50f - 1.60f)).coerceIn(0f, 1f)
+            val jerkNorm = ((cfg.closeRange.f1JerkBoost - 1.25f) / (5.00f - 1.25f)).coerceIn(0f, 1f)
             ((boostNorm * 0.55f + jerkNorm * 0.45f) * 100f).roundToInt().coerceIn(0, 100)
         }
 
         // 2. Thanh 2 · Độ Nhạy Kéo Tổng & Sấy Viên 2–15
-        val gMidNorm = ((cfg.gMid - 3.50f) / (18.00f - 3.50f)).coerceIn(0f, 1f)
-        val sustainNorm = ((cfg.sustainUpGain - 8.00f) / (40.00f - 8.00f)).coerceIn(0f, 1f)
+        val gMidNorm = ((cfg.gMid - 6.00f) / (42.00f - 6.00f)).coerceIn(0f, 1f)
+        val sustainNorm = ((cfg.sustainUpGain - 16.00f) / (95.00f - 16.00f)).coerceIn(0f, 1f)
         val liftAndSustain = ((gMidNorm * 0.50f + sustainNorm * 0.50f) * 100f).roundToInt().coerceIn(0, 100)
 
         // 3. Thanh 3 · Bám Địch Chạy Ngang & Kéo Chéo
-        val strafe = ((cfg.strafeXBoost - 1.80f) / (6.50f - 1.80f) * 100f).roundToInt().coerceIn(0, 100)
+        val strafe = ((cfg.strafeXBoost - 2.40f) / (12.00f - 2.40f) * 100f).roundToInt().coerceIn(0, 100)
 
         // 4. Thanh 4 · Đặt Keo Ngược & Phản Xạ 2X
-        val gloo = ((cfg.downBoostMax - 10.00f) / (40.00f - 10.00f) * 100f).roundToInt().coerceIn(0, 100)
+        val gloo = ((cfg.downBoostMax - 15.00f) / (85.00f - 15.00f) * 100f).roundToInt().coerceIn(0, 100)
 
         return MasterControlsSnapshot(
             f1CloseHeadPct = f1CloseHead,
@@ -92,27 +92,27 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 1: Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Stribeck-Jerk F1).
+     * Thanh 1: Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Stribeck-Jerk F1 · Hyper v9 Extreme).
      * Disjoint ownership: closeRange.*, breakBoost, daemon.{breakPx, leadGain, leadMax, kSlope, velLowPx},
      * scopeConfig.{stictionKickPx, derivKick}.
      */
     fun applyMasterF1CloseHead(cfg: EngineConfig, pct: Int): EngineConfig {
         val clamped = pct.coerceIn(0, 100)
         val t = clamped / 100f
-        val newBoost = round2(1.30f + t * 1.90f)                      // 1.30 -> 3.20
-        val newF1Jerk = round2(1.10f + t * 1.15f)                     // 1.10 -> 2.25
-        val newSnapKick = (16f + t * 56f).roundToInt().toFloat()      // 16 -> 72 px
-        val newPunchPx = (48f + t * 38f).roundToInt().toFloat()       // 48 -> 86 px
-        val newVelMin = (340f - t * 180f).roundToInt().toFloat()      // 340 -> 160 px/s
-        val newSettleDamp = round2(0.94f - t * 0.14f)                 // 0.94 -> 0.80
-        val newBreakBoost = round2(1.05f + t * 1.75f)                 // 1.05 -> 2.80
-        val newBreakPx = (38f + t * 22f).roundToInt().toFloat()       // 38 -> 60 px
-        val newLeadGain = round2(1.20f + t * 2.20f)                   // 1.20 -> 3.40
-        val newLeadMax = (26f + t * 44f).roundToInt().toFloat()       // 26 -> 70 px
-        val newKSlope = round2(0.85f + t * 0.70f)                     // 0.85 -> 1.55
-        val newVelLow = (110f - t * 65f).roundToInt().toFloat()       // 110 -> 45 px
-        val newScopeKick = (75f + t * 105f).roundToInt().toFloat()    // 75 -> 180 px
-        val newScopeDeriv = round2(0.55f + t * 0.65f)                 // 0.55 -> 1.20
+        val newBoost = round2(1.60f + t * 4.90f)                      // 1.60 -> 6.50
+        val newF1Jerk = round2(1.25f + t * 3.75f)                     // 1.25 -> 5.00
+        val newSnapKick = (24f + t * 156f).roundToInt().toFloat()     // 24 -> 180 px
+        val newPunchPx = (52f + t * 72f).roundToInt().toFloat()       // 52 -> 124 px
+        val newVelMin = (280f - t * 180f).roundToInt().toFloat()      // 280 -> 100 px/s
+        val newSettleDamp = round2(0.94f - t * 0.06f)                 // 0.94 -> 0.88 (minimal drag braking)
+        val newBreakBoost = round2(1.50f + t * 6.50f)                 // 1.50 -> 8.00
+        val newBreakPx = (42f + t * 34f).roundToInt().toFloat()       // 42 -> 76 px
+        val newLeadGain = round2(1.50f + t * 5.50f)                   // 1.50 -> 7.00
+        val newLeadMax = round2(1.20f + t * 3.30f)                    // 1.20 -> 4.50 (true multiplier)
+        val newKSlope = round2(1.80f + t * 2.40f)                     // 1.80 -> 4.20 (steeper snap)
+        val newVelLow = (12f - t * 10f).roundToInt().toFloat()        // 12 -> 2 px (instant lock)
+        val newScopeKick = (90f + t * 190f).roundToInt().toFloat()    // 90 -> 280 px
+        val newScopeDeriv = round2(0.70f + t * 2.10f)                 // 0.70 -> 2.80
 
         return cfg.copy(
             breakBoost = newBreakBoost,
@@ -141,7 +141,7 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 2: Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (RawAccel + Bù Lực Nghịch Đảo + Macro 100Hz).
+     * Thanh 2: Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (RawAccel + Bù Lực Nghịch Đảo + Macro 100Hz · Hyper v9 Extreme).
      * Disjoint ownership: gMid, brakeGain, sustainUpGain, syncSpeed, syncMotivity, driveCapMax,
      * daemon.{gainYBase, cushionGain, brakeRatio, brakeMinOutPx, sustainUpClamp, sustainDelayS,
      * sustainDownDamp, velHighPx, gainYMax, optDriveCap}, scopeConfig.{baseGain, afterCap},
@@ -149,23 +149,23 @@ object UnifiedTuningMapper {
      */
     fun applyMasterLiftAndSustain(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newGMid = round2(3.50f + t * 14.50f)                      // 3.50 -> 18.00
-        val newCushion = round2(7.00f + t * 25.00f)                   // 7.00 -> 32.00
-        val newBrakeGain = round2(6.50f + t * 21.50f)                 // 6.50 -> 28.00
-        val newBrakeMinOut = (460f + t * 940f).roundToInt().toFloat() // 460 -> 1400 px
-        val newSustainUp = round2(8.00f + t * 32.00f)                 // 8.00 -> 40.00
-        val newSustainDelay = round2(0.08f - t * 0.07f)               // 0.08s -> 0.01s
-        val newDownDamp = round2(0.46f - t * 0.16f)                   // 0.46 -> 0.30
-        val newVMid = (175f - t * 135f).roundToInt().toFloat()        // 175 -> 40 px/s
-        val newVelHigh = (400f - t * 260f).roundToInt().toFloat()     // 400 -> 140 px/s
-        val newMotivity = round2(1.45f + t * 1.20f)                   // 1.45 -> 2.65
-        val newGainYMax = round2(16.00f + t * 46.00f)                 // 16.00 -> 62.00
-        val newDriveCap = round2((newGainYMax + 4.00f).coerceAtMost(66.00f))
-        val newScopeBase = round2(3.80f + t * 9.70f)                  // 3.80 -> 13.50
-        val newScopeAfterCap = round2(5.00f + t * 17.00f)             // 5.00 -> 22.00
-        val newMacroSpeed = (550 + (t * 1650f).roundToInt()).coerceIn(550, 2200)
-        val newMacroDuration = (850 + (t * 950f).roundToInt()).coerceIn(800, 1800)
-        val newMacroDelay = (55 - (t * 35f).roundToInt()).coerceIn(18, 60)
+        val newGMid = round2(6.00f + t * 36.00f)                       // 6.00 -> 42.00
+        val newCushion = round2(12.00f + t * 60.00f)                   // 12.00 -> 72.00
+        val newBrakeGain = round2(12.00f + t * 56.00f)                 // 12.00 -> 68.00
+        val newBrakeMinOut = (600f + t * 1600f).roundToInt().toFloat() // 600 -> 2200 px
+        val newSustainUp = round2(16.00f + t * 79.00f)                 // 16.00 -> 95.00
+        val newSustainDelay = round2(0.05f - t * 0.04f)                // 0.05s -> 0.01s
+        val newDownDamp = round2(0.42f - t * 0.18f)                    // 0.42 -> 0.24
+        val newVMid = (120f - t * 100f).roundToInt().toFloat()         // 120 -> 20 px/s
+        val newVelHigh = (260f - t * 195f).roundToInt().toFloat()      // 260 -> 65 px/s
+        val newMotivity = round2(1.80f + t * 3.70f)                    // 1.80 -> 5.50
+        val newGainYMax = round2(30.00f + t * 110.00f)                 // 30.00 -> 140.00
+        val newDriveCap = round2((newGainYMax + 10.00f).coerceAtMost(220.00f))
+        val newScopeBase = round2(5.50f + t * 22.50f)                  // 5.50 -> 28.00
+        val newScopeAfterCap = round2(8.00f + t * 40.00f)              // 8.00 -> 48.00
+        val newMacroSpeed = (900 + (t * 3900f).roundToInt()).coerceIn(900, 4800)
+        val newMacroDuration = (950 + (t * 1050f).roundToInt()).coerceIn(950, 2000)
+        val newMacroDelay = (40 - (t * 25f).roundToInt()).coerceIn(15, 40)
 
         return cfg.copy(
             gMid = newGMid,
@@ -186,7 +186,7 @@ object UnifiedTuningMapper {
             ),
             daemon = cfg.daemon.copy(
                 optDriveCap = false,
-                gainYBase = round2(newGMid + 0.40f),
+                gainYBase = round2(newGMid + 1.00f),
                 cushionGain = newCushion,
                 brakeRatio = 1.00f,
                 brakeMinOutPx = newBrakeMinOut,
@@ -200,20 +200,20 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 3: Bám Địch Chạy Ngang & Kéo Chéo (Strafe + J-Drag + 2X Moving Track).
+     * Thanh 3: Bám Địch Chạy Ngang & Kéo Chéo (Strafe + J-Drag + 2X Moving Track · Hyper v9 Extreme).
      * Disjoint ownership: strafeMode, strafeXBoost, jdragValleyBoost,
      * daemon.{sustainXGain, gainX, conePower, jUnhookPx}, scopeConfig.{movingTrackX, diagYComp}.
      */
     fun applyMasterStrafe(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newStrafeX = round2(1.80f + t * 4.70f)                    // 1.80 -> 6.50
-        val newSustainX = round2(2.00f + t * 4.80f)                   // 2.00 -> 6.80
-        val newGainX = round2(1.60f + t * 3.00f)                      // 1.60 -> 4.60
-        val newConePower = round2(0.65f - t * 0.55f)                  // 0.65 -> 0.10
-        val newJValley = round2(1.15f + t * 1.15f)                    // 1.15 -> 2.30
-        val newJUnhook = (16f - t * 10f).roundToInt().toFloat()       // 16 -> 6 px
-        val newScopeMovingX = round2(1.15f + t * 1.20f)               // 1.15 -> 2.35
-        val newScopeDiagY = round2(0.32f + t * 0.43f)                 // 0.32 -> 0.75
+        val newStrafeX = round2(2.40f + t * 9.60f)                    // 2.40 -> 12.00
+        val newSustainX = round2(2.60f + t * 9.90f)                   // 2.60 -> 12.50
+        val newGainX = round2(2.00f + t * 6.50f)                      // 2.00 -> 8.50
+        val newConePower = round2(0.45f - t * 0.40f)                  // 0.45 -> 0.05
+        val newJValley = round2(1.30f + t * 2.50f)                    // 1.30 -> 3.80
+        val newJUnhook = (14f - t * 9f).roundToInt().toFloat()        // 14 -> 5 px
+        val newScopeMovingX = round2(1.40f + t * 2.80f)               // 1.40 -> 4.20
+        val newScopeDiagY = round2(0.45f + t * 0.53f)                 // 0.45 -> 0.98
 
         return cfg.copy(
             strafeMode = pct >= 15,
@@ -233,22 +233,22 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 4: Đặt Keo Ngược Siêu Tốc & Phản Xạ Bật Ngắm 2X + Lọc Rung 1€.
+     * Thanh 4: Đặt Keo Ngược Siêu Tốc & Phản Xạ Bật Ngắm 2X + Lọc Rung 1€ Không Trễ (Hyper v9 Extreme).
      * Disjoint ownership: downBoostMax, camGainHigh, euroMinCutoff, euroBeta,
      * daemon.{gainYDown, sustainEscapePx}, gestureGate.{glooDownBypass, glooReversalEnabled, glooReversalMult},
      * quickScope.{triggerDelayMs, tapHoldMs}.
      */
     fun applyMasterGlooReflex(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newDownBoost = round2(10.00f + t * 30.00f)                // 10.00 -> 40.00
-        val newGainYDown = round2(6.50f + t * 21.50f)                 // 6.50 -> 28.00
-        val newRevMult = round2(2.20f + t * 5.30f)                    // 2.20 -> 7.50
-        val newEscapePx = (18f - t * 10f).roundToInt().toFloat()      // 18 -> 8 px
-        val newCamHigh = round2(1.60f + t * 2.20f)                    // 1.60 -> 3.80
-        val newEuroCutoff = round2(1.40f + t * 2.20f)                 // 1.40 -> 3.60
-        val newEuroBeta = round2(0.020f + t * 0.045f)                 // 0.020 -> 0.065
-        val newQsDelay = (10 - (t * 10f).roundToInt()).coerceIn(0, 12)
-        val newQsHold = (32 - (t * 8f).roundToInt()).coerceIn(24, 34)
+        val newDownBoost = round2(15.00f + t * 70.00f)                // 15.00 -> 85.00
+        val newGainYDown = round2(10.00f + t * 50.00f)                // 10.00 -> 60.00
+        val newRevMult = round2(3.00f + t * 9.00f)                    // 3.00 -> 12.00
+        val newEscapePx = (14f - t * 8f).roundToInt().toFloat()       // 14 -> 6 px
+        val newCamHigh = round2(2.00f + t * 5.50f)                    // 2.00 -> 7.50
+        val newEuroCutoff = round2(10.0f + t * 26.0f)                 // 10.0 -> 36.0 Hz (ZERO-LAG!)
+        val newEuroBeta = round2(0.55f + t * 2.25f)                   // 0.55 -> 2.80 (INSTANT SNAP!)
+        val newQsDelay = (10 - (t * 10f).roundToInt()).coerceIn(0, 10)
+        val newQsHold = (32 - (t * 8f).roundToInt()).coerceIn(24, 32)
 
         return cfg.copy(
             downBoostMax = newDownBoost,

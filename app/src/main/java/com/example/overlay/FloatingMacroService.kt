@@ -501,9 +501,9 @@ class FloatingMacroService : Service() {
         val (w, h) = currentScreenSizePx()
         val startX = fz.centerX * w
         val startY = fz.centerY * h
-        val durationMs = scClimb.durationMs.coerceIn(180, 1100).toLong()
-        val travelPx = (scClimb.speedPxS * (durationMs / 1000f)).coerceIn(110f, h * 0.48f)
-        val endY = (startY - travelPx).coerceAtLeast(h * 0.10f)
+        val durationMs = scClimb.durationMs.coerceIn(160, 1800).toLong()
+        val travelPx = (scClimb.speedPxS * (durationMs / 1000f)).coerceIn(140f, h * 0.72f)
+        val endY = (startY - travelPx).coerceAtLeast(h * 0.05f)
         val dispatched = TouchAssistAccessibilityService.performSteadyGlide(
             startX = startX,
             startY = startY,
@@ -916,8 +916,8 @@ class FloatingMacroService : Service() {
 
         val steadySpeedRow = buildStepperRow(
             label = "Kéo đều 100Hz",
-            onMinus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS - 20).coerceAtLeast(60)) } },
-            onPlus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS + 20).coerceAtMost(750)) } }
+            onMinus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS - 100).coerceAtLeast(80)) } },
+            onPlus = { adjustSteadyClimb { it.copy(speedPxS = (it.speedPxS + 100).coerceAtMost(7200)) } }
         )
         panelSteadySpeedValue = steadySpeedRow.second
         root.addView(steadySpeedRow.first)

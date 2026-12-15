@@ -46,8 +46,8 @@ data class PersistedAppState(
         fun defaultProfiles(): List<SavedProfile> = listOf(
             SavedProfile(
                 id = "preset_daemon_smg_steady",
-                name = "Tiểu Liên Siêu Nhạy v8 (MP40/UMP/MP5 · Kéo Tầm Gần)",
-                timestamp = "Đề xuất Hyper v8",
+                name = "Tiểu Liên Siêu Nhạy v9 (MP40/UMP/MP5 · 42x + F1)",
+                timestamp = "Đề xuất Hyper v9",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.SMG_STEADY_SPRAY)
             ),
             SavedProfile(
@@ -191,7 +191,7 @@ class TouchSwitchRepository(private val context: Context) {
     }
 
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
-        put("daemonSyncVersion", 8)
+        put("daemonSyncVersion", 9)
         put("enabled", c.enabled)
         put("mode", c.mode.key)
         put("weaponPreset", c.weaponPreset.key)
@@ -226,7 +226,7 @@ class TouchSwitchRepository(private val context: Context) {
             put("rotationDeg", c.fireZone.rotationDeg)
         })
         put("scopeConfig", JSONObject().apply {
-            put("scopeSchemaVersion", 5)
+            put("scopeSchemaVersion", 6)
             put("enabled", c.scopeConfig.enabled)
             put("rangePreset", c.scopeConfig.rangePreset.key)
             put("zeroGateTrigger", c.scopeConfig.zeroGateTrigger)
@@ -338,7 +338,7 @@ class TouchSwitchRepository(private val context: Context) {
     private fun decodeConfigWithMigrationFlag(jsonStr: String): Pair<EngineConfig, Boolean> = try {
         val obj = JSONObject(jsonStr)
         val ver = obj.optInt("daemonSyncVersion", 1)
-        decodeConfigObj(obj) to (ver < 8)
+        decodeConfigObj(obj) to (ver < 9)
     } catch (_: Exception) {
         EngineConfig() to false
     }
@@ -380,8 +380,8 @@ class TouchSwitchRepository(private val context: Context) {
             val preservedZeroGate = scObj.optBoolean("zeroGateTrigger", true)
             val preservedAutoOff = scObj.optBoolean("autoOffOnGloo", true)
 
-            if (schemaVer < 5) {
-                // Auto-upgrade legacy scope params (< v8) to Hyper v8 Ultra-Sensitivity Stribeck-Ballistic F1!
+            if (schemaVer < 6) {
+                // Auto-upgrade legacy scope params (< v9) to Hyper v9 Extreme Stribeck-Ballistic F1!
                 ScopeModeConfig(
                     enabled = preservedEnabled,
                     rangePreset = rangePreset,
@@ -447,12 +447,12 @@ class TouchSwitchRepository(private val context: Context) {
         val closeRange = if (crObj != null) {
             CloseRangeHeadConfig(
                 enabled = crObj.optBoolean("enabled", true),
-                boostMult = crObj.optDouble("boostMult", 2.25).toFloat().coerceIn(1.00f, 6.50f),
-                f1JerkBoost = crObj.optDouble("f1JerkBoost", 1.58).toFloat().coerceIn(1.00f, 5.00f),
-                snapKickPx = crObj.optDouble("snapKickPx", 44.0).toFloat().coerceIn(0f, 180f),
-                punchPx = crObj.optDouble("punchPx", 68.0).toFloat().coerceIn(24f, 200f),
-                velMinPxS = crObj.optDouble("velMinPxS", 240.0).toFloat().coerceIn(100f, 1400f),
-                settleDamp = crObj.optDouble("settleDamp", 0.87).toFloat().coerceIn(0.50f, 1.35f),
+                boostMult = crObj.optDouble("boostMult", 3.40).toFloat().coerceIn(1.00f, 10.00f),
+                f1JerkBoost = crObj.optDouble("f1JerkBoost", 2.60).toFloat().coerceIn(1.00f, 8.00f),
+                snapKickPx = crObj.optDouble("snapKickPx", 78.0).toFloat().coerceIn(0f, 280f),
+                punchPx = crObj.optDouble("punchPx", 78.0).toFloat().coerceIn(24f, 220f),
+                velMinPxS = crObj.optDouble("velMinPxS", 175.0).toFloat().coerceIn(80f, 1400f),
+                settleDamp = crObj.optDouble("settleDamp", 0.90).toFloat().coerceIn(0.50f, 1.35f),
                 scopeBypass = crObj.optBoolean("scopeBypass", true)
             )
         } else CloseRangeHeadConfig()
@@ -460,14 +460,14 @@ class TouchSwitchRepository(private val context: Context) {
         val qsObj = obj.optJSONObject("quickScope")
         val quickScope = if (qsObj != null) {
             val qsVer = qsObj.optInt("qsSchemaVersion", 1)
-            val savedHold = qsObj.optInt("tapHoldMs", 28)
-            val effectiveHold = if (qsVer < 2 && savedHold < 22) 28 else savedHold.coerceIn(8, 100)
+            val savedHold = qsObj.optInt("tapHoldMs", 26)
+            val effectiveHold = if (qsVer < 2 && savedHold < 22) 26 else savedHold.coerceIn(8, 100)
             QuickScopeMacroConfig(
                 quickScopeArmed = qsObj.optBoolean("quickScopeArmed", false),
-                triggerDelayMs = qsObj.optInt("triggerDelayMs", 4).coerceIn(0, 120),
+                triggerDelayMs = qsObj.optInt("triggerDelayMs", 2).coerceIn(0, 120),
                 tapHoldMs = effectiveHold,
-                triggerDragPx = qsObj.optInt("triggerDragPx", 3).coerceIn(0, 48),
-                cooldownMs = qsObj.optInt("cooldownMs", 220).coerceIn(80, 800),
+                triggerDragPx = qsObj.optInt("triggerDragPx", 2).coerceIn(0, 48),
+                cooldownMs = qsObj.optInt("cooldownMs", 200).coerceIn(80, 800),
                 autoSwitchDaemonPreset = qsObj.optBoolean("autoSwitchDaemonPreset", true),
                 injectionMode = com.example.model.QuickScopeInjectionMode.fromKey(qsObj.optString("injectionMode", "auto")),
                 showTapFlash = qsObj.optBoolean("showTapFlash", true)
@@ -478,9 +478,9 @@ class TouchSwitchRepository(private val context: Context) {
         val steadyClimb = if (scClimbObj != null) {
             SteadyClimbMacroConfig(
                 enabled = scClimbObj.optBoolean("enabled", true),
-                speedPxS = scClimbObj.optInt("speedPxS", 1350).coerceIn(80, 3600),
-                durationMs = scClimbObj.optInt("durationMs", 1250).coerceIn(150, 2800),
-                delayMs = scClimbObj.optInt("delayMs", 25).coerceIn(15, 400),
+                speedPxS = scClimbObj.optInt("speedPxS", 2200).coerceIn(80, 7200),
+                durationMs = scClimbObj.optInt("durationMs", 1400).coerceIn(150, 3000),
+                delayMs = scClimbObj.optInt("delayMs", 18).coerceIn(15, 400),
                 decelTriggerPxS = scClimbObj.optInt("decelTriggerPxS", 0).coerceIn(0, 1600)
             )
         } else SteadyClimbMacroConfig()
@@ -490,8 +490,8 @@ class TouchSwitchRepository(private val context: Context) {
         val savedFps120 = dObj?.optBoolean("fps120", false) ?: false
 
         val daemonSyncVer = obj.optInt("daemonSyncVersion", 1)
-        if (daemonSyncVer < 8) {
-            // Auto-migrate legacy v1..v7 configs to Hyper v8 Ultra-Sensitivity + Conflict-Free Close-Range Headshot Pull
+        if (daemonSyncVer < 9) {
+            // Auto-migrate legacy v1..v8 configs to Hyper v9 Extreme Sensitivity + Zero-Lag 1€ Filter
             // while keeping user HUD coords, quick-scope & DPI/FPS intact!
             return DaemonPresetFactory.buildConfig(
                 preset = DaemonCombatPreset.SMG_STEADY_SPRAY,
@@ -563,26 +563,26 @@ class TouchSwitchRepository(private val context: Context) {
             mode = mode,
             weaponPreset = weapon,
             strafeMode = obj.optBoolean("strafeMode", true),
-            gMid = obj.optDouble("gMid", 9.60).toFloat(),
-            breakBoost = obj.optDouble("breakBoost", 1.75).toFloat(),
-            brakeGain = obj.optDouble("brakeGain", 17.50).toFloat(),
-            sustainUpGain = obj.optDouble("sustainUpGain", 26.00).toFloat(),
-            camGainHigh = obj.optDouble("camGainHigh", 2.15).toFloat(),
-            downBoostMax = obj.optDouble("downBoostMax", 24.00).toFloat(),
-            strafeXBoost = obj.optDouble("strafeXBoost", 4.10).toFloat(),
+            gMid = obj.optDouble("gMid", 16.00).toFloat(),
+            breakBoost = obj.optDouble("breakBoost", 2.95).toFloat(),
+            brakeGain = obj.optDouble("brakeGain", 26.00).toFloat(),
+            sustainUpGain = obj.optDouble("sustainUpGain", 42.00).toFloat(),
+            camGainHigh = obj.optDouble("camGainHigh", 3.40).toFloat(),
+            downBoostMax = obj.optDouble("downBoostMax", 38.00).toFloat(),
+            strafeXBoost = obj.optDouble("strafeXBoost", 6.00).toFloat(),
             activeModules = mods,
-            syncSpeed = obj.optDouble("syncSpeed", 65.0).toFloat(),
-            syncMotivity = obj.optDouble("syncMotivity", 2.15).toFloat(),
-            syncSmooth = obj.optDouble("syncSmooth", 0.28).toFloat(),
-            headLockStrength = obj.optDouble("headLockStrength", 0.12).toFloat(),
-            headBandWidth = obj.optDouble("headBandWidth", 980.0).toFloat(),
+            syncSpeed = obj.optDouble("syncSpeed", 45.0).toFloat(),
+            syncMotivity = obj.optDouble("syncMotivity", 2.95).toFloat(),
+            syncSmooth = obj.optDouble("syncSmooth", 0.24).toFloat(),
+            headLockStrength = obj.optDouble("headLockStrength", 0.08).toFloat(),
+            headBandWidth = obj.optDouble("headBandWidth", 1100.0).toFloat(),
             shotDelayMs = obj.optDouble("shotDelayMs", weapon.shotDelayMs.toDouble()).toFloat(),
             headHoldMs = obj.optDouble("headHoldMs", weapon.headHoldMs.toDouble()).toFloat(),
-            jdragValleyBoost = obj.optDouble("jdragValleyBoost", weapon.jdragValleyBoost.toDouble()).toFloat(),
-            driveCapMax = obj.optDouble("driveCapMax", 48.00).toFloat(),
-            corridorXDamp = obj.optDouble("corridorXDamp", 0.82).toFloat(),
-            euroMinCutoff = obj.optDouble("euroMinCutoff", 14.5).toFloat(),
-            euroBeta = obj.optDouble("euroBeta", 0.85).toFloat(),
+            jdragValleyBoost = obj.optDouble("jdragValleyBoost", 2.05).toFloat(),
+            driveCapMax = obj.optDouble("driveCapMax", 88.00).toFloat(),
+            corridorXDamp = obj.optDouble("corridorXDamp", 0.85).toFloat(),
+            euroMinCutoff = obj.optDouble("euroMinCutoff", 18.0).toFloat(),
+            euroBeta = obj.optDouble("euroBeta", 1.25).toFloat(),
             fireZone = fireZone,
             scopeConfig = scopeConfig,
             gestureGate = gestureGate,

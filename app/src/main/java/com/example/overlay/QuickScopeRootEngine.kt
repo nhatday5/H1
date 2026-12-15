@@ -388,12 +388,12 @@ class QuickScopeRootEngine(
 
             val (screenW, screenH) = screenSizeProvider()
             val startNormX = 0.62f
-            val startNormY = 0.68f
-            val maxStrokePx = 0.54f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 0.68 -> 0.14
-            val desiredTravelPx = (scClimb.speedPxS * scClimb.durationMs / 1000f).coerceAtLeast(60f)
+            val startNormY = 0.80f
+            val maxStrokePx = 0.72f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 0.80 -> 0.08
+            val desiredTravelPx = (scClimb.speedPxS * scClimb.durationMs / 1000f).coerceAtLeast(80f)
             val strokePx = desiredTravelPx.coerceAtMost(maxStrokePx)
-            val cycleMs = ((strokePx / scClimb.speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(120L, scClimb.durationMs.toLong())
-            val endNormY = (startNormY - strokePx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat()).coerceIn(0.14f, startNormY - 0.05f)
+            val cycleMs = ((strokePx / scClimb.speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(55L, scClimb.durationMs.toLong())
+            val endNormY = (startNormY - strokePx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat()).coerceIn(0.08f, startNormY - 0.05f)
 
             if (qs.showTapFlash) {
                 onTapInjected(startNormX, startNormY)
@@ -1086,13 +1086,13 @@ class QuickScopeRootEngine(
     ) {
         scope.launch {
             val startNormX = 0.62f
-            val startNormY = 0.68f
-            val maxStrokePx = 0.54f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 658px per stroke before ratchet
-            val desiredTravelPx = (speedPxS * durationMs / 1000f).coerceAtLeast(60f)
+            val startNormY = 0.80f
+            val maxStrokePx = 0.72f * TouchCurveEngine.REF_LANDSCAPE_H.toFloat() // 878px per stroke before ratchet
+            val desiredTravelPx = (speedPxS * durationMs / 1000f).coerceAtLeast(80f)
             val strokePx = desiredTravelPx.coerceAtMost(maxStrokePx)
-            val cycleMs = ((strokePx / speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(120L, durationMs.toLong())
+            val cycleMs = ((strokePx / speedPxS.coerceAtLeast(80)) * 1000f).toLong().coerceIn(55L, durationMs.toLong())
             val endNormY = (startNormY - strokePx / TouchCurveEngine.REF_LANDSCAPE_H.toFloat())
-                .coerceIn(0.14f, startNormY - 0.05f)
+                .coerceIn(0.08f, startNormY - 0.05f)
 
             val (startRawX, startRawY) = EvdevCoordMapper.hudNormToRaw(
                 normX = startNormX,
