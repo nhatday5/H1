@@ -120,7 +120,7 @@ fun LazyListScope.tuneDetailSection(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "4 thanh Cơ bản đã tự tính sẵn · Chỉ mở khi cần tinh chỉnh riêng từng thông số nhỏ (bấm ô số để mở MAX)",
+                    text = "5 thanh Cơ bản đã tự tính sẵn · Mở từng nhóm để chỉnh sâu & xem giải thích chi tiết (bấm ô số để mở MAX)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -128,7 +128,7 @@ fun LazyListScope.tuneDetailSection(
             OutlinedButton(
                 onClick = onResetBaseline,
                 modifier = Modifier
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("reset_baseline_button"),
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -173,8 +173,8 @@ fun LazyListScope.tuneDetailSection(
                     CloseRangeTier.entries.forEach { tier ->
                         val selected = when (tier) {
                             CloseRangeTier.VUA_TAY -> cr.boostMult < 1.95f
-                            CloseRangeTier.MANH -> cr.boostMult in 1.95f..2.55f
-                            CloseRangeTier.CUC_DAI -> cr.boostMult > 2.55f
+                            CloseRangeTier.MANH -> cr.boostMult in 1.95f..2.75f
+                            CloseRangeTier.CUC_DAI -> cr.boostMult > 2.75f
                         }
                         FilterChip(
                             selected = selected,
@@ -304,7 +304,7 @@ fun LazyListScope.tuneDetailSection(
         val scClimb = cfg.steadyClimb
         FormulaAccordionCard(
             numberTag = "04",
-            title = "Ống Ngắm 2X/4X & Macro Icon Nổi",
+            title = "Ống Ngắm 2X/4X Siêu Nhạy & Macro (Khớp Thanh 3)",
             liveSummary = "2X ${if (sc.enabled) sc.rangePreset.label else "TẮT"} (${TouchCurveEngine.fmt(sc.baseGain)}x) · Ngắm ${qs.triggerDelayMs}ms · Macro ${scClimb.speedPxS}px/s",
             quickHint = if (isRootMode) {
                 "Công thức riêng khi mở Ống Ngắm 2X/4X (tách 100% khỏi bắn gần) + tinh chỉnh Macro 2X & Bù Kéo Đều 100Hz."
@@ -363,7 +363,7 @@ fun LazyListScope.tuneDetailSection(
                     onClick = onJumpToCalibrateScope,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp),
+                        .height(48.dp),
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.6f))
                 ) {
@@ -464,7 +464,7 @@ fun LazyListScope.tuneDetailSection(
     item(key = "detail_group_gloo_euro") {
         FormulaAccordionCard(
             numberTag = "05",
-            title = "Đặt Keo Ngược, Phanh Đầu & Lọc 1€ (Khớp Thanh 4)",
+            title = "Đặt Keo Ngược, Phanh Đầu & Lọc 1€ (Khớp Thanh 5)",
             liveSummary = "Keo ${TouchCurveEngine.fmt(cfg.downBoostMax)}x · Thoát ${d.sustainEscapePx.toInt()}px · 1€ ${TouchCurveEngine.fmt(cfg.euroMinCutoff, 1)}Hz",
             quickHint = "Tăng tốc vuốt xuống đặt bom keo siêu nhẹ, tinh chỉnh phanh giữ đầu và bộ lọc khử rung tay 1€.",
             accent = StatusWarnAmber,
@@ -477,7 +477,7 @@ fun LazyListScope.tuneDetailSection(
                 specs = listOf(
                     SliderCatalog.daemonGainYDownSpec,
                     SliderCatalog.coreSpecs[5], // down_boost_max
-                    SliderCatalog.coreSpecs[6], // gloo_reversal_mult
+                    SliderCatalog.glooReversalMultSpec, // gloo_reversal_mult (Bug #1 crash fix!)
                     SliderCatalog.coreSpecs[4], // cam_gain_high
                     SliderCatalog.headLockStrengthSpec,
                     SliderCatalog.headBandWidthSpec,
@@ -527,7 +527,7 @@ fun LazyListScope.tuneDetailSection(
                         Button(
                             onClick = onOpenModulePicker,
                             modifier = Modifier
-                                .height(44.dp)
+                                .height(48.dp)
                                 .testTag("add_module_button"),
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = primary)
@@ -550,9 +550,9 @@ fun LazyListScope.tuneDetailSection(
                                     border = BorderStroke(1.dp, primary.copy(alpha = 0.45f))
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        modifier = Modifier.padding(start = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
                                             text = mod.title,
@@ -561,13 +561,13 @@ fun LazyListScope.tuneDetailSection(
                                         )
                                         IconButton(
                                             onClick = { onRemoveModule(mod) },
-                                            modifier = Modifier.size(28.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
                                                 contentDescription = "Gỡ ${mod.title}",
                                                 tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(14.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
                                     }

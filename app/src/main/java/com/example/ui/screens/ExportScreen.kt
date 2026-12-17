@@ -68,9 +68,12 @@ import com.example.model.DeviceExecutionMode
 import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.SavedProfile
 import com.example.ui.components.CreatorBylinePill
+import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.TelemetryCyan
+import com.example.ui.theme.TextOnAccentDark
+import com.example.ui.theme.TextPrimaryDark
 import com.example.viewmodel.TouchSwitchUiState
 
 @Composable
@@ -177,7 +180,7 @@ fun ExportScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF070B14))
+                                .background(CockpitWellSurface)
                                 .padding(10.dp)
                         )
                         Row(
@@ -193,10 +196,10 @@ fun ExportScreen(
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("copy_noroot_adb_button"),
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = TelemetryCyan)
                             ) {
-                                Text("Chép lệnh ADB", color = Color(0xFF070B14), fontWeight = FontWeight.Bold)
+                                Text("Chép lệnh ADB", color = TextOnAccentDark, fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -235,7 +238,7 @@ fun ExportScreen(
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF070B14)
+                        color = TextOnAccentDark
                     )
                 }
             }
@@ -432,12 +435,12 @@ fun ExportScreen(
                         text = confText,
                         fontFamily = MonoFontFamily,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFCBD5E1),
+                        color = TextPrimaryDark.copy(alpha = 0.88f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF070B14))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                            .background(CockpitWellSurface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                             .horizontalScroll(rememberScrollState())
                             .padding(12.dp)
                     )
@@ -490,7 +493,7 @@ fun ExportScreen(
                             onClick = {
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "touch_accel.conf — TouchSwitch v5.0")
+                                    putExtra(Intent.EXTRA_SUBJECT, "touch_accel.conf — TouchSwitch Cockpit Pro V10")
                                     putExtra(Intent.EXTRA_TEXT, confText)
                                 }
                                 context.startActivity(Intent.createChooser(sendIntent, "Chia sẻ touch_accel.conf"))
@@ -632,7 +635,7 @@ fun ExportScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF070B14))
+                            .background(CockpitWellSurface)
                             .padding(10.dp)
                     )
                     Button(
@@ -644,21 +647,21 @@ fun ExportScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("copy_shell_cmd_button"),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = TelemetryCyan)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = null,
-                            tint = Color(0xFF070B14),
+                            tint = TextOnAccentDark,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Sao chép lệnh 98-auto-dpi.sh (59 khóa + accel on)",
+                            text = "Sao chép lệnh 98-auto-dpi.sh (59 khóa + accel ${if (cfg.enabled) "on" else "off"})",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF070B14)
+                            color = TextOnAccentDark
                         )
                     }
                 }

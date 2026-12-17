@@ -6,9 +6,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PersistedAppState
 import com.example.data.TouchSwitchRepository
+import com.example.engine.LuGreBristleState
 import com.example.engine.TouchCurveEngine
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
+import com.example.model.BaseCurveAlgo
 import com.example.model.CalibrationTarget
 import com.example.model.CloseRangeTier
 import com.example.model.ConflictWarning
@@ -19,14 +21,19 @@ import com.example.model.DaemonPresetFactory
 import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
+import com.example.model.F1BreakAlgo
+import com.example.model.FormulaDuelId
 import com.example.model.GainSample
 import com.example.model.MainTab
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
+import com.example.model.ScopeOpticalAlgo
 import com.example.model.ScopeRangePreset
+import com.example.model.SignalFilterAlgo
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
+import com.example.model.SustainControlAlgo
 import com.example.model.UiSettings
 import com.example.model.UnifiedTuningMapper
 import com.example.model.WeaponPreset
@@ -65,7 +72,7 @@ data class TouchSwitchUiState(
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
         "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
-        "[Hyper v9] Siêu Nhạy Cực Đại (g_mid 16x · sấy 42x · keo 38x · 1€ 0-lag) + Bật Đầu Viên 1 Tầm Gần"
+        "[Cockpit Pro] Nền v8 (g_mid 9.6x · sấy 26x) + Ống Ngắm 2X/4X Siêu Nhạy (22x→48x) + 5 Đấu A/B"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -118,16 +125,16 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (persisted.wasAutoMigrated && !handledV8Migration) {
                     handledV8Migration = true
-                    appendLog("[Hyper v9] Tự nâng cấp toàn bộ thông số lên Siêu Nhạy Cực Đại (g_mid 16x · sấy 42x · trần 220x · 1€ 0-lag)")
+                    appendLog("[Cockpit Pro v10] Khôi phục nền bắn thường v8 (9.6x / sấy 26x) + nâng Ống Ngắm 2X/4X Siêu Nhạy (22x→48x) · giữ nguyên tọa độ HUD!")
                     viewModelScope.launch {
                         repository.saveConfig(persisted.config)
                         repository.saveMaxCaps(persisted.maxCaps)
                     }
                     if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
-                        scheduleRootAutoApply(persisted.config, "Hyper v9")
-                        showToast("Đã nâng cấp & nạp Hyper v9 Siêu Nhạy Cực Đại")
+                        scheduleRootAutoApply(persisted.config, "Cockpit Pro v10")
+                        showToast("Đã khôi phục nền v8 & nâng Ống Ngắm 2X/4X Siêu Nhạy")
                     } else {
-                        showToast("Đã tự nâng cấp cấu hình lên Hyper v9 Siêu Nhạy Cực Đại")
+                        showToast("Đã khôi phục nền v8 & mở khóa Ống Ngắm 2X/4X Siêu Nhạy")
                     }
                 }
             }
@@ -186,12 +193,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun applyHyperSensitivityBoost() {
         val cur = _uiState.value.config
-        val boosted = DaemonPresetFactory.applyHyperSensitivityBoost(cur, factor = 1.40f)
+        val boosted = DaemonPresetFactory.applyHyperSensitivityBoost(cur, factor = 1.30f)
         applyConfigWithAutoCaps(
             updated = boosted,
-            logEntry = "[Bơm Siêu Nhạy +40%] g_mid=${TouchCurveEngine.fmt(boosted.gMid)}x · sấy=${TouchCurveEngine.fmt(boosted.sustainUpGain)}x · keo=${TouchCurveEngine.fmt(boosted.downBoostMax)}x · 2X=${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x · macro=${boosted.steadyClimb.speedPxS}px/s",
-            toast = "Đã bơm Siêu Nhạy +40% (g_mid ${TouchCurveEngine.fmt(boosted.gMid)}x · sấy ${TouchCurveEngine.fmt(boosted.sustainUpGain)}x)",
-            rootReason = "Bơm Siêu Nhạy +40%"
+            logEntry = "[Bơm Siêu Nhạy +30%] g_mid=${TouchCurveEngine.fmt(boosted.gMid)}x · sấy=${TouchCurveEngine.fmt(boosted.sustainUpGain)}x · keo=${TouchCurveEngine.fmt(boosted.downBoostMax)}x · 2X=${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x · macro=${boosted.steadyClimb.speedPxS}px/s",
+            toast = "Đã bơm Siêu Nhạy +30% (g_mid ${TouchCurveEngine.fmt(boosted.gMid)}x · 2X ${TouchCurveEngine.fmt(boosted.scopeConfig.baseGain)}x)",
+            rootReason = "Bơm Siêu Nhạy +30%"
         )
     }
 
@@ -253,6 +260,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveCloseRange = cur.closeRange,
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
+            preserveFormulaSelection = cur.formulaSelection,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
@@ -395,6 +403,66 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun updateMasterGlooReflex(pct: Int) {
         applyUnifiedTransform("Đặt keo & Phản xạ 2X -> $pct%") { UnifiedTuningMapper.applyMasterGlooReflex(it, pct) }
+    }
+
+    fun updateMasterScopeUltraLight(pct: Int) {
+        applyUnifiedTransform("Ống Ngắm 2X/4X Siêu Nhạy Toàn Dải -> $pct%") {
+            UnifiedTuningMapper.applyMasterScopeUltraLight(it, pct)
+        }
+    }
+
+    fun selectFormulaDuelOption(duelId: FormulaDuelId, useOptionB: Boolean) {
+        val label: String
+        val updated = _uiState.value.config.let { cfg ->
+            val fs = cfg.formulaSelection
+            when (duelId) {
+                FormulaDuelId.BASE_CURVE -> {
+                    val algo = if (useOptionB) BaseCurveAlgo.NATURAL_JUMP else BaseCurveAlgo.SYNC_TANH
+                    label = "Đấu #01 Nền -> ${algo.label}"
+                    cfg.copy(
+                        mode = EngineMode.CUSTOM,
+                        activeModules = cfg.activeModules + CustomModuleId.SYNC_TANH,
+                        formulaSelection = fs.copy(baseCurveAlgo = algo)
+                    )
+                }
+                FormulaDuelId.F1_BREAK -> {
+                    val algo = if (useOptionB) F1BreakAlgo.LUGRE_DYNAMIC else F1BreakAlgo.STRIBECK_JERK
+                    label = "Đấu #02 Phá ngực F1 -> ${algo.label}"
+                    cfg.copy(
+                        closeRange = cfg.closeRange.copy(enabled = true),
+                        formulaSelection = fs.copy(f1BreakAlgo = algo)
+                    )
+                }
+                FormulaDuelId.SCOPE_OPTICAL -> {
+                    val algo = if (useOptionB) ScopeOpticalAlgo.MONITOR_DIST_178 else ScopeOpticalAlgo.INVERSE_FOV_ROCKET
+                    label = "Đấu #03 Ống ngắm 2X/4X -> ${algo.label}"
+                    cfg.copy(
+                        scopeConfig = cfg.scopeConfig.copy(enabled = true),
+                        formulaSelection = fs.copy(scopeAlgo = algo)
+                    )
+                }
+                FormulaDuelId.SUSTAIN_CONTROL -> {
+                    val algo = if (useOptionB) SustainControlAlgo.SLIDING_MODE_PD else SustainControlAlgo.INVERSE_VELOCITY
+                    label = "Đấu #04 Giữ đầu & Sấy -> ${algo.label}"
+                    cfg.copy(formulaSelection = fs.copy(sustainAlgo = algo))
+                }
+                FormulaDuelId.SIGNAL_FILTER -> {
+                    val algo = if (useOptionB) SignalFilterAlgo.ALPHA_BETA_GAMMA else SignalFilterAlgo.ONE_EURO_ADAPTIVE
+                    label = "Đấu #05 Lọc tín hiệu -> ${algo.label}"
+                    cfg.copy(
+                        mode = EngineMode.CUSTOM,
+                        activeModules = cfg.activeModules + CustomModuleId.EURO_FILTER,
+                        formulaSelection = fs.copy(filterAlgo = algo)
+                    )
+                }
+            }
+        }
+        applyConfigWithAutoCaps(
+            updated = updated,
+            logEntry = "[Đấu A/B] $label",
+            toast = "Đã chọn $label",
+            rootReason = label
+        )
     }
 
     private fun applyUnifiedTransform(logEntry: String, transform: (EngineConfig) -> EngineConfig) {
@@ -645,19 +713,20 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun resetToDefaultBaseline() {
         val cur = _uiState.value.config
         val resetConfig = DaemonPresetFactory.buildConfig(
-            preset = DaemonCombatPreset.STOCK_1357,
+            preset = DaemonCombatPreset.SMG_STEADY_SPRAY,
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
             preserveCloseRange = cur.closeRange,
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
+            preserveFormulaSelection = cur.formulaSelection,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
-        mutateConfig("Reset mặc định chuẩn gốc 13:57 + Keo") { resetConfig }
-        showToast("Đã khôi phục chuẩn gốc 13:57 + Keo mượt")
+        mutateConfig("Khôi phục chuẩn nền bản cũ v8") { resetConfig }
+        showToast("Đã khôi phục chuẩn nền bản cũ v8")
     }
 
     fun openFullScreenCalibrator(open: Boolean, target: CalibrationTarget = _uiState.value.calibrationTarget) {
@@ -964,6 +1033,19 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             integratedScopeOutPx = acc
         }
 
+        // Compute stateful LuGre bristle deflection along real swipe path when B (LuGre) is selected
+        var luGreZ = -1f
+        if (cfg.formulaSelection.f1BreakAlgo == F1BreakAlgo.LUGRE_DYNAMIC && points.size >= 2) {
+            val bristle = LuGreBristleState()
+            for (i in 1 until points.size) {
+                val segUp = ((points[i - 1].normY - points[i].normY) * scaleY).coerceAtLeast(0f)
+                val segDt = ((points[i].timestampMs - points[i - 1].timestampMs).coerceAtLeast(6L)) / 1000f
+                val segV = (segUp / segDt).coerceIn(0f, 3500f)
+                bristle.step(segV, segDt)
+            }
+            luGreZ = bristle.z
+        }
+
         val gainSample = when {
             gateEval.isContinuousGlooReversal -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,
@@ -985,7 +1067,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 deltaUpPx = lastDeltaUpPx,
                 prevDeltaUpPx = prevDeltaUpPx,
                 cumulativeOutUpPx = integratedScopeOutPx,
-                turnRateDeg = turnRateDeg
+                turnRateDeg = turnRateDeg,
+                luGreBristleZ = luGreZ
             )
             gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
                 config = cfg,

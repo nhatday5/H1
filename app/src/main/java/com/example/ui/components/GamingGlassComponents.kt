@@ -33,14 +33,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.CockpitPillSurface
 import com.example.ui.theme.GlassBorderLight
 import com.example.ui.theme.GlassBorderSubtle
+import com.example.ui.theme.HyperViolet
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.TelemetryCyan
+import com.example.ui.theme.TextPrimaryDark
 
 /**
- * Ultra-clean Obsidian Carbon studio backdrop with an architectural micro-dot matrix
- * and whisper-subtle zenith lighting (zero noisy glow blobs, zero decorative photos).
+ * Esports Tactical Cockpit OLED backdrop: pure pitch-black base, subtle precision
+ * telemetry cross-grid, and sharp razor zenith edge lighting (zero decorative photos).
  */
 @Composable
 fun MidnightAmbientBackdrop(
@@ -57,30 +60,43 @@ fun MidnightAmbientBackdrop(
                 val w = size.width
                 val h = size.height
 
-                // Whisper-subtle zenith rim light at top center
+                // Razor-subtle Esports zenith scan light (Cyan left + Hyper Violet right)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentColor.copy(alpha = 0.085f),
-                            accentColor.copy(alpha = 0.025f),
+                            accentColor.copy(alpha = 0.08f),
+                            accentColor.copy(alpha = 0.02f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.5f, -h * 0.04f),
-                        radius = w * 0.95f
+                        center = Offset(w * 0.25f, -h * 0.04f),
+                        radius = w * 0.85f
                     ),
-                    radius = w * 0.95f,
-                    center = Offset(w * 0.5f, -h * 0.04f)
+                    radius = w * 0.85f,
+                    center = Offset(w * 0.25f, -h * 0.04f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            HyperViolet.copy(alpha = 0.055f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.85f, h * 0.06f),
+                        radius = w * 0.7f
+                    ),
+                    radius = w * 0.7f,
+                    center = Offset(w * 0.85f, h * 0.06f)
                 )
 
-                // Precision micro-dot grid (Linear / Teenage Engineering hardware finish)
-                val step = 28.dp.toPx()
-                val dotRadius = 0.8.dp.toPx()
-                val dotColor = Color.White.copy(alpha = 0.04f)
+                // Precision cockpit telemetry crosshair ticks
+                val step = 36.dp.toPx()
+                val arm = 2.dp.toPx()
+                val tickColor = Color.White.copy(alpha = 0.045f)
                 var y = step * 0.5f
                 while (y < h) {
                     var x = step * 0.5f
                     while (x < w) {
-                        drawCircle(color = dotColor, radius = dotRadius, center = Offset(x, y))
+                        drawLine(tickColor, Offset(x - arm, y), Offset(x + arm, y), strokeWidth = 1f)
+                        drawLine(tickColor, Offset(x, y - arm), Offset(x, y + arm), strokeWidth = 1f)
                         x += step
                     }
                     y += step
@@ -91,29 +107,32 @@ fun MidnightAmbientBackdrop(
 }
 
 /**
- * Minimalist Carbon Bento Surface with Liquid Glass 2.0 top-edge specular hairline refraction.
+ * Esports Tactical Cockpit Carbon Panel with razor-sharp 1dp perimeter border
+ * and crisp top-edge specular telemetry highlight.
  */
 @Composable
 fun GamingGlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 14.dp,
     accentBorder: Color? = null,
-    contentPadding: Dp = 16.dp,
+    contentPadding: Dp = 15.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
     val surfaceColor = MaterialTheme.colorScheme.surface
+    val outlineColor = MaterialTheme.colorScheme.outline
     val borderBrush = if (accentBorder != null) {
         Brush.verticalGradient(
             colors = listOf(
-                accentBorder.copy(alpha = 0.42f),
-                GlassBorderSubtle
+                accentBorder.copy(alpha = 0.65f),
+                accentBorder.copy(alpha = 0.22f)
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
                 GlassBorderLight,
+                outlineColor.copy(alpha = 0.85f),
                 GlassBorderSubtle
             )
         )
@@ -126,12 +145,12 @@ fun GamingGlassCard(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        surfaceColor.copy(alpha = 0.96f),
-                        surfaceColor.copy(alpha = 0.88f)
+                        surfaceColor.copy(alpha = 0.98f),
+                        surfaceColor.copy(alpha = 0.94f)
                     )
                 )
             )
-            .border(width = 0.85.dp, brush = borderBrush, shape = shape)
+            .border(width = 1.dp, brush = borderBrush, shape = shape)
     ) {
         Column(
             modifier = Modifier
@@ -144,7 +163,7 @@ fun GamingGlassCard(
 }
 
 /**
- * Pure minimalist hardware signature pill for "by @nhatday05" — zero cartoon raster avatars.
+ * Minimalist Esports hardware signature badge for "by @nhatday05".
  */
 @Composable
 fun CreatorBylinePill(
@@ -155,21 +174,21 @@ fun CreatorBylinePill(
     val primary = MaterialTheme.colorScheme.primary
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = Color(0xFF141722),
+        shape = RoundedCornerShape(8.dp),
+        color = CockpitPillSurface,
         border = BorderStroke(
-            width = 0.85.dp,
+            width = 1.dp,
             brush = Brush.horizontalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.16f),
-                    primary.copy(alpha = 0.35f)
+                    primary.copy(alpha = 0.55f),
+                    HyperViolet.copy(alpha = 0.45f)
                 )
             )
         )
     ) {
         Row(
             modifier = Modifier.padding(
-                horizontal = if (compact) 10.dp else 12.dp,
+                horizontal = if (compact) 9.dp else 12.dp,
                 vertical = if (compact) 4.dp else 6.dp
             ),
             verticalAlignment = Alignment.CenterVertically,
@@ -189,8 +208,8 @@ fun CreatorBylinePill(
                 } else {
                     MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.4.sp)
                 },
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFE6EAF2)
+                fontWeight = FontWeight.Bold,
+                color = TextPrimaryDark
             )
             Icon(
                 imageVector = Icons.Rounded.Verified,

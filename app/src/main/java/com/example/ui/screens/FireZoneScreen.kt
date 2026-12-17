@@ -87,6 +87,7 @@ import com.example.ui.components.FullScreenFireZoneCalibratorDialog
 import com.example.ui.components.ScopeAccentPurple
 import com.example.ui.components.TouchCurveGraphCard
 import com.example.ui.components.TuningSliderCard
+import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusFailRed
 import com.example.ui.theme.StatusPassGreen
@@ -406,7 +407,7 @@ fun FireZoneScreen(
 
         // Turbo Gloo Reversal Card (0-lag Full Torque)
         item(key = "gloo_reversal_card") {
-            val peakGlooGain = (cfg.downBoostMax * gg.glooReversalMult).coerceAtMost(8.00f)
+            val peakGlooGain = (cfg.downBoostMax * gg.glooReversalMult).coerceAtMost(180.00f)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -479,7 +480,7 @@ fun FireZoneScreen(
                             label = "Ngưỡng tụt đỉnh kích hoạt siêu nhạy (gloo_reversal_px)",
                             valueText = "${gg.glooReversalPx.toInt()} px",
                             value = gg.glooReversalPx,
-                            range = 5f..30f,
+                            range = 4f..30f,
                             accent = TelemetryCyan,
                             tag = "slider_gloo_reversal_px",
                             onChange = {
@@ -868,8 +869,8 @@ private fun InteractiveCombatSandboxViewport(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF070B14),
+        shape = RoundedCornerShape(14.dp),
+        color = CockpitWellSurface,
         border = BorderStroke(
             width = 1.5.dp,
             color = if (uiState.sandboxScopeActive) ScopeAccentPurple else TelemetryCyan.copy(alpha = 0.7f)

@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
@@ -49,10 +50,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.TouchCurveEngine
@@ -63,6 +66,7 @@ import com.example.model.DaemonCombatPreset
 import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
+import com.example.model.FormulaDuelId
 import com.example.model.QuickScopeInjectionMode
 import com.example.model.ScopeRangePreset
 import com.example.model.SteadySprayTier
@@ -71,20 +75,25 @@ import com.example.model.WeaponPreset
 import com.example.ui.components.ConflictGuardBanner
 import com.example.ui.components.CreatorBylinePill
 import com.example.ui.components.GamingGlassCard
+import com.example.ui.components.ScopeAccentPurple
+import com.example.ui.theme.CockpitActiveTile
+import com.example.ui.theme.CockpitPillSurface
+import com.example.ui.theme.CockpitWellSurface
+import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassBorderLight
 import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.MonoFontFamily
-import com.example.ui.theme.RecessedWellSurface
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.TelemetryCyan
+import com.example.ui.theme.TextPrimaryDark
 import com.example.viewmodel.TouchSwitchUiState
 
 /**
- * Minimalist Carbon Precision Bento TuneScreen (Zero Decorative Images):
- * - Clean architectural studio top bar ("TouchSwitch" + "by @nhatday05" + tactile Settings button).
- * - Pro Hardware Bento Hero Deck featuring a LIVE real-time acceleration curve sparkline Canvas,
- *   3-column hairline-divided monospace telemetry strip, tactile power toggle, and Root/No-Root pill.
- * - Sleek iOS/Linear recessed 3-segment sub-tab switcher: Cơ bản | Chi tiết | Giải thích.
+ * Esports Tactical Cockpit TuneScreen (Pure OLED Black + Razor-Sharp 1dp Technical Borders):
+ * - Studio Top Bar ("TouchSwitch" + "by @nhatday05" + 48dp Power & Settings buttons).
+ * - Pro Cockpit Hero Deck with LIVE dual-channel curve sparkline (Hipfire v8 Cyan + Scope 2X Violet),
+ *   4-column monospace telemetry strip (NỀN V8 · SẤY 2+ · 2X NGẮM · F1 GẦN), and Root/No-Root track.
+ * - 4-segment sub-tab bar (48dp touch height): Cơ bản | Đấu A/B | Chi tiết | Giải thích.
  */
 @Composable
 fun TuneScreen(
@@ -100,8 +109,10 @@ fun TuneScreen(
     onApplyCloseRangeTier: (CloseRangeTier) -> Unit,
     onUpdateMasterF1CloseHead: (Int) -> Unit,
     onUpdateMasterLiftAndSustain: (Int) -> Unit,
+    onUpdateMasterScopeUltraLight: (Int) -> Unit,
     onUpdateMasterStrafe: (Int) -> Unit,
     onUpdateMasterGlooReflex: (Int) -> Unit,
+    onSelectFormulaDuelOption: (FormulaDuelId, Boolean) -> Unit,
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
     onRefreshRootStatus: () -> Unit,
@@ -143,10 +154,10 @@ fun TuneScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Minimalist Precision Studio Top Bar (Zero Cartoon Avatars)
+        // 1. Esports Cockpit Top Bar (48dp touch targets)
         item(key = "precision_top_bar") {
             PrecisionStudioTopBar(
                 enabled = uiState.config.enabled,
@@ -155,7 +166,7 @@ fun TuneScreen(
             )
         }
 
-        // 2. Live Telemetry & Response Curve Hero Deck (expanded on Cơ bản)
+        // 2. Dual-Channel Live Telemetry Hero Deck (on Cơ bản)
         if (selectedSubTab == TuneSubTab.BASIC) {
             item(key = "precision_hero_deck") {
                 PrecisionHeroDeckCard(
@@ -174,7 +185,7 @@ fun TuneScreen(
             }
         }
 
-        // 3. Recessed Tactile 3-Segment Sub-Tab Switcher
+        // 3. Sharp 4-Segment Cockpit Sub-Tab Switcher (48dp height)
         item(key = "tune_sub_tab_bar") {
             TuneSubTabBar(
                 selected = selectedSubTab,
@@ -182,14 +193,14 @@ fun TuneScreen(
             )
         }
 
-        // 4. Conflict Guard (only shown if there is an actual warning)
+        // 4. Conflict Guard
         if (uiState.conflicts.isNotEmpty() && selectedSubTab != TuneSubTab.GUIDE) {
             item(key = "conflict_guard") {
                 ConflictGuardBanner(conflicts = uiState.conflicts)
             }
         }
 
-        // 5. Active Sub-Tab Content
+        // 5. Active Sub-Tab Content (exhaustive 4-tab when)
         when (selectedSubTab) {
             TuneSubTab.BASIC -> tuneBasicSection(
                 uiState = uiState,
@@ -198,8 +209,11 @@ fun TuneScreen(
                 onApplyHyperBoost = onApplyHyperBoost,
                 onToggleCloseRange = onToggleCloseRange,
                 onApplyCloseRangeTier = onApplyCloseRangeTier,
+                onToggleScopeMode = onToggleScopeMode,
+                onSelectScopeRange = onSelectScopeRange,
                 onUpdateMasterF1CloseHead = onUpdateMasterF1CloseHead,
                 onUpdateMasterLiftAndSustain = onUpdateMasterLiftAndSustain,
+                onUpdateMasterScopeUltraLight = onUpdateMasterScopeUltraLight,
                 onUpdateMasterStrafe = onUpdateMasterStrafe,
                 onUpdateMasterGlooReflex = onUpdateMasterGlooReflex,
                 onToggleFloatingOverlay = onToggleFloatingOverlay,
@@ -213,8 +227,14 @@ fun TuneScreen(
                 onToggleNoRootDragGuide = onToggleNoRootDragGuide,
                 onRefreshAccessibility = onRefreshAccessibility,
                 onJumpToZoneTab = onJumpToZoneTab,
+                onSwitchToDuel = { selectedSubTab = TuneSubTab.DUEL },
                 onSwitchToDetail = { selectedSubTab = TuneSubTab.DETAIL },
                 onSwitchToGuide = openGuideFor
+            )
+
+            TuneSubTab.DUEL -> tuneDuelSection(
+                uiState = uiState,
+                onSelectDuelOption = onSelectFormulaDuelOption
             )
 
             TuneSubTab.DETAIL -> tuneDetailSection(
@@ -257,21 +277,21 @@ fun TuneScreen(
             )
         }
 
-        // 6. Clean Minimalist Footer Signature
+        // 6. Clean Esports Cockpit Footer Signature
         item(key = "creator_footer_signature") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = 6.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 CreatorBylinePill(showAvatar = false, compact = true)
                 Text(
-                    text = "TouchSwitch · Stribeck-Jerk F1 & Hyper v8",
+                    text = "TouchSwitch · Cockpit Pro V10 (Nền v8 + 2X Max + 5 Đấu A/B)",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
                 )
             }
         }
@@ -290,7 +310,7 @@ private fun PrecisionStudioTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -299,7 +319,7 @@ private fun PrecisionStudioTopBar(
                     text = "TouchSwitch",
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = 23.sp,
-                        letterSpacing = (-0.5).sp
+                        letterSpacing = (-0.4).sp
                     ),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -317,10 +337,12 @@ private fun PrecisionStudioTopBar(
                         .background(statusColor)
                 )
                 Text(
-                    text = if (enabled) "ENGINE LIVE · HYPER V8" else "ENGINE STANDBY",
+                    text = if (enabled) "COCKPIT PRO · NỀN V8 + 2X MAX" else "ENGINE STANDBY",
                     fontFamily = MonoFontFamily,
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.9.sp),
-                    color = if (enabled) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+                    color = if (enabled) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -329,17 +351,16 @@ private fun PrecisionStudioTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Compact tactile quick power button (preserves power_icon_button tag)
             IconButton(
                 onClick = onToggleEnabled,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (enabled) StatusPassGreen.copy(alpha = 0.14f) else Color(0xFF141722))
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (enabled) StatusPassGreen.copy(alpha = 0.14f) else CockpitPillSurface)
                     .border(
-                        width = 0.85.dp,
-                        color = if (enabled) StatusPassGreen.copy(alpha = 0.45f) else GlassBorderLight,
-                        shape = CircleShape
+                        width = 1.dp,
+                        color = if (enabled) StatusPassGreen.copy(alpha = 0.55f) else GlassBorderLight,
+                        shape = RoundedCornerShape(10.dp)
                     )
                     .testTag("power_icon_button")
             ) {
@@ -351,14 +372,13 @@ private fun PrecisionStudioTopBar(
                 )
             }
 
-            // Minimalist circular Settings button
             IconButton(
                 onClick = onOpenSettings,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF141722))
-                    .border(0.85.dp, GlassBorderLight, CircleShape)
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CockpitPillSurface)
+                    .border(1.dp, GlassBorderLight, RoundedCornerShape(10.dp))
                     .testTag("open_settings_button")
             ) {
                 Icon(
@@ -373,9 +393,11 @@ private fun PrecisionStudioTopBar(
 }
 
 /**
- * Pro Hardware Bento Hero Deck:
- * Replaces raster images with a crisp LIVE real-time sensitivity curve sparkline,
- * hairline-divided monospace telemetry counters, tactile power pill, and Root/No-Root track.
+ * Esports Cockpit Dual-Channel Hero Deck:
+ * - LIVE Dual-Channel Sparkline Canvas (Hipfire v8 Electric Cyan solid + Scope 2X Hyper Violet dashed)
+ *   with dynamic Y-axis scaling (Bug #3 fix — no 45f clamp!).
+ * - 4-column monospace telemetry strip: NỀN V8 · SẤY 2+ · 2X NGẮM · F1 GẦN.
+ * - Tactile Power Toggle + Root / No-Root Segmented Switch.
  */
 @Composable
 private fun PrecisionHeroDeckCard(
@@ -386,33 +408,49 @@ private fun PrecisionHeroDeckCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val powerBg by animateColorAsState(
-        targetValue = if (config.enabled) primary else Color(0xFF1E2230),
+        targetValue = if (config.enabled) primary else CockpitActiveTile,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "power_bg"
     )
-    val curveSamples = remember(config) {
+
+    val hipSamples = remember(config) {
         val speeds = listOf(180f, 400f, 750f, 1200f, 1800f, 2500f, 3400f, 4500f, 5800f, 7200f)
         speeds.mapIndexed { idx, spd ->
-            val travel = 8f + idx * 14f
-            val elapsed = 12L + idx * 14L
             TouchCurveEngine.sampleGainCurve(
                 config = config,
                 velocityPxS = spd,
-                travelPx = travel,
-                elapsedMs = elapsed,
+                travelPx = 8f + idx * 14f,
+                elapsedMs = 12L + idx * 14L,
                 deltaUpPx = 3.5f,
                 prevDeltaUpPx = 1.0f
-            ).gainY.coerceIn(0.8f, 45f)
+            ).gainY.coerceAtLeast(0.5f)
+        }
+    }
+    val scopeSamples = remember(config) {
+        val travels = listOf(4f, 12f, 22f, 34f, 48f, 62f, 74f, 84f, 92f, 100f)
+        travels.map { px ->
+            TouchCurveEngine.sampleGainCurve(
+                config = config,
+                velocityPxS = 900f,
+                travelPx = px,
+                angleDeg = 0f,
+                isScopeShot = true,
+                deltaUpPx = 4.0f,
+                prevDeltaUpPx = 1.5f
+            ).gainY.coerceAtLeast(0.5f)
         }
     }
 
+    val hipPeak = remember(hipSamples) { hipSamples.maxOrNull() ?: 12f }
+    val scopePeak = remember(scopeSamples) { scopeSamples.maxOrNull() ?: 24f }
+    val dynamicMax = maxOf(hipPeak, scopePeak, 18f) * 1.12f
+
     GamingGlassCard(
         modifier = Modifier.testTag("esports_hero_card"),
-        cornerRadius = 22.dp,
+        cornerRadius = 14.dp,
         accentBorder = if (config.enabled) primary else null,
-        contentPadding = 16.dp
+        contentPadding = 14.dp
     ) {
-        // Header row: Active Preset Name + Tactile Power Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -433,27 +471,29 @@ private fun PrecisionHeroDeckCard(
                 )
                 Text(
                     text = config.daemon.activePreset.label,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            // Crisp tactile power pill (preserves engine_power_toggle tag)
             Surface(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onToggleEnabled)
                     .testTag("engine_power_toggle"),
-                shape = RoundedCornerShape(999.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = powerBg,
                 border = BorderStroke(
-                    width = 0.85.dp,
-                    color = if (config.enabled) Color.White.copy(alpha = 0.24f) else GlassBorderLight
+                    width = 1.dp,
+                    color = if (config.enabled) Color.White.copy(alpha = 0.28f) else GlassBorderLight
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -461,7 +501,7 @@ private fun PrecisionHeroDeckCard(
                         imageVector = Icons.Rounded.PowerSettingsNew,
                         contentDescription = "Bật hoặc tắt công thức",
                         tint = if (config.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = if (config.enabled) "Đang Bật" else "Đang Tắt",
@@ -473,145 +513,147 @@ private fun PrecisionHeroDeckCard(
             }
         }
 
-        // Live Precision Response Curve Sparkline Panel (Zero Raster Art!)
+        // Live Dual-Channel Telemetry Sparkline (Hipfire v8 Cyan + Scope 2X Violet)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(82.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(RecessedWellSurface)
-                .border(0.85.dp, GlassBorderSubtle, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .height(92.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(CockpitWellSurface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
-                val maxVal = (curveSamples.maxOrNull() ?: 12f).coerceAtLeast(10f)
-                val minVal = 0.5f
-
-                // Subtle horizontal reference hairlines
-                val gridColor = Color.White.copy(alpha = 0.055f)
+                val gridColor = Color.White.copy(alpha = 0.06f)
                 for (i in 1..2) {
                     val gy = h * (i / 3f)
-                    drawLine(gridColor, Offset(0f, gy), Offset(w, gy), strokeWidth = 0.8.dp.toPx())
+                    drawLine(gridColor, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
                 }
 
-                // Plot live acceleration curve
-                val linePath = Path()
-                val fillPath = Path()
-                var peakPt = Offset.Zero
-                var peakVal = -1f
-
-                curveSamples.forEachIndexed { idx, value ->
-                    val x = w * (idx.toFloat() / (curveSamples.size - 1).coerceAtLeast(1))
-                    val norm = ((value - minVal) / (maxVal - minVal)).coerceIn(0.05f, 0.96f)
-                    val y = h - norm * h
-                    if (value > peakVal) {
-                        peakVal = value
-                        peakPt = Offset(x, y)
+                fun buildSmoothPath(samples: List<Float>, withFill: Boolean): Pair<Path, Path> {
+                    val line = Path()
+                    val fill = Path()
+                    samples.forEachIndexed { idx, value ->
+                        val x = w * (idx.toFloat() / (samples.size - 1).coerceAtLeast(1))
+                        val norm = (value / dynamicMax).coerceIn(0.04f, 0.96f)
+                        val y = h - norm * h
+                        if (idx == 0) {
+                            line.moveTo(x, y)
+                            if (withFill) {
+                                fill.moveTo(x, h)
+                                fill.lineTo(x, y)
+                            }
+                        } else {
+                            val prevX = w * ((idx - 1).toFloat() / (samples.size - 1).coerceAtLeast(1))
+                            val prevNorm = (samples[idx - 1] / dynamicMax).coerceIn(0.04f, 0.96f)
+                            val prevY = h - prevNorm * h
+                            val midX = (prevX + x) / 2f
+                            line.cubicTo(midX, prevY, midX, y, x, y)
+                            if (withFill) fill.cubicTo(midX, prevY, midX, y, x, y)
+                        }
                     }
-                    if (idx == 0) {
-                        linePath.moveTo(x, y)
-                        fillPath.moveTo(x, h)
-                        fillPath.lineTo(x, y)
-                    } else {
-                        val prevX = w * ((idx - 1).toFloat() / (curveSamples.size - 1).coerceAtLeast(1))
-                        val prevNorm = ((curveSamples[idx - 1] - minVal) / (maxVal - minVal)).coerceIn(0.05f, 0.96f)
-                        val prevY = h - prevNorm * h
-                        val midX = (prevX + x) / 2f
-                        linePath.cubicTo(midX, prevY, midX, y, x, y)
-                        fillPath.cubicTo(midX, prevY, midX, y, x, y)
+                    if (withFill) {
+                        fill.lineTo(w, h)
+                        fill.close()
                     }
+                    return line to fill
                 }
-                fillPath.lineTo(w, h)
-                fillPath.close()
 
-                val curveAccent = if (config.enabled) TelemetryCyan else Color(0xFF64748B)
-                val curveStart = if (config.enabled) primary else Color(0xFF475569)
-
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            curveAccent.copy(alpha = 0.22f),
-                            Color.Transparent
+                // Channel 2: Scope 2X/4X Ultra-Light (Hyper Violet dashed)
+                if (config.scopeConfig.enabled) {
+                    val (scopeLine, scopeFill) = buildSmoothPath(scopeSamples, withFill = true)
+                    drawPath(
+                        path = scopeFill,
+                        brush = Brush.verticalGradient(
+                            listOf(ScopeAccentPurple.copy(alpha = 0.16f), Color.Transparent)
                         )
+                    )
+                    drawPath(
+                        path = scopeLine,
+                        color = if (config.enabled) ScopeAccentPurple else Color(0xFF64748B),
+                        style = Stroke(
+                            width = 2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+                        )
+                    )
+                }
+
+                // Channel 1: Hipfire v8 (Electric Cyan solid)
+                val (hipLine, hipFill) = buildSmoothPath(hipSamples, withFill = true)
+                val hipColor = if (config.enabled) ElectricCyan else Color(0xFF64748B)
+                drawPath(
+                    path = hipFill,
+                    brush = Brush.verticalGradient(
+                        listOf(hipColor.copy(alpha = 0.22f), Color.Transparent)
                     )
                 )
                 drawPath(
-                    path = linePath,
-                    brush = Brush.horizontalGradient(listOf(curveStart, curveAccent)),
-                    style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                // Peak response pinpoint dot
-                drawCircle(
-                    color = curveAccent.copy(alpha = 0.28f),
-                    radius = 7.dp.toPx(),
-                    center = peakPt
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = 2.6.dp.toPx(),
-                    center = peakPt
+                    path = hipLine,
+                    color = hipColor,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
-            // Corner micro-labels
-            Text(
-                text = "ĐƯỜNG CONG PHẢN HỒI LIVE",
-                fontFamily = MonoFontFamily,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.8.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.align(Alignment.TopStart)
-            )
-            Text(
-                text = if (config.closeRange.enabled) "F1 +${config.closeRange.snapKickPx.toInt()}px" else "F1 OFF",
-                fontFamily = MonoFontFamily,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                fontWeight = FontWeight.Bold,
-                color = if (config.closeRange.enabled) TelemetryCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.TopEnd)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopStart),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "LIVE · THƯỜNG ${TouchCurveEngine.fmt(hipPeak, 0)}x",
+                    fontFamily = MonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = ElectricCyan
+                )
+                Text(
+                    text = if (config.scopeConfig.enabled) "2X/4X ${TouchCurveEngine.fmt(scopePeak, 0)}x" else "2X OFF",
+                    fontFamily = MonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = if (config.scopeConfig.enabled) ScopeAccentPurple else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
-        // Hairline-divided 3-Column Telemetry Bento Strip
+        // Hairline-divided 4-Column Cockpit Telemetry Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF151824))
-                .border(0.85.dp, GlassBorderSubtle, RoundedCornerShape(14.dp))
-                .padding(vertical = 11.dp),
+                .clip(RoundedCornerShape(10.dp))
+                .background(CockpitWellSurface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             HeroMetricCell(
-                label = "NỀN G_MID",
-                value = "${TouchCurveEngine.fmt(config.gMid)}x",
-                valueColor = MaterialTheme.colorScheme.onSurface,
+                label = "NỀN V8",
+                value = "${TouchCurveEngine.fmt(config.gMid, 1)}x",
+                valueColor = TextPrimaryDark,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(28.dp)
-                    .background(Color.White.copy(alpha = 0.08f))
-            )
+            MetricDivider()
             HeroMetricCell(
-                label = "SẤY VIÊN 2+",
-                value = "${TouchCurveEngine.fmt(config.sustainUpGain)}x",
+                label = "SẤY 2+",
+                value = "${TouchCurveEngine.fmt(config.sustainUpGain, 0)}x",
                 valueColor = StatusPassGreen,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(28.dp)
-                    .background(Color.White.copy(alpha = 0.08f))
-            )
+            MetricDivider()
             HeroMetricCell(
-                label = "GIẬT F1 GẦN",
-                value = if (config.closeRange.enabled) "${TouchCurveEngine.fmt(config.closeRange.f1JerkBoost)}x" else "OFF",
+                label = "2X NGẮM",
+                value = if (config.scopeConfig.enabled) "${TouchCurveEngine.fmt(config.scopeConfig.baseGain, 0)}x" else "OFF",
+                valueColor = if (config.scopeConfig.enabled) ScopeAccentPurple else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            MetricDivider()
+            HeroMetricCell(
+                label = "F1 GẦN",
+                value = if (config.closeRange.enabled) "${TouchCurveEngine.fmt(config.closeRange.boostMult, 2)}x" else "OFF",
                 valueColor = if (config.closeRange.enabled) TelemetryCyan else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
             )
@@ -626,6 +668,16 @@ private fun PrecisionHeroDeckCard(
 }
 
 @Composable
+private fun MetricDivider() {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(28.dp)
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+    )
+}
+
+@Composable
 private fun HeroMetricCell(
     label: String,
     value: String,
@@ -633,22 +685,24 @@ private fun HeroMetricCell(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 6.dp),
+        modifier = modifier.padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Text(
             text = label,
             fontFamily = MonoFontFamily,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.7.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
         )
         Text(
             text = value,
             fontFamily = MonoFontFamily,
-            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
             fontWeight = FontWeight.Bold,
-            color = valueColor
+            color = valueColor,
+            maxLines = 1
         )
     }
 }
@@ -661,10 +715,10 @@ private fun ExecutionModeSegmentedTrack(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(13.dp))
-            .background(RecessedWellSurface)
-            .border(0.85.dp, GlassBorderSubtle, RoundedCornerShape(13.dp))
-            .padding(4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(CockpitWellSurface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            .padding(3.dp)
             .testTag("execution_mode_switcher")
     ) {
         Row(
@@ -677,13 +731,13 @@ private fun ExecutionModeSegmentedTrack(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) Color(0xFF1A1E2B) else Color.Transparent)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) CockpitActiveTile else Color.Transparent)
                         .border(
-                            width = if (selected) 0.85.dp else 0.dp,
-                            color = if (selected) accent.copy(alpha = 0.45f) else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp)
+                            width = if (selected) 1.dp else 0.dp,
+                            color = if (selected) accent.copy(alpha = 0.60f) else Color.Transparent,
+                            shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelectExecutionMode(mode) }
                         .testTag("exec_mode_${mode.key}"),
@@ -697,13 +751,13 @@ private fun ExecutionModeSegmentedTrack(
                             imageVector = if (mode == DeviceExecutionMode.ROOT) Icons.Rounded.Terminal else Icons.Rounded.Smartphone,
                             contentDescription = null,
                             tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = mode.label,
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (selected) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -721,59 +775,57 @@ private fun TuneSubTabBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(RecessedWellSurface)
-            .border(0.85.dp, GlassBorderLight, RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(CockpitWellSurface)
+            .border(1.dp, GlassBorderLight, RoundedCornerShape(12.dp))
             .padding(4.dp)
             .testTag("tune_subtab_bar")
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             TuneSubTab.entries.forEach { tab ->
                 val isSel = tab == selected
+                val tabAccent = if (tab == TuneSubTab.DUEL) ScopeAccentPurple else primary
                 val icon = when (tab) {
                     TuneSubTab.BASIC -> Icons.Rounded.AutoAwesome
+                    TuneSubTab.DUEL -> Icons.Rounded.CompareArrows
                     TuneSubTab.DETAIL -> Icons.Rounded.Tune
                     TuneSubTab.GUIDE -> Icons.Rounded.MenuBook
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(if (isSel) Color(0xFF1B1F2E) else Color.Transparent)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isSel) CockpitActiveTile else Color.Transparent)
                         .border(
-                            width = if (isSel) 0.85.dp else 0.dp,
-                            brush = if (isSel) {
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
-                                )
-                            } else {
-                                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                            },
-                            shape = RoundedCornerShape(11.dp)
+                            width = if (isSel) 1.dp else 0.dp,
+                            color = if (isSel) tabAccent.copy(alpha = 0.65f) else Color.Transparent,
+                            shape = RoundedCornerShape(8.dp)
                         )
                         .clickable { onSelect(tab) }
                         .testTag("tune_subtab_${tab.key}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (isSel) primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            tint = if (isSel) tabAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSel) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

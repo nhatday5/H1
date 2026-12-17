@@ -4,10 +4,6 @@ import kotlin.math.roundToInt
 
 /**
  * Execution mode selected by the user (or auto-suggested when Root is unavailable).
- * - ROOT: Full KernelSU/Magisk integration (`98-auto-dpi.sh` 59-key daemon + low-level evdev/IInputManager macro).
- * - NO_ROOT: Maximum capabilities on stock unrooted Android (AccessibilityService gesture macro,
- *   Floating Crosshair + Drag-Pace Guide overlay, live Free Fire in-game sensitivity & DPI advisor,
- *   No-Root ADB/Shizuku commands, and Interactive Drag Sandbox).
  */
 enum class DeviceExecutionMode(
     val key: String,
@@ -31,6 +27,7 @@ enum class DeviceExecutionMode(
 
 enum class TuneSubTab(val key: String, val label: String) {
     BASIC("basic", "Cơ bản"),
+    DUEL("duel", "Đấu A/B"),
     DETAIL("detail", "Chi tiết"),
     GUIDE("guide", "Giải thích")
 }
@@ -49,70 +46,79 @@ data class NoRootToolkitConfig(
 )
 
 /**
- * Snapshot of the 4 strictly orthogonal Smart Master Sliders derived from the active EngineConfig.
- * Each slider owns a disjoint set of coupled sub-formulas (ZERO parameter collision between sliders),
- * so users only need to drag 1–4 sliders in "Cơ bản" and all underlying formulas stay mathematically balanced.
+ * Snapshot of the 5 strictly orthogonal Smart Master Sliders derived from the active EngineConfig.
+ * Each slider owns a 100% DISJOINT set of sub-formulas (ZERO parameter collision between sliders):
+ *  1. f1CloseHeadPct   -> Close-Range F1 & break_boost/lead_gain (Hipfire only)
+ *  2. liftAndSustainPct-> Hipfire v8 g_mid, cushion, brake, sustain, Macro 100Hz (Hipfire only)
+ *  3. strafeTrackPct   -> Hipfire Strafe X, J-Drag, cone_power (Hipfire only)
+ *  4. glooReflexPct    -> Gloo Reversal, cam_gain_high, Filter 1€/α-β-γ, Quick-Scope timing
+ *  5. scopeUltraLightPct -> ALL Scope 2X/4X Ultra-Light Full-Range parameters (100% isolated from Hipfire!)
  */
 data class MasterControlsSnapshot(
     val f1CloseHeadPct: Int,
     val liftAndSustainPct: Int,
     val strafeTrackPct: Int,
-    val glooReflexPct: Int
+    val glooReflexPct: Int,
+    val scopeUltraLightPct: Int
 )
 
 object UnifiedTuningMapper {
 
     fun snapshot(cfg: EngineConfig): MasterControlsSnapshot {
-        // 1. Thanh 1 · Bật Đầu Viên 1 & Tầm Gần (Stribeck-Jerk F1 + Phá ngực)
+        // 1. Thanh 1 · Bật Đầu Viên 1 & Tầm Gần (v8 baseline centered ~45-55%)
         val f1CloseHead = if (!cfg.closeRange.enabled) {
             0
         } else {
-            val boostNorm = ((cfg.closeRange.boostMult - 1.60f) / (6.50f - 1.60f)).coerceIn(0f, 1f)
-            val jerkNorm = ((cfg.closeRange.f1JerkBoost - 1.25f) / (5.00f - 1.25f)).coerceIn(0f, 1f)
+            val boostNorm = ((cfg.closeRange.boostMult - 1.35f) / (4.40f - 1.35f)).coerceIn(0f, 1f)
+            val jerkNorm = ((cfg.closeRange.f1JerkBoost - 1.15f) / (3.30f - 1.15f)).coerceIn(0f, 1f)
             ((boostNorm * 0.55f + jerkNorm * 0.45f) * 100f).roundToInt().coerceIn(0, 100)
         }
 
-        // 2. Thanh 2 · Độ Nhạy Kéo Tổng & Sấy Viên 2–15
-        val gMidNorm = ((cfg.gMid - 6.00f) / (42.00f - 6.00f)).coerceIn(0f, 1f)
-        val sustainNorm = ((cfg.sustainUpGain - 16.00f) / (95.00f - 16.00f)).coerceIn(0f, 1f)
+        // 2. Thanh 2 · Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (v8 baseline: g_mid 9.6x, sustain 26x)
+        val gMidNorm = ((cfg.gMid - 4.50f) / (26.00f - 4.50f)).coerceIn(0f, 1f)
+        val sustainNorm = ((cfg.sustainUpGain - 10.00f) / (60.00f - 10.00f)).coerceIn(0f, 1f)
         val liftAndSustain = ((gMidNorm * 0.50f + sustainNorm * 0.50f) * 100f).roundToInt().coerceIn(0, 100)
 
-        // 3. Thanh 3 · Bám Địch Chạy Ngang & Kéo Chéo
-        val strafe = ((cfg.strafeXBoost - 2.40f) / (12.00f - 2.40f) * 100f).roundToInt().coerceIn(0, 100)
+        // 3. Thanh 3 · Bám Địch Chạy Ngang & Móc Chữ J (Hipfire only)
+        val strafe = ((cfg.strafeXBoost - 2.00f) / (8.50f - 2.00f) * 100f).roundToInt().coerceIn(0, 100)
 
-        // 4. Thanh 4 · Đặt Keo Ngược & Phản Xạ 2X
-        val gloo = ((cfg.downBoostMax - 15.00f) / (85.00f - 15.00f) * 100f).roundToInt().coerceIn(0, 100)
+        // 4. Thanh 4 · Đặt Keo Ngược & Phản Xạ + Lọc Rung
+        val gloo = ((cfg.downBoostMax - 12.00f) / (56.00f - 12.00f) * 100f).roundToInt().coerceIn(0, 100)
+
+        // 5. Thanh 5 · Ống Ngắm 2X/4X Siêu Nhạy Toàn Dải (100% độc lập khỏi Bắn thường!)
+        val scBaseNorm = ((cfg.scopeConfig.baseGain - 10.00f) / (42.00f - 10.00f)).coerceIn(0f, 1f)
+        val scAfterNorm = ((cfg.scopeConfig.afterCap - 18.00f) / (90.00f - 18.00f)).coerceIn(0f, 1f)
+        val scopePct = ((scBaseNorm * 0.55f + scAfterNorm * 0.45f) * 100f).roundToInt().coerceIn(0, 100)
 
         return MasterControlsSnapshot(
             f1CloseHeadPct = f1CloseHead,
             liftAndSustainPct = liftAndSustain,
             strafeTrackPct = strafe,
-            glooReflexPct = gloo
+            glooReflexPct = gloo,
+            scopeUltraLightPct = scopePct
         )
     }
 
     /**
-     * Thanh 1: Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Stribeck-Jerk F1 · Hyper v9 Extreme).
-     * Disjoint ownership: closeRange.*, breakBoost, daemon.{breakPx, leadGain, leadMax, kSlope, velLowPx},
-     * scopeConfig.{stictionKickPx, derivKick}.
+     * Thanh 1: Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Chuẩn v8).
+     * Disjoint ownership: closeRange.*, breakBoost, daemon.{breakPx, leadGain, leadMax, kSlope, velLowPx}.
+     * ZERO overlap with scopeConfig.*!
      */
     fun applyMasterF1CloseHead(cfg: EngineConfig, pct: Int): EngineConfig {
         val clamped = pct.coerceIn(0, 100)
         val t = clamped / 100f
-        val newBoost = round2(1.60f + t * 4.90f)                      // 1.60 -> 6.50
-        val newF1Jerk = round2(1.25f + t * 3.75f)                     // 1.25 -> 5.00
-        val newSnapKick = (24f + t * 156f).roundToInt().toFloat()     // 24 -> 180 px
-        val newPunchPx = (52f + t * 72f).roundToInt().toFloat()       // 52 -> 124 px
-        val newVelMin = (280f - t * 180f).roundToInt().toFloat()      // 280 -> 100 px/s
-        val newSettleDamp = round2(0.94f - t * 0.06f)                 // 0.94 -> 0.88 (minimal drag braking)
-        val newBreakBoost = round2(1.50f + t * 6.50f)                 // 1.50 -> 8.00
-        val newBreakPx = (42f + t * 34f).roundToInt().toFloat()       // 42 -> 76 px
-        val newLeadGain = round2(1.50f + t * 5.50f)                   // 1.50 -> 7.00
-        val newLeadMax = round2(1.20f + t * 3.30f)                    // 1.20 -> 4.50 (true multiplier)
-        val newKSlope = round2(1.80f + t * 2.40f)                     // 1.80 -> 4.20 (steeper snap)
-        val newVelLow = (12f - t * 10f).roundToInt().toFloat()        // 12 -> 2 px (instant lock)
-        val newScopeKick = (90f + t * 190f).roundToInt().toFloat()    // 90 -> 280 px
-        val newScopeDeriv = round2(0.70f + t * 2.10f)                 // 0.70 -> 2.80
+        val newBoost = round2(1.35f + t * 3.05f)                      // 1.35 -> 4.40 (v8 ~2.25)
+        val newF1Jerk = round2(1.15f + t * 2.15f)                     // 1.15 -> 3.30 (v8 ~1.58)
+        val newSnapKick = (16f + t * 114f).roundToInt().toFloat()     // 16 -> 130 px (v8 ~44)
+        val newPunchPx = (48f + t * 56f).roundToInt().toFloat()       // 48 -> 104 px (v8 ~68)
+        val newVelMin = (320f - t * 185f).roundToInt().toFloat()      // 320 -> 135 px/s (v8 ~240)
+        val newSettleDamp = round2(0.94f - t * 0.07f)                 // 0.94 -> 0.87
+        val newBreakBoost = round2(1.10f + t * 3.90f)                 // 1.10 -> 5.00 (v8 ~1.85)
+        val newBreakPx = (40f + t * 32f).roundToInt().toFloat()       // 40 -> 72 px (v8 ~50)
+        val newLeadGain = round2(1.20f + t * 3.80f)                   // 1.20 -> 5.00 (v8 ~2.20)
+        val newLeadMax = round2(1.10f + t * 2.40f)                    // 1.10 -> 3.50 (v8 ~1.80)
+        val newKSlope = round2(1.65f + t * 1.85f)                     // 1.65 -> 3.50 (v8 ~2.15)
+        val newVelLow = (12f - t * 10f).roundToInt().toFloat()        // 12 -> 2 px (v8 ~6)
 
         return cfg.copy(
             breakBoost = newBreakBoost,
@@ -126,10 +132,6 @@ object UnifiedTuningMapper {
                 settleDamp = newSettleDamp,
                 scopeBypass = true
             ),
-            scopeConfig = cfg.scopeConfig.copy(
-                stictionKickPx = newScopeKick,
-                derivKick = newScopeDeriv
-            ),
             daemon = cfg.daemon.copy(
                 breakPx = newBreakPx,
                 leadGain = newLeadGain,
@@ -141,31 +143,29 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 2: Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (RawAccel + Bù Lực Nghịch Đảo + Macro 100Hz · Hyper v9 Extreme).
+     * Thanh 2: Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (Chuẩn bản cũ v8).
      * Disjoint ownership: gMid, brakeGain, sustainUpGain, syncSpeed, syncMotivity, driveCapMax,
      * daemon.{gainYBase, cushionGain, brakeRatio, brakeMinOutPx, sustainUpClamp, sustainDelayS,
-     * sustainDownDamp, velHighPx, gainYMax, optDriveCap}, scopeConfig.{baseGain, afterCap},
-     * steadyClimb.{speedPxS, durationMs, delayMs, decelTriggerPxS}.
+     * sustainDownDamp, velHighPx, gainYMax, optDriveCap}, steadyClimb.{speedPxS, durationMs, delayMs, decelTriggerPxS}.
+     * ZERO overlap with scopeConfig.*!
      */
     fun applyMasterLiftAndSustain(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newGMid = round2(6.00f + t * 36.00f)                       // 6.00 -> 42.00
-        val newCushion = round2(12.00f + t * 60.00f)                   // 12.00 -> 72.00
-        val newBrakeGain = round2(12.00f + t * 56.00f)                 // 12.00 -> 68.00
-        val newBrakeMinOut = (600f + t * 1600f).roundToInt().toFloat() // 600 -> 2200 px
-        val newSustainUp = round2(16.00f + t * 79.00f)                 // 16.00 -> 95.00
+        val newGMid = round2(4.50f + t * 21.50f)                       // 4.50 -> 26.00 (v8 ~9.60)
+        val newCushion = round2(8.00f + t * 42.00f)                    // 8.00 -> 50.00 (v8 ~18.50)
+        val newBrakeGain = round2(8.00f + t * 38.00f)                  // 8.00 -> 46.00 (v8 ~17.50)
+        val newBrakeMinOut = (560f + t * 1340f).roundToInt().toFloat() // 560 -> 1900 px
+        val newSustainUp = round2(10.00f + t * 50.00f)                 // 10.00 -> 60.00 (v8 ~26.00)
         val newSustainDelay = round2(0.05f - t * 0.04f)                // 0.05s -> 0.01s
-        val newDownDamp = round2(0.42f - t * 0.18f)                    // 0.42 -> 0.24
-        val newVMid = (120f - t * 100f).roundToInt().toFloat()         // 120 -> 20 px/s
-        val newVelHigh = (260f - t * 195f).roundToInt().toFloat()      // 260 -> 65 px/s
-        val newMotivity = round2(1.80f + t * 3.70f)                    // 1.80 -> 5.50
-        val newGainYMax = round2(30.00f + t * 110.00f)                 // 30.00 -> 140.00
-        val newDriveCap = round2((newGainYMax + 10.00f).coerceAtMost(220.00f))
-        val newScopeBase = round2(5.50f + t * 22.50f)                  // 5.50 -> 28.00
-        val newScopeAfterCap = round2(8.00f + t * 40.00f)              // 8.00 -> 48.00
-        val newMacroSpeed = (900 + (t * 3900f).roundToInt()).coerceIn(900, 4800)
-        val newMacroDuration = (950 + (t * 1050f).roundToInt()).coerceIn(950, 2000)
-        val newMacroDelay = (40 - (t * 25f).roundToInt()).coerceIn(15, 40)
+        val newDownDamp = round2(0.42f - t * 0.16f)                    // 0.42 -> 0.26
+        val newVMid = (125f - t * 95f).roundToInt().toFloat()          // 125 -> 30 px/s (v8 ~65)
+        val newVelHigh = (240f - t * 155f).roundToInt().toFloat()      // 240 -> 85 px/s (v8 ~140)
+        val newMotivity = round2(1.70f + t * 2.50f)                    // 1.70 -> 4.20 (v8 ~2.40)
+        val newGainYMax = round2(24.00f + t * 86.00f)                  // 24.00 -> 110.00 (v8 ~48)
+        val newDriveCap = round2((newGainYMax + 6.00f).coerceAtMost(200.00f))
+        val newMacroSpeed = (800 + (t * 2400f).roundToInt()).coerceIn(800, 3200)
+        val newMacroDuration = (900 + (t * 900f).roundToInt()).coerceIn(900, 1800)
+        val newMacroDelay = (40 - (t * 24f).roundToInt()).coerceIn(16, 40)
 
         return cfg.copy(
             gMid = newGMid,
@@ -174,10 +174,6 @@ object UnifiedTuningMapper {
             syncSpeed = newVMid,
             syncMotivity = newMotivity,
             driveCapMax = newDriveCap,
-            scopeConfig = cfg.scopeConfig.copy(
-                baseGain = newScopeBase,
-                afterCap = newScopeAfterCap
-            ),
             steadyClimb = cfg.steadyClimb.copy(
                 speedPxS = newMacroSpeed,
                 durationMs = newMacroDuration,
@@ -186,7 +182,7 @@ object UnifiedTuningMapper {
             ),
             daemon = cfg.daemon.copy(
                 optDriveCap = false,
-                gainYBase = round2(newGMid + 1.00f),
+                gainYBase = round2(newGMid + 0.60f),
                 cushionGain = newCushion,
                 brakeRatio = 1.00f,
                 brakeMinOutPx = newBrakeMinOut,
@@ -200,29 +196,24 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 3: Bám Địch Chạy Ngang & Kéo Chéo (Strafe + J-Drag + 2X Moving Track · Hyper v9 Extreme).
+     * Thanh 3: Bám Địch Chạy Ngang & Móc Chữ J (Chuẩn v8 · Hipfire only).
      * Disjoint ownership: strafeMode, strafeXBoost, jdragValleyBoost,
-     * daemon.{sustainXGain, gainX, conePower, jUnhookPx}, scopeConfig.{movingTrackX, diagYComp}.
+     * daemon.{sustainXGain, gainX, conePower, jUnhookPx}.
+     * ZERO overlap with scopeConfig.*!
      */
     fun applyMasterStrafe(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newStrafeX = round2(2.40f + t * 9.60f)                    // 2.40 -> 12.00
-        val newSustainX = round2(2.60f + t * 9.90f)                   // 2.60 -> 12.50
-        val newGainX = round2(2.00f + t * 6.50f)                      // 2.00 -> 8.50
-        val newConePower = round2(0.45f - t * 0.40f)                  // 0.45 -> 0.05
-        val newJValley = round2(1.30f + t * 2.50f)                    // 1.30 -> 3.80
-        val newJUnhook = (14f - t * 9f).roundToInt().toFloat()        // 14 -> 5 px
-        val newScopeMovingX = round2(1.40f + t * 2.80f)               // 1.40 -> 4.20
-        val newScopeDiagY = round2(0.45f + t * 0.53f)                 // 0.45 -> 0.98
+        val newStrafeX = round2(2.00f + t * 6.50f)                     // 2.00 -> 8.50 (v8 ~3.80)
+        val newSustainX = round2(2.20f + t * 7.00f)                    // 2.20 -> 9.20 (v8 ~4.00)
+        val newGainX = round2(1.80f + t * 4.70f)                       // 1.80 -> 6.50 (v8 ~3.00)
+        val newConePower = round2(0.45f - t * 0.40f)                   // 0.45 -> 0.05 (v8 ~0.14)
+        val newJValley = round2(1.25f + t * 1.95f)                     // 1.25 -> 3.20 (v8 ~1.65)
+        val newJUnhook = (14f - t * 9f).roundToInt().toFloat()         // 14 -> 5 px (v8 ~9)
 
         return cfg.copy(
             strafeMode = pct >= 15,
             strafeXBoost = newStrafeX,
             jdragValleyBoost = newJValley,
-            scopeConfig = cfg.scopeConfig.copy(
-                movingTrackX = newScopeMovingX,
-                diagYComp = newScopeDiagY
-            ),
             daemon = cfg.daemon.copy(
                 gainX = newGainX,
                 sustainXGain = newSustainX,
@@ -233,20 +224,20 @@ object UnifiedTuningMapper {
     }
 
     /**
-     * Thanh 4: Đặt Keo Ngược Siêu Tốc & Phản Xạ Bật Ngắm 2X + Lọc Rung 1€ Không Trễ (Hyper v9 Extreme).
+     * Thanh 4: Đặt Keo Ngược Siêu Tốc & Phản Xạ Bật Ngắm + Lọc Rung 1€ / α-β-γ.
      * Disjoint ownership: downBoostMax, camGainHigh, euroMinCutoff, euroBeta,
      * daemon.{gainYDown, sustainEscapePx}, gestureGate.{glooDownBypass, glooReversalEnabled, glooReversalMult},
      * quickScope.{triggerDelayMs, tapHoldMs}.
      */
     fun applyMasterGlooReflex(cfg: EngineConfig, pct: Int): EngineConfig {
         val t = pct.coerceIn(0, 100) / 100f
-        val newDownBoost = round2(15.00f + t * 70.00f)                // 15.00 -> 85.00
-        val newGainYDown = round2(10.00f + t * 50.00f)                // 10.00 -> 60.00
-        val newRevMult = round2(3.00f + t * 9.00f)                    // 3.00 -> 12.00
-        val newEscapePx = (14f - t * 8f).roundToInt().toFloat()       // 14 -> 6 px
-        val newCamHigh = round2(2.00f + t * 5.50f)                    // 2.00 -> 7.50
-        val newEuroCutoff = round2(10.0f + t * 26.0f)                 // 10.0 -> 36.0 Hz (ZERO-LAG!)
-        val newEuroBeta = round2(0.55f + t * 2.25f)                   // 0.55 -> 2.80 (INSTANT SNAP!)
+        val newDownBoost = round2(12.00f + t * 44.00f)                 // 12.00 -> 56.00 (v8 ~24.00)
+        val newGainYDown = round2(8.00f + t * 32.00f)                  // 8.00 -> 40.00 (v8 ~15.50)
+        val newRevMult = round2(2.40f + t * 7.10f)                     // 2.40 -> 9.50 (v8 ~4.20)
+        val newEscapePx = (14f - t * 8f).roundToInt().toFloat()        // 14 -> 6 px (v8 ~10)
+        val newCamHigh = round2(1.80f + t * 4.20f)                     // 1.80 -> 6.00 (v8 ~2.60)
+        val newEuroCutoff = round2(6.5f + t * 25.5f)                   // 6.5 -> 32.0 Hz (higher = lower lag!)
+        val newEuroBeta = round2(0.20f + t * 2.20f)                    // 0.20 -> 2.40
         val newQsDelay = (10 - (t * 10f).roundToInt()).coerceIn(0, 10)
         val newQsHold = (32 - (t * 8f).roundToInt()).coerceIn(24, 32)
 
@@ -267,6 +258,38 @@ object UnifiedTuningMapper {
             daemon = cfg.daemon.copy(
                 gainYDown = newGainYDown,
                 sustainEscapePx = newEscapePx
+            )
+        )
+    }
+
+    /**
+     * Thanh 5 (ĐỘC LẬP 100%): Ống Ngắm 2X / 4X Siêu Nhạy Toàn Dải.
+     * Disjoint ownership: scopeConfig.{baseGain, breakBoost, stictionKickPx, headBrake,
+     * afterCap, movingTrackX, diagYComp, derivKick}.
+     * Dragging Slider #5 NEVER alters a single Hipfire parameter!
+     */
+    fun applyMasterScopeUltraLight(cfg: EngineConfig, pct: Int): EngineConfig {
+        val t = pct.coerceIn(0, 100) / 100f
+        val newBaseGain = round2(10.00f + t * 32.00f)                  // 10.0 -> 42.0x (default ~22x)
+        val newBreakBoost = round2(2.40f + t * 7.60f)                  // 2.40 -> 10.0x (default ~5.4x)
+        val newStictionKick = (100f + t * 320f).roundToInt().toFloat() // 100 -> 420px (default ~260px)
+        val newHeadBrake = round2(1.30f + t * 2.50f)                   // 1.30 -> 3.80x (default ~2.25x)
+        val newAfterCap = round2(18.00f + t * 72.00f)                  // 18.0 -> 90.0x (default ~48x)
+        val newMovingX = round2(1.60f + t * 4.90f)                     // 1.60 -> 6.50x (default ~3.6x)
+        val newDiagYComp = round2(0.60f + t * 0.40f)                   // 0.60 -> 1.00 (default ~0.90)
+        val newDerivKick = round2(0.90f + t * 3.10f)                   // 0.90 -> 4.00 (default ~2.10)
+
+        return cfg.copy(
+            scopeConfig = cfg.scopeConfig.copy(
+                enabled = true,
+                baseGain = newBaseGain,
+                breakBoost = newBreakBoost,
+                stictionKickPx = newStictionKick,
+                headBrake = newHeadBrake,
+                afterCap = newAfterCap,
+                movingTrackX = newMovingX,
+                diagYComp = newDiagYComp,
+                derivKick = newDerivKick
             )
         )
     }
@@ -296,23 +319,22 @@ object NoRootSensitivityAdvisor {
     fun compute(cfg: EngineConfig): NoRootSensitivityRecommendation {
         val m = UnifiedTuningMapper.snapshot(cfg)
         // Free Fire OB44+ uses 0..200 sensitivity scale!
-        val general = (158 + (m.liftAndSustainPct * 0.24f) + (m.f1CloseHeadPct * 0.16f)).roundToInt().coerceIn(145, 200)
-        val redDot = (154 + (m.f1CloseHeadPct * 0.22f) + (m.liftAndSustainPct * 0.22f)).roundToInt().coerceIn(140, 200)
-        val scope2x = (148 + (m.liftAndSustainPct * 0.30f) + (m.strafeTrackPct * 0.16f)).roundToInt().coerceIn(135, 200)
-        val scope4x = (138 + (m.liftAndSustainPct * 0.28f) + (m.strafeTrackPct * 0.14f)).roundToInt().coerceIn(125, 195)
-        val sniper = (85 + (m.strafeTrackPct * 0.30f)).roundToInt().coerceIn(75, 130)
+        val general = (158 + (m.liftAndSustainPct * 0.24f) + (m.f1CloseHeadPct * 0.14f)).roundToInt().coerceIn(145, 200)
+        val redDot = (154 + (m.f1CloseHeadPct * 0.22f) + (m.liftAndSustainPct * 0.20f)).roundToInt().coerceIn(140, 200)
+        // Scope 2X & 4X now directly driven by dedicated Master Slider #5!
+        val scope2x = (162 + (m.scopeUltraLightPct * 0.36f)).roundToInt().coerceIn(155, 200)
+        val scope4x = (154 + (m.scopeUltraLightPct * 0.42f)).roundToInt().coerceIn(148, 200)
+        val sniper = (92 + (m.scopeUltraLightPct * 0.28f) + (m.strafeTrackPct * 0.14f)).roundToInt().coerceIn(80, 145)
         val freeLook = (120 + (m.glooReflexPct * 0.50f)).roundToInt().coerceIn(110, 180)
 
-        // Smaller fire button = faster vertical drag ratio for close-range Bullet #1 headshots
-        val fireButtonPct = (56 - (m.f1CloseHeadPct * 0.08f) - (m.liftAndSustainPct * 0.08f)).roundToInt().coerceIn(40, 58)
-        // Safe Android Developer Options "Smallest width" (dp) for stock non-root phones
-        val smallestWidthDp = (460 + (m.liftAndSustainPct * 0.9f) + (m.f1CloseHeadPct * 0.5f)).roundToInt().coerceIn(440, 600)
+        val fireButtonPct = (56 - (m.f1CloseHeadPct * 0.08f) - (m.liftAndSustainPct * 0.07f)).roundToInt().coerceIn(40, 58)
+        val smallestWidthDp = (460 + (m.liftAndSustainPct * 0.85f) + (m.scopeUltraLightPct * 0.45f)).roundToInt().coerceIn(440, 600)
 
         val tip = when (cfg.daemon.activePreset) {
             DaemonCombatPreset.SMG_STEADY_SPRAY ->
-                "Vào game đặt Nút Bắn $fireButtonPct%, hất dứt khoát ngay khung hình đầu khi áp sát để Viên 1 thoát ngực, rồi giữ tay kéo đều suốt băng đạn MP40/UMP."
+                "Chuẩn v8: đặt Nút Bắn $fireButtonPct%, hất dứt khoát ngay khung hình đầu để Viên 1 tách ngực, giữ tay kéo đều suốt băng MP40/UMP."
             DaemonCombatPreset.SCOPE_2X_4X ->
-                "Bật dịch vụ Trợ năng Không Root để dùng nút nổi 2X nhanh, đặt Ống ngắm 2X = $scope2x để nhịp đầu thoát ngực nhẹ."
+                "Ống Ngắm Siêu Nhẹ: đặt Ống ngắm 2X = $scope2x · 4X = $scope4x trong game để bật ống lên kéo nhẹ tênh toàn dải."
             DaemonCombatPreset.SHOTGUN_JDRAG ->
                 "Đặt Nút Bắn $fireButtonPct%, vuốt nhẹ chữ J hướng theo chiều địch chạy để viên M1887 ăn ngay đầu ở cự ly gần."
             else ->
@@ -373,113 +395,95 @@ object FormulaGuideCatalog {
         FormulaGuideItem(
             id = "f1_close_head",
             numberTag = "01",
-            title = "Bật Đầu Viên 1 & Phá Ngực Tầm Gần (Stribeck-Jerk F1)",
-            subtitle = "Chỉnh bằng Thanh 1 · Phá nam châm dính ngực ngay 10–35ms đầu trước khi viên 1 rời nòng",
-            formulaCode = "Viên 1 (0..32px · ≤shot_delay): Giật gia tốc F1 (1.58x) × Nâng vi mô (Δy^0.68) × Bứt tầm gần (2.25x) + Xung +44px",
-            rootOnlyNote = "Root: Tự đồng bộ qua k_slope, lead_max, break_boost, vel_low_px (giữ nguyên 59 khóa) · Tách 100% 2X & Keo",
-            plainExplanation = "Lý do bắn gần 2–10m viên đầu tiên rất dễ dính ngực là vì góc từ ngực lên đầu rất lớn, lực hút ngực của game mạnh nhất ở cự ly gần, trong khi viên đạn đầu tiên đã bắn ra chỉ sau 25–45ms lúc ngón cái bạn mới đi được 6–20px. Công thức Stribeck-Jerk F1 bắt ngay cú giật gia tốc ở khung hình 0–1 (trước khi viên 1 thoát nòng) kết hợp nâng vi mô cho bước nhích đầu tiên và xung bật +44px để hất tâm vượt qua cổ lên đúng đầu ngay viên đầu, rồi êm dịu bàn giao cho lực sấy viên 2. Hoàn toàn tắt (0%) khi vuốt chậm tầm xa (≤185 px/s), tắt 100% khi mở 2X hoặc vuốt xuống đặt keo.",
-            exampleScenario = "Ví dụ: Địch áp sát 4m. Bạn chạm nút bắn và hất nhanh ngón cái lên 12px trong 18ms đầu (tốc 420 px/s). Nhờ Giật F1 (1.58x) + Bứt tầm gần (2.25x) + Xung +44px, tâm lập tức tách khóa ngực và ăn ngay đầu ở viên đạn số 1.",
-            exampleOutcome = "Khi bắn địch đứng xa 40m (kéo chậm 160 px/s), bật Ống ngắm 2X hay vuốt xuống đặt keo, công thức F1 tự động đóng về 0% nên không bao giờ làm bay tâm hay xung đột với J-Drag.",
-            increaseWhen = "Kéo Thanh 1 lên (hoặc chọn 'Phá Ngực MAX') nếu áp sát 2–6m viên đầu tiên vẫn còn dính cổ/ngực.",
-            decreaseWhen = "Hạ Thanh 1 xuống (hoặc chọn 'Vừa Tay') nếu bắn gần viên đầu tiên bị vọt nhẹ qua đỉnh đầu.",
+            title = "Phá Ngực Viên 1 & Tầm Gần (Stribeck-Jerk vs LuGre)",
+            subtitle = "Chỉnh bằng Thanh 1 · Chọn A/B tại tab Đấu A/B · Tách 100% Ống ngắm & Keo",
+            formulaCode = "A: Stribeck-Jerk (1.58x · +44px)  |  B: LuGre Bristle (ż = v − |v|z/g(v), xóa khựng 0–8px)",
+            rootOnlyNote = "Root: Tự đồng bộ qua k_slope, lead_max, break_boost, vel_low_px (giữ đúng 59 khóa thật)",
+            plainExplanation = "Lý do bắn gần 2–10m viên đầu tiên rất dễ dính ngực là vì góc từ ngực lên đầu rất lớn và lực hút ngực của game mạnh nhất ở cự ly gần, trong khi viên 1 rời nòng chỉ sau 25–45ms. Bạn có thể chọn giữa Công thức A (Stribeck-Jerk bùng xung theo cú giật tay) hoặc Công thức B (LuGre Dynamic Bristle — mô hình lò xo vi mô chuyên dụng triệt tiêu hoàn toàn hiện tượng khựng-giật ở 0–8px đầu). Cả hai đều tự động đóng về 0% khi bắn xa kéo chậm, mở 2X hoặc vuốt xuống đặt keo.",
+            exampleScenario = "Ví dụ: Địch áp sát 4m. Bạn chạm nút bắn và hất ngón cái lên 12px trong 18ms đầu. Stribeck tung xung bứt tức thì; còn LuGre nạp ứng suất lò xo đẩy tâm trượt mượt qua cổ lên thẳng trán ngay viên số 1.",
+            exampleOutcome = "Bắn địch đứng xa 40m (kéo chậm) hoặc vuốt xuống đặt keo thì tầng F1 hoàn toàn nghỉ — không bao giờ làm bay tâm hay chồng xung với J-Drag.",
+            increaseWhen = "Kéo Thanh 1 lên (hoặc đổi sang B · LuGre tại tab Đấu A/B) nếu áp sát 2–6m viên đầu vẫn dính cổ/ngực.",
+            decreaseWhen = "Hạ Thanh 1 xuống (hoặc chọn 'Vừa Tay') nếu bắn gần viên đầu tiên vọt nhẹ qua đỉnh đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("cr_f1_jerk_boost (1.58x · Giật phá ngực Viên 1)", "Nhân thêm lực tức thì trong đúng cửa sổ 0..32px trước khi viên đạn đầu tiên kịp chạm ngực địch."),
-                FormulaKeyExplainer("cr_boost_mult (2.25x) & cr_snap_kick_px (+44px)", "Độ bứt tổng và cú hích cộng thẳng cho 0–68px đầu của pha cận chiến."),
-                FormulaKeyExplainer("cr_vel_min_pxs (240 px/s)", "Cổng tách tầm xa/gần: vuốt chậm bắn xa tự động bỏ qua 100%, vuốt nhanh tầm gần mở ngay."),
-                FormulaKeyExplainer("Tự tính khi kéo Thanh 1", "Kéo 1 thanh tự đồng bộ toàn bộ 6 khóa Tầm Gần + break_boost + break_px + lead_gain + phá ngực 2X.")
+                FormulaKeyExplainer("cr_f1_jerk_boost (1.58x) & cr_boost_mult (2.25x)", "Lực giật tức thì trong đúng cửa sổ ra đạn viên 1 chuẩn bản cũ v8."),
+                FormulaKeyExplainer("cr_snap_kick_px (+44px) & cr_punch_px (68px)", "Xung đẩy rời ngực và độ dài quãng kéo tầm gần trước khi bàn giao sang sấy viên 2."),
+                FormulaKeyExplainer("cr_vel_min_pxs (240 px/s)", "Cổng tách tầm xa/gần: vuốt chậm tầm xa bỏ qua 100%, hất nhanh tầm gần bật ngay."),
+                FormulaKeyExplainer("Đấu A/B: Stribeck vs LuGre", "Stribeck hợp kiểu hất tay mạnh dứt khoát; LuGre hợp kiểu kéo gọn liên tục chống khựng 0–8px.")
             )
         ),
         FormulaGuideItem(
             id = "lift_sustain",
             numberTag = "02",
-            title = "Độ Nhạy Kéo Tổng & Sấy Viên 2–15 (RawAccel + Bù Nghịch Đảo)",
-            subtitle = "Chỉnh bằng Thanh 2 · Kéo nhẹ cả băng đạn MP40/UMP/AR không bao giờ bị khựng nặng viên 2+",
-            formulaCode = "Nền = g_mid × motivity^tanh(...) · Viên 2–15: sustain_up × (480 / v_ngón)^0.42 · opt_drive_cap = 0",
-            rootOnlyNote = "Root: Tắt trần cắt ngọn (opt_drive_cap=0) + mở cầu nối cushion/brake · Không Root: Red Dot & DPI",
-            plainExplanation = "Sau khi Viên 1 đã lên đầu, lý do các viên 2–15 hay bị rớt xuống ngực là vì ngón cái tự chậm lại giữa băng đạn và daemon gốc bị bóp bởi trần opt_drive_cap. Thanh 2 đồng bộ toàn bộ Đường cong nền RawAccel (g_mid, v_mid, motivity), Cầu nối viên 1→2 (cushion_gain, brake_gain), Tầng Sấy nghịch đảo (tay càng chậm lực càng tự bù lên), Độ nhạy nền 2X và Tốc độ Macro 100Hz — kéo 1 thanh là cả hệ thống tăng/giảm đều tay.",
-            exampleScenario = "Ví dụ: Bạn sấy nguyên băng MP40/UMP. Đúng 20ms sau viên đầu, tầng Bù Lực Nghịch Đảo kích hoạt: dù ngón cái chậm xuống còn 150 px/s, tâm vẫn trượt lên cực nhẹ giúp chuỗi đạn bám đầu liên tiếp.",
-            exampleOutcome = "Nếu thấy tổng thể hơi nhanh hoặc hơi nặng tay, chỉ cần kéo duy nhất Thanh 2 xuống/lên vài phần trăm — không cần mở chỉnh tay từng khóa nhỏ.",
-            increaseWhen = "Kéo Thanh 2 lên khi cảm giác kéo tổng thể nặng tay hoặc viên 2–15 hay rớt xuống thân địch.",
-            decreaseWhen = "Hạ Thanh 2 xuống khi mới nhích nhẹ tâm đã bay vút qua đỉnh đầu hoặc sấy dài bị quá đà.",
+            title = "Nền Bắn Thường v8 & Sấy Viên 2–15 (Sync vs Nat-Jump · Inv-Vel vs Sliding-PD)",
+            subtitle = "Chỉnh bằng Thanh 2 · Cảm giác bén gọn đúng bản cũ v8, không bay tâm lỏng tay",
+            formulaCode = "Nền v8: g_mid 9.6x · Sấy 26.0x · Đệm 18.5x  |  A: Inv-Vel (480/v)^0.42  vs  B: Sliding-Mode PD",
+            rootOnlyNote = "Root: Tắt trần cắt ngọn (opt_drive_cap=0) + chiếu thẳng 59 khóa · Không Root: Red Dot & DPI",
+            plainExplanation = "Khôi phục toàn bộ độ cân bằng bén tay của bản cũ v8 (g_mid 9.6x, cushion 18.5x, brake 17.5x, sustain 26x, Macro 1350 px/s) để bạn giữ được độ chắc tay tối đa. Ở tab Đấu A/B, bạn còn có thể thử Đường cong nền B (Natural-Jump: vi mô cực đầm, vượt ngưỡng là nhảy vọt lên lực đỉnh) và Tầng sấy B (Sliding Mode Nonlinear PD: tăng tốc gắt ở thân rồi hãm hữu hạn tại đỉnh đầu với 0% vượt lố).",
+            exampleScenario = "Ví dụ: Sấy nguyên băng MP40/UMP. Đúng 20ms sau viên đầu, tầng Sấy kích hoạt — dù ngón cái bạn chậm xuống, tâm vẫn bám đầu nhẹ bẫng thay vì rớt xuống ngực.",
+            exampleOutcome = "Cảm giác kéo bắn thường gọn, đầm, bén đúng bản v8, hoàn toàn tách biệt với Thanh 5 của Ống ngắm 2X/4X.",
+            increaseWhen = "Kéo Thanh 2 lên nếu thấy tổng thể bắn thường hơi nặng tay hoặc sấy viên 2–15 bị tụt ngực.",
+            decreaseWhen = "Hạ Thanh 2 xuống nếu kéo bắn thường bị vượt quá đỉnh đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("g_mid (9.6x) & v_mid (65 px/s)", "Độ nhạy nền và ngưỡng tốc độ giữa: v_mid thấp giúp kéo nhẹ tay vẫn bung lực chuẩn."),
-                FormulaKeyExplainer("cushion_gain (18.5x) & brake_gain (17.5x)", "Xóa sạch bức tường nặng khi chuyển từ viên 1 sang viên 2."),
-                FormulaKeyExplainer("sustain_up_gain / clamp (26.0x) & trễ 20ms", "Lực sấy chính viên 2–15 kết hợp Bù Nghịch Đảo chống tụt ngực."),
-                FormulaKeyExplainer("Tự tính khi kéo Thanh 2", "Đồng bộ g_mid, cushion, brake, sustain, v_mid, trần Y, nền 2X và tốc độ Macro 100Hz cùng lúc.")
+                FormulaKeyExplainer("g_mid (9.60x) & v_mid (65 px/s)", "Độ nhạy nền chuẩn bản cũ v8 và điểm giữa chuyển tầng tốc độ."),
+                FormulaKeyExplainer("cushion_gain (18.5x) & brake_gain (17.5x)", "Cầu đẩy phá tường nặng giữa viên 1 và viên 2."),
+                FormulaKeyExplainer("sustain_up_gain / clamp (26.0x) & trễ 20ms", "Lực sấy chính viên 2–15 kèm tùy chọn Bù Nghịch Đảo hoặc Sliding-PD."),
+                FormulaKeyExplainer("Macro 100Hz (1350 px/s)", "Tự động đồng bộ theo Thanh 2, ngắt <1ms khi nhả tay hoặc đặt keo.")
+            )
+        ),
+        FormulaGuideItem(
+            id = "scope_ultra_light",
+            numberTag = "03",
+            title = "Ống Ngắm 2X / 4X Siêu Nhạy Toàn Dải (Inverse-FOV vs Monitor-Distance 178%)",
+            subtitle = "Chỉnh độc lập bằng Thanh 5 · Bật ống lên là kéo vút đầu từ viên 1 tới hết băng",
+            formulaCode = "Nền 22.0x · Phá F1 +260px · Sấy 2+ 48.0x  |  A: Inv-FOV tan(θ_hip)/tan(θ_ads)  vs  B: MD-178% Edge",
+            rootOnlyNote = "Tách riêng 100% khỏi Bắn thường (kéo Thanh 5 không làm lệch bắn thường)",
+            plainExplanation = "Free Fire bóp độ nhạy rất nặng khi bật ống ngắm 2X/4X vì thu hẹp góc nhìn (FOV). Thanh 5 độc lập nâng mạnh toàn dải Ống ngắm (nền 22x, phá ngực +260px, trần sấy 48x, bám ngang 3.6x). Công thức A (Inverse-FOV Optical Rocket) nhân bù nghịch đảo góc nhìn xuyên suốt cả dải để bật 2X/4X nhẹ tênh như không có lực cản; Công thức B (Monitor-Distance 178%) đồng bộ quãng lia chéo viền màn hình cực lợi khi đuổi địch chạy lúc mở ngắm.",
+            exampleScenario = "Ví dụ: Địch đứng tầm trung hoặc đang chạy ngang, bạn bật 2X và chỉ nhích nhẹ ngón cái 4–6px. Nhờ nền 22x + xung +260px + bù Inverse-FOV, tâm vút thẳng từ ngực lên trán ngay viên đầu và viên 2–10 vẫn nhẹ tênh.",
+            exampleOutcome = "Bạn có thể đẩy Thanh 5 lên 80–100% cho ống ngắm siêu nhẹ mà cảm giác bắn thường (Thanh 1–4) vẫn giữ nguyên 100% chuẩn v8!",
+            increaseWhen = "Kéo Thanh 5 lên (hoặc chọn tầm Gần 2X) nếu muốn bật 2X/4X kéo nhẹ bẫng hơn nữa.",
+            decreaseWhen = "Hạ Thanh 5 xuống (hoặc chọn tầm Xa 4X) nếu mở 4X tầm xa bị quá nhẹ.",
+            keyBreakdown = listOf(
+                FormulaKeyExplainer("scope_base_gain (22.0x) & scope_after_cap (48.0x)", "Lực nền và trần sấy viên 2+ cực cao giúp 2X/4X nhẹ toàn dải."),
+                FormulaKeyExplainer("scope_stiction_kick (+260px) & break_boost (5.4x)", "Xung đạn đạo phá ngực tức thì ngay 0–20ms đầu khi mở ống ngắm."),
+                FormulaKeyExplainer("scope_moving_x (3.60x) & diag_y_comp (0.90)", "Bám ngang siêu nhẹ và bù gần 100% lực nâng đầu khi kéo chéo."),
+                FormulaKeyExplainer("Đấu A/B: Inverse-FOV vs MD-178%", "A cho cảm giác siêu nhẹ toàn dải kéo thẳng; B cực mạnh khi flick chéo địch chạy ngang.")
             )
         ),
         FormulaGuideItem(
             id = "strafe_jdrag",
-            numberTag = "03",
+            numberTag = "04",
             title = "Bám Địch Chạy Ngang & Móc Chữ J (Strafe + J-Drag)",
-            subtitle = "Chỉnh bằng Thanh 3 · Giữ trọn lực lên đầu khi kéo chéo và bứt tốc đúng đáy móc chữ J",
-            formulaCode = "Mất lực góc chéo = cos(góc)^cone_power · Đáy chữ J tự dời mốc kéo + Bám X chủ động",
+            subtitle = "Chỉnh bằng Thanh 3 · Giữ trọn lực lên đầu khi kéo chéo và bứt tốc đúng đáy chữ J",
+            formulaCode = "Suy hao góc chéo = cos(θ)^cone_power (0.14) · Đáy chữ J (9px) tự dời mốc kéo + Bám X 3.8x",
             rootOnlyNote = "Root: Tự nhận đáy chữ J + bù trục X · Không Root: Luyện góc vuốt trực tiếp ở tab Vùng nút",
-            plainExplanation = "Khi địch chạy cắt ngang màn hình, tay bạn buộc phải kéo chéo 35–45 độ. Thanh 3 tự động hạ suy hao góc chéo (cone_power) xuống cực thấp để kéo chéo mạnh ngang kéo thẳng, đồng thời nâng lực bám ngang X cho cả bắn thường lẫn Ống ngắm 2X và tinh chỉnh độ nhạy móc đáy chữ J (Shotgun/One-Tap).",
-            exampleScenario = "Ví dụ: Địch chạy ngang từ trái sang phải. Kéo chéo góc 40 độ với cone_power = 0.14 và strafe_x_boost = 3.80x → tâm vừa bắt kịp đầu địch đang chạy vừa giữ gần 96% lực nâng lên đầu.",
-            exampleOutcome = "Khi cầm M1887 móc chữ J xuống 10px rồi hất lên, app không nhận nhầm thành đặt keo và tự hòa hợp êm với lực Tầm Gần F1 (không bao giờ nhân đôi quá tay).",
-            increaseWhen = "Kéo Thanh 3 lên nếu bắn địch đứng yên thì vào đầu nhưng bắn địch đang chạy toàn hụt phía sau hoặc dính thân.",
+            plainExplanation = "Khi địch chạy cắt ngang, tay bạn buộc phải kéo chéo 35–45°. Thanh 3 hạ suy hao góc chéo (cone_power = 0.14) để kéo chéo mạnh ngang kéo thẳng, nâng lực bám ngang X (3.8x–4.0x) và tinh chỉnh móc đáy chữ J (j_unhook_px = 9px) cho Shotgun/One-Tap mà không bao giờ nhận nhầm thành đặt keo.",
+            exampleScenario = "Ví dụ: Địch chạy ngang từ trái sang phải, bạn kéo chéo 40°. Nhờ cone_power = 0.14 và strafe_x_boost = 3.80x, tâm vừa kịp đầu địch chạy vừa không bị sụt lực Y.",
+            exampleOutcome = "Móc chữ J bằng M1887 tự động hòa hợp theo đường bao trội với Kéo Tầm Gần F1 (không bao giờ nhân đôi quá tay).",
+            increaseWhen = "Kéo Thanh 3 lên nếu bắn địch chạy ngang hay bị tụt tâm phía sau hoặc dính thân.",
             decreaseWhen = "Hạ Thanh 3 xuống nếu kéo chéo bị lia ngang vượt quá trước mặt địch.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("strafe_x_boost & sustain_x_gain", "Tăng tốc độ lia ngang khi tay vuốt chéo theo địch đang chạy nhanh."),
-                FormulaKeyExplainer("cone_power (Suy hao góc chéo)", "Số càng NHỎ (0.10–0.20) thì kéo chéo càng giữ trọn lực kéo lên đầu."),
-                FormulaKeyExplainer("jdrag_valley_boost & j_unhook_px", "Độ nhạy móc đáy chữ J cho Shotgun / One-Tap.")
+                FormulaKeyExplainer("strafe_x_boost (3.80x) & sustain_x_gain (4.00x)", "Lực bám ngang theo địch chạy khi đang kéo đầu và giữ sấy."),
+                FormulaKeyExplainer("cone_power (0.14)", "Càng gần 0 thì kéo chéo càng giữ trọn 100% lực kéo lên đầu."),
+                FormulaKeyExplainer("jdrag_valley_boost (1.65x) & j_unhook_px (9px)", "Lực bật và độ nhạy nhận diện đáy chữ J cho Shotgun / One-Tap.")
             )
         ),
         FormulaGuideItem(
-            id = "scope_stribeck",
-            numberTag = "04",
-            title = "Bắn Ống Ngắm 2X / 4X (Phá Ngực F1 & Ngân Sách Đầu)",
-            subtitle = "Tách biệt hoàn toàn với bắn thường · Mở 2X kéo cực nhẹ ở nhịp 1, khóa êm vùng đầu ở nhịp 2",
-            formulaCode = "Cổng 0-Lag (1.5px) → Nhịp 1: Phá ngực F1 (+110px) → Nhịp 2: Hãm mượt theo Ngân sách đầu (580px)",
-            rootOnlyNote = "Root: Tự đổi preset 2X/4X + ép lực ngắm · Không Root: Quy đổi độ nhạy 2X/4X + Nút Trợ năng",
-            plainExplanation = "Khi bật ống ngắm 2X/4X, độ nhạy trong game bị bóp lại rất nặng. Công thức Ngắm 2X tách riêng khỏi công thức bắn gần và chia làm 2 nhịp: Nhịp 1 tung xung phá ngực ngay từ 1.5px đầu tiên; Nhịp 2 khi tổng quãng kéo đủ tầm đầu thì tự hạ êm xuống mức giữ đầu, đồng thời vẫn mở trục X nếu địch đang chạy ngang.",
-            exampleScenario = "Ví dụ: Địch đứng tầm trung, bạn bật 2X và nhích tay lên 6px. Nhịp 1 cộng lực phá F1 +110px đưa tâm thẳng từ ngực lên trán ngay viên đầu, rồi hãm mượt ở đỉnh đầu.",
-            exampleOutcome = "Bật 2X kéo thẳng thì Ray X giữ tâm không rung trái/phải; kéo chéo theo địch chạy thì trục X tự mở khóa bám theo đầu địch.",
-            increaseWhen = "Chọn preset Tầm Gần trong mục Chi tiết → 04 hoặc tăng Thanh 1 & 2 nếu mở 2X kéo vẫn bị dính thân.",
-            decreaseWhen = "Chọn preset Tầm Xa trong mục Chi tiết → 04 nếu ngắm xa bị rung hoặc nhích nhẹ đã quá đầu.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("Cổng Ngắm 0-Lag (1.5px)", "Bỏ độ trễ 16px thông thường để nhích nhẹ ngón cái là lực ngắm 2X chạy ngay."),
-                FormulaKeyExplainer("scope_stiction_kick_px & head_budget_px", "Xung phá ngực nhịp 1 và tổng quãng đường từ ngực lên đầu để tự hãm."),
-                FormulaKeyExplainer("scope_moving_track_x & x_rail_damp", "Đứng yên thì chống rung X; địch chạy thì tự mở X bám ngang theo đầu.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "macro_overlay",
+            id = "gloo_filter",
             numberTag = "05",
-            title = "Macro Icon Nổi · Bật Ngắm 2X & Bù Kéo Đều 100Hz",
-            subtitle = "Tự bấm 2X khi lia bắn + Kéo bù 100Hz tự động theo Thanh 2 & Thanh 4",
-            formulaCode = "Lia 3px → Tự bấm 2X (4ms) · Sau 28ms → Kéo bù 2-pha 1350 px/s (Tự cuốn lại · Vuốt keo >10px ngắt <1ms)",
-            rootOnlyNote = "Root: Kênh Slot-8/9 chạy song song không đụng ngón tay · Không Root: Trợ năng + Tâm Ngắm Nổi",
-            plainExplanation = "Ở chế độ Root, Icon Nổi nghe trực tiếp cảm ứng nút Bắn: vừa nhích lên là tự bấm 2X, và ngay từ viên 2 Macro Bù Kéo Đều chạy song song ở tần số 100Hz giúp viên 2–15 luôn nhẹ bẫng ngay cả khi tay bạn chậm lại. Vuốt xuống đặt keo >10px hoặc nhả tay là ngắt tức thì trong chưa tới 1ms.",
-            exampleScenario = "Ví dụ (Root): Sấy MP40/UMP ở mục Cơ bản, tốc độ Macro tự tính theo Thanh 2. Đúng 28ms sau khi lia nút bắn, Slot-8 trợ lực kéo đều xuyên suốt cả băng đạn.",
-            exampleOutcome = "Ví dụ (Không Root): Bật Tâm Ngắm Nổi căn sẵn ngang cổ và dùng nút Trợ năng trên Icon Nổi để hỗ trợ nhịp kéo mà không cần Root.",
-            increaseWhen = "Tăng Thanh 2 (hoặc vào Chi tiết → 04 tăng sc_speed_pxs) nếu muốn lực đẩy Macro mạnh hơn nữa.",
-            decreaseWhen = "Hạ Thanh 2 (hoặc tắt nhanh nút 'Bù kéo đều 100Hz' trên màn hình Cơ bản) nếu thấy sấy dài bị đẩy quá đầu.",
+            title = "Đặt Keo Ngược 0-Lag & Lọc Tín Hiệu (1€ Adaptive vs α-β-γ Kalman)",
+            subtitle = "Chỉnh bằng Thanh 4 · Chọn A/B tại Đấu A/B · Thoát sấy sau 10px đặt keo tức thì",
+            formulaCode = "Thoát keo 10px · gain_y_down 15.5x · down_boost 24x  |  A: 1€ (fc = fmin+β|v|)  vs  B: α-β-γ Dự báo 8ms",
+            rootOnlyNote = "Root: Thoát sấy tức thì + chiếu hệ số lọc sang euro_min_cutoff/euro_beta · Không Root: Free Look",
+            plainExplanation = "Thanh 4 quản lý riêng chiều vuốt xuống đặt bom keo (thoát sau 10px, không chạm vào kéo đầu), tốc độ bật ngắm nhanh Quick-Scope (4ms) và bộ lọc tín hiệu cảm ứng. Ở tab Đấu A/B, Công thức A (1€ Filter CHI 2012) cho độ mượt chuẩn xác không rung tay; còn Công thức B (Alpha-Beta-Gamma Predictive Kalman) dự báo trước vị trí ngón cái 6–12ms dựa trên tốc độ & gia tốc để triệt tiêu độ trễ hiển thị màn hình!",
+            exampleScenario = "Ví dụ: Đang sấy lên đầu, bạn gạt ngược ngón cái xuống 10px không cần nhấc tay → ngắt kéo đầu trong <1ms, xả 24x × 4.2x đặt keo ngồi ngay dưới chân. Với bộ lọc α-β-γ, cú đảo chiều còn phản hồi sớm hơn ~8ms.",
+            exampleOutcome = "Tăng Thanh 4 giúp vẩy keo siêu nhanh và giảm độ trễ cảm ứng mà 0% làm thay đổi cảm giác kéo đầu.",
+            increaseWhen = "Kéo Thanh 4 lên nếu muốn vẩy keo ngồi nhanh hơn nữa hoặc cảm ứng phản hồi tức thì hơn.",
+            decreaseWhen = "Hạ Thanh 4 xuống nếu đặt keo bị quay quá nhanh xuống chân hoặc muốn lọc rung tay đầm hơn.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("qs_delay_ms (4ms) & qs_hold_ms (28ms)", "Độ trễ và thời gian giữ chạm 2X — tự đồng bộ khi kéo Thanh 4."),
-                FormulaKeyExplainer("sc_speed_pxs (1350 px/s) & Tự cuốn lại", "Tốc độ kéo bù 100Hz — tự đồng bộ khi kéo Thanh 2."),
-                FormulaKeyExplainer("Ngắt tức thì khi đặt keo >10px", "Đảm bảo Macro không bao giờ cản trở pha kéo ngược đặt bom keo.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "gloo_euro",
-            numberTag = "06",
-            title = "Đặt Keo Ngược Siêu Tốc & Lọc Rung Tay 1€",
-            subtitle = "Chỉnh bằng Thanh 4 · Kéo keo xuống cực nhẹ (thoát sau 10px) + Lọc mượt đường vuốt",
-            formulaCode = "sustain_escape_px = 10px · gain_y_down = 15.5x · down_boost_max = 24.0x · đảo chiều 4.2x · 1€ Filter",
-            rootOnlyNote = "Root: Thoát sấy sau 10px + nhân lực vuốt xuống siêu tốc · Không Root: Độ nhạy Nhìn quanh",
-            plainExplanation = "Đang sấy đầu lên trời mà kéo ngược tay xuống đặt bom keo bị nặng là do daemon giữ chế độ kéo lên quá lâu. Thanh 4 tự động rút ngắn quãng thoát kéo đầu xuống chỉ 8–14px, tăng lực vuốt xuống đặt keo và đảo chiều tức thì, đồng thời tối ưu tốc độ phản xạ bật ngắm 2X và độ mượt bộ lọc rung tay 1€.",
-            exampleScenario = "Ví dụ: Bạn vừa kéo đầu xong, thấy địch phản công → đảo ngược ngón cái xuống chỉ 10px không cần nhấc tay. Hệ thống lập tức ngắt kéo lên và nhân lực vuốt xuống 15.5x–24x đặt keo ngồi ngay dưới chân.",
-            exampleOutcome = "Lực kéo keo xuống hoàn toàn tách biệt với lực kéo đầu lên — tăng Thanh 4 không bao giờ làm thay đổi cảm giác kéo đầu ở Thanh 1 và Thanh 2.",
-            increaseWhen = "Kéo Thanh 4 lên nếu muốn vẩy keo ngồi nhanh hơn nữa hoặc bật 2X nhanh hơn.",
-            decreaseWhen = "Hạ Thanh 4 xuống nếu kéo keo bị quay xuống chân quá nhanh hoặc muốn lọc rung tay đầm hơn.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("sustain_escape_px (10px)", "Chìa khóa thoát keo tức thì: chỉ cần nhích tay ngược xuống 10px là thả ngay chế độ sấy đầu."),
-                FormulaKeyExplainer("gain_y_down & down_boost_max & gloo_reversal_mult", "Lực khuếch đại riêng cho chiều vuốt xuống đặt bom keo, 0% ảnh hưởng kéo lên."),
-                FormulaKeyExplainer("euro_min_cutoff & euro_beta (Lọc 1€)", "Khử rung tay khi giữ tâm chậm mà không gây trễ lúc vuốt nhanh.")
+                FormulaKeyExplainer("sustain_escape_px (10px) & gloo_reversal_mult (4.2x)", "Quãng thoát sấy để đảo chiều đặt keo lập tức mà không cần nhấc tay."),
+                FormulaKeyExplainer("gain_y_down (15.5x) & down_boost_max (24.0x)", "Lực kéo riêng chiều đi xuống đặt bom keo."),
+                FormulaKeyExplainer("Đấu A/B: 1€ Adaptive vs α-β-γ Predictive", "1€ ưu tiên độ đầm sạch nhiễu; α-β-γ dự báo gia tốc bù trễ màn hình 6–12ms.")
             )
         )
     )
 }
-

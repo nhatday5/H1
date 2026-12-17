@@ -78,7 +78,7 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.TelemetryCyan
 
-val ScopeAccentPurple = Color(0xFFC084FC)
+val ScopeAccentPurple = Color(0xFFB366FF)
 
 @Composable
 fun FullScreenFireZoneCalibratorDialog(
@@ -191,7 +191,7 @@ fun FullScreenFireZoneCalibratorDialog(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     tapSamples.clear()

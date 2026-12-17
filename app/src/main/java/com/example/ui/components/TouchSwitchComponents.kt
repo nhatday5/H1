@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
@@ -38,6 +42,10 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,8 +61,12 @@ import com.example.engine.TouchCurveEngine
 import com.example.model.ConflictSeverity
 import com.example.model.ConflictWarning
 import com.example.model.EngineMode
+import com.example.model.ParameterExplainCatalog
+import com.example.model.RichParamExplanation
 import com.example.model.SliderSpec
+import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
+import com.example.ui.theme.StatusFailRed
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.StatusWarnAmber
 
@@ -72,9 +84,9 @@ fun TacticalHeroHeader(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = surface,
-        border = BorderStroke(1.dp, outline.copy(alpha = 0.8f))
+        border = BorderStroke(1.dp, outline.copy(alpha = 0.85f))
     ) {
         Box(
             modifier = Modifier
@@ -113,10 +125,10 @@ fun TacticalHeroHeader(
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = primary.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, primary.copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.55f))
                         ) {
                             Text(
-                                text = "v5.0",
+                                text = "V10",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = primary,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -138,10 +150,11 @@ fun TacticalHeroHeader(
                         val statusColor = if (enabled) StatusPassGreen else MaterialTheme.colorScheme.error
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
                                 .clickable(onClick = onToggleEnabled)
                                 .testTag("engine_power_toggle"),
-                            shape = RoundedCornerShape(999.dp),
+                            shape = RoundedCornerShape(8.dp),
                             color = statusColor.copy(alpha = 0.16f),
                             border = BorderStroke(1.dp, statusColor.copy(alpha = 0.6f))
                         ) {
@@ -177,7 +190,7 @@ fun TacticalHeroHeader(
                         onClick = onToggleEnabled,
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
                             .testTag("power_icon_button")
                     ) {
@@ -191,9 +204,9 @@ fun TacticalHeroHeader(
                         onClick = onOpenSettings,
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(primary.copy(alpha = 0.15f))
-                            .border(1.dp, primary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                            .border(1.dp, primary.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
                             .testTag("open_settings_button")
                     ) {
                         Icon(
@@ -220,9 +233,9 @@ fun ModeSegmentBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = surface,
-        border = BorderStroke(1.dp, outline.copy(alpha = 0.8f))
+        border = BorderStroke(1.dp, outline.copy(alpha = 0.85f))
     ) {
         Row(
             modifier = Modifier
@@ -238,7 +251,7 @@ fun ModeSegmentBar(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(bg)
                         .clickable { onSelectMode(mode) }
                         .testTag("mode_tab_${mode.key}"),
@@ -290,9 +303,9 @@ fun ConflictGuardBanner(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("conflict_banner_${warning.id}"),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = accent.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.50f))
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -330,6 +343,150 @@ fun ConflictGuardBanner(
     }
 }
 
+/**
+ * Reusable 4-block plain-Vietnamese Deep Explanation panel displayed when the user taps
+ * "Giải thích sâu" on ANY Master Slider or fine-grained Slider in the app.
+ */
+@Composable
+fun DeepExplanationPanel(
+    explanation: RichParamExplanation,
+    accent: Color,
+    expanded: Boolean,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = expanded,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+        modifier = modifier
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = CockpitWellSurface,
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExplainDetailBlock(
+                    badge = "HIỂU CỰC DỄ",
+                    badgeColor = accent,
+                    body = explanation.plainMeaning
+                )
+                ExplainDetailBlock(
+                    badge = "CẢM GIÁC TRONG GAME",
+                    badgeColor = StatusPassGreen,
+                    body = explanation.inGameFeel
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        color = StatusPassGreen.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, StatusPassGreen.copy(alpha = 0.30f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "▲ TĂNG KHI",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPassGreen
+                            )
+                            Text(
+                                text = explanation.increaseWhen,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        color = StatusFailRed.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, StatusFailRed.copy(alpha = 0.30f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "▼ GIẢM KHI",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusFailRed
+                            )
+                            Text(
+                                text = explanation.decreaseWhen,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Functions,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = explanation.formulaMath,
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExplainDetailBlock(
+    badge: String,
+    badgeColor: Color,
+    body: String
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = badge,
+            fontFamily = MonoFontFamily,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = badgeColor
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+        )
+    }
+}
+
 @Composable
 fun TuningSliderCard(
     spec: SliderSpec,
@@ -348,19 +505,26 @@ fun TuningSliderCard(
     val isCapRaised = maxCap > spec.defaultMax + 0.001f
     val isAtMax = value >= maxCap - spec.step * 0.5f
 
+    val richExplain = remember(spec.key) { ParameterExplainCatalog.forKey(spec.key) }
+    var deepExpanded by remember(spec.key) { mutableStateOf(false) }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isAtMax) primary.copy(alpha = 0.5f) else outline.copy(alpha = 0.65f)
+            color = when {
+                deepExpanded -> primary.copy(alpha = 0.65f)
+                isAtMax -> primary.copy(alpha = 0.50f)
+                else -> outline.copy(alpha = 0.85f)
+            }
         )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
+                .padding(horizontal = 13.dp, vertical = if (compact) 8.dp else 11.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
         ) {
             Row(
@@ -368,41 +532,43 @@ fun TuningSliderCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = spec.label,
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (!compact) {
-                        Text(
-                            text = spec.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    // Always-visible plain-Vietnamese 1-line summary on every slider
+                    Text(
+                        text = richExplain.oneLiner,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
-                // Clickable value pill opening the MAX ceiling editor for this slider
+                // Clickable value pill opening the MAX ceiling editor (>= 48.dp touch height)
                 Surface(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable(onClick = onOpenMaxCap)
                         .testTag("value_pill_${spec.key}"),
-                    shape = RoundedCornerShape(10.dp),
-                    color = primary.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(9.dp),
+                    color = primary.copy(alpha = 0.14f),
                     border = BorderStroke(
                         1.dp,
-                        if (isCapRaised) MaterialTheme.colorScheme.secondary else primary.copy(alpha = 0.5f)
+                        if (isCapRaised) MaterialTheme.colorScheme.secondary else primary.copy(alpha = 0.55f)
                     )
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.End
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Text(
                             text = "${TouchCurveEngine.fmt(value, spec.decimals)}${spec.unit}",
@@ -413,6 +579,7 @@ fun TuningSliderCard(
                         )
                         Text(
                             text = "MAX ${TouchCurveEngine.fmt(maxCap, spec.decimals)}",
+                            fontFamily = MonoFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isCapRaised) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -429,8 +596,9 @@ fun TuningSliderCard(
                     onClick = { onStepDelta(-1) },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(surfaceVariant.copy(alpha = 0.85f))
+                        .border(1.dp, outline.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
                         .testTag("dec_${spec.key}")
                 ) {
                     Icon(
@@ -459,8 +627,9 @@ fun TuningSliderCard(
                     onClick = { onStepDelta(1) },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .background(surfaceVariant.copy(alpha = 0.85f))
+                        .border(1.dp, outline.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
                         .testTag("inc_${spec.key}")
                 ) {
                     Icon(
@@ -471,6 +640,60 @@ fun TuningSliderCard(
                     )
                 }
             }
+
+            // Accessible 48.dp toggle row for Deep Explanation
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        if (deepExpanded) primary.copy(alpha = 0.12f)
+                        else CockpitWellSurface.copy(alpha = 0.7f)
+                    )
+                    .border(
+                        1.dp,
+                        if (deepExpanded) primary.copy(alpha = 0.45f) else outline.copy(alpha = 0.5f),
+                        RoundedCornerShape(8.dp)
+                    )
+                    .clickable { deepExpanded = !deepExpanded }
+                    .padding(horizontal = 10.dp)
+                    .testTag("explain_toggle_${spec.key}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = if (deepExpanded) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = if (deepExpanded) "Ẩn giải thích sâu (${spec.key})" else "Giải thích sâu & công thức (${spec.key})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (deepExpanded) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (deepExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (deepExpanded) "Thu gọn giải thích" else "Mở giải thích sâu",
+                    tint = if (deepExpanded) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            DeepExplanationPanel(
+                explanation = richExplain,
+                accent = primary,
+                expanded = deepExpanded
+            )
         }
     }
 }

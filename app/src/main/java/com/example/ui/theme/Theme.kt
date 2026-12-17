@@ -9,18 +9,19 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
 
+// Sharp Technical Esports Cockpit Geometry
 val TouchSwitchShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(20.dp)
 )
 
 @Composable
 fun TouchSwitchTheme(
-    accentTheme: AccentTheme = AccentTheme.INDIGO,
-    backgroundStyle: BackgroundStyle = BackgroundStyle.NAVY,
+    accentTheme: AccentTheme = AccentTheme.SKY,
+    backgroundStyle: BackgroundStyle = BackgroundStyle.AMOLED,
     content: @Composable () -> Unit
 ) {
     val (bg, surface, surfaceVariant) = backgroundStyle.palette()
@@ -32,7 +33,7 @@ fun TouchSwitchTheme(
     val colorScheme = darkColorScheme(
         primary = primary,
         onPrimary = onPrimary,
-        primaryContainer = primary.copy(alpha = 0.22f),
+        primaryContainer = primary.copy(alpha = 0.20f),
         onPrimaryContainer = primary,
         secondary = secondary,
         onSecondary = TextOnAccentDark,
@@ -47,7 +48,7 @@ fun TouchSwitchTheme(
         surfaceVariant = surfaceVariant,
         onSurfaceVariant = TextSecondaryDark,
         outline = outline,
-        outlineVariant = outline.copy(alpha = 0.55f),
+        outlineVariant = outline.copy(alpha = 0.65f),
         error = StatusFailRed,
         onError = TextPrimaryDark,
         errorContainer = StatusFailRed.copy(alpha = 0.18f),

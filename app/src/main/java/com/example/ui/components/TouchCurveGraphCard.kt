@@ -30,25 +30,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.engine.DuelCurveComparison
 import com.example.engine.TouchCurveEngine
 import com.example.model.CustomModuleId
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
+import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
 
 private enum class CurveChartTab(val label: String) {
-    HIPFIRE("Bắn thường (V→Gain)"),
-    SCOPE("Ống ngắm 2 Nhịp (px)")
+    HIPFIRE("Bắn thường v8 (V→Gain)"),
+    SCOPE("Ống ngắm 2X/4X (px)")
 }
 
 @Composable
@@ -67,6 +71,19 @@ fun TouchCurveGraphCard(
     val scopePts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 0f) }
     val scopeDiagPts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 38f) }
 
+    val hipPeak = remember(straightPts, diagPts) {
+        maxOf(
+            straightPts.maxOfOrNull { it.second } ?: 12f,
+            diagPts.maxOfOrNull { it.second } ?: 12f
+        )
+    }
+    val scopePeak = remember(scopePts, scopeDiagPts) {
+        maxOf(
+            scopePts.maxOfOrNull { it.second } ?: 24f,
+            scopeDiagPts.maxOfOrNull { it.second } ?: 24f
+        )
+    }
+
     val hasCapCorridor = config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules
     val hasSyncTanh = config.mode == EngineMode.CUSTOM && CustomModuleId.SYNC_TANH in config.activeModules
 
@@ -76,8 +93,8 @@ fun TouchCurveGraphCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (activeTab == CurveChartTab.SCOPE) ScopeAccentPurple.copy(alpha = 0.6f)
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+            if (activeTab == CurveChartTab.SCOPE) ScopeAccentPurple.copy(alpha = 0.65f)
+            else MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)
         )
     ) {
         Column(
@@ -101,8 +118,8 @@ fun TouchCurveGraphCard(
                     )
                     Text(
                         text = when {
-                            activeTab == CurveChartTab.SCOPE -> "Đồ thị Bắn Ống Ngắm (0..100px)"
-                            hasSyncTanh -> "Đồ thị RawAccel Sync tanh"
+                            activeTab == CurveChartTab.SCOPE -> "Đồ thị Ống Ngắm 2X/4X (0..100px)"
+                            hasSyncTanh -> "Đồ thị Sync tanh · Nền v8"
                             else -> "Đồ thị Vận tốc → Gain"
                         },
                         style = MaterialTheme.typography.titleSmall,
@@ -111,11 +128,9 @@ fun TouchCurveGraphCard(
                 }
                 Text(
                     text = if (activeTab == CurveChartTab.SCOPE) {
-                        "F1 +${config.scopeConfig.stictionKickPx.toInt()}px · Bám X ${TouchCurveEngine.fmt(config.scopeConfig.baseGain * config.scopeConfig.movingTrackX)}x"
-                    } else if (config.strafeMode) {
-                        "Strafe BẬT"
+                        "Đỉnh ${TouchCurveEngine.fmt(scopePeak, 1)}x · F1 +${config.scopeConfig.stictionKickPx.toInt()}px"
                     } else {
-                        "Strafe TẮT"
+                        "Đỉnh ${TouchCurveEngine.fmt(hipPeak, 1)}x · ${if (config.strafeMode) "Strafe BẬT" else "Strafe TẮT"}"
                     },
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
@@ -123,12 +138,13 @@ fun TouchCurveGraphCard(
                 )
             }
 
-            // 2-Mode Chart Switcher
+            // 2-Mode Chart Switcher (strict 48.dp touch height)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .background(CockpitWellSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .padding(3.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -138,9 +154,14 @@ fun TouchCurveGraphCard(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(38.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+                            .background(if (selected) accent.copy(alpha = 0.20f) else Color.Transparent)
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) accent.copy(alpha = 0.6f) else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp)
+                            )
                             .clickable { activeTab = tab }
                             .testTag("chart_tab_${tab.name.lowercase()}"),
                         contentAlignment = Alignment.Center
@@ -148,137 +169,152 @@ fun TouchCurveGraphCard(
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            Canvas(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(158.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF070B14))
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                    .padding(10.dp)
+                    .background(CockpitWellSurface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
             ) {
-                val w = size.width
-                val h = size.height
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(158.dp)
+                        .padding(12.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
 
-                if (activeTab == CurveChartTab.HIPFIRE) {
-                    val maxGain = 3.8f
-                    val minGain = 0.4f
-                    fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
-                    fun mapX(v: Float): Float = ((v - 100f) / 1900f).coerceIn(0f, 1f) * w
+                    if (activeTab == CurveChartTab.HIPFIRE) {
+                        // Dynamic Y-axis auto-scaling (Bug #2 fix — no more 3.8f clipping!)
+                        val maxGain = maxOf(hipPeak * 1.15f, 12.0f)
+                        val minGain = 0f
+                        fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
+                        fun mapX(v: Float): Float = ((v - 100f) / 1900f).coerceIn(0f, 1f) * w
 
-                    listOf(1.0f, 2.0f, 3.0f).forEach { gLine ->
-                        val y = mapY(gLine)
-                        drawLine(Color.White.copy(alpha = 0.12f), Offset(0f, y), Offset(w, y), 1f)
-                    }
+                        // 4 dynamic horizontal telemetry grid lines
+                        for (i in 1..4) {
+                            val y = h * (i / 4f)
+                            drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, y), Offset(w, y), 1f)
+                        }
 
-                    if (hasCapCorridor) {
-                        val capY = mapY(config.driveCapMax)
+                        if (hasCapCorridor) {
+                            val capY = mapY(config.driveCapMax)
+                            drawLine(
+                                color = StatusWarnAmber.copy(alpha = 0.78f),
+                                start = Offset(0f, capY),
+                                end = Offset(w, capY),
+                                strokeWidth = 2f,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                            )
+                        }
+
+                        val diagPath = Path().apply {
+                            diagPts.forEachIndexed { idx, (v, g) ->
+                                val x = mapX(v)
+                                val y = mapY(g)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
+                        }
+                        drawPath(
+                            path = diagPath,
+                            color = TelemetryCyan,
+                            style = Stroke(
+                                3.2f,
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                            )
+                        )
+
+                        val straightPath = Path().apply {
+                            straightPts.forEachIndexed { idx, (v, g) ->
+                                val x = mapX(v)
+                                val y = mapY(g)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
+                        }
+                        drawPath(straightPath, primary, style = Stroke(4.2f, cap = StrokeCap.Round))
+                    } else {
+                        val sc = config.scopeConfig
+                        val maxGain = maxOf(scopePeak * 1.15f, 24.0f)
+                        val minGain = 0f
+                        fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
+                        fun mapX(px: Float): Float = (px / 100f).coerceIn(0f, 1f) * w
+
+                        for (i in 1..4) {
+                            val y = h * (i / 4f)
+                            drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, y), Offset(w, y), 1f)
+                        }
+
+                        val breakX = mapX(sc.breakPx)
                         drawLine(
                             color = StatusWarnAmber.copy(alpha = 0.75f),
-                            start = Offset(0f, capY),
-                            end = Offset(w, capY),
+                            start = Offset(breakX, 0f),
+                            end = Offset(breakX, h),
                             strokeWidth = 2f,
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
                         )
-                    }
 
-                    val diagPath = Path().apply {
-                        diagPts.forEachIndexed { idx, (v, g) ->
-                            val x = mapX(v)
-                            val y = mapY(g)
-                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                        }
-                    }
-                    drawPath(
-                        path = diagPath,
-                        color = TelemetryCyan,
-                        style = Stroke(
-                            3.5f,
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                        val capY = mapY(sc.afterCap)
+                        drawLine(
+                            color = StatusPassGreen.copy(alpha = 0.85f),
+                            start = Offset(0f, capY),
+                            end = Offset(w, capY),
+                            strokeWidth = 2.5f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
                         )
-                    )
 
-                    val straightPath = Path().apply {
-                        straightPts.forEachIndexed { idx, (v, g) ->
-                            val x = mapX(v)
-                            val y = mapY(g)
-                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                        val scopeDiagPath = Path().apply {
+                            scopeDiagPts.forEachIndexed { idx, (px, g) ->
+                                val x = mapX(px)
+                                val y = mapY(g)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
                         }
-                    }
-                    drawPath(straightPath, primary, style = Stroke(4.5f, cap = StrokeCap.Round))
-                } else {
-                    // Scope v6: Stribeck-Ballistic F1 Breakaway (0 deg straight + 38 deg moving-target diagonal)
-                    val sc = config.scopeConfig
-                    val peakVal = maxOf(
-                        scopePts.maxOfOrNull { it.second } ?: 6.0f,
-                        scopeDiagPts.maxOfOrNull { it.second } ?: 6.0f
-                    )
-                    val maxGain = maxOf(8.0f, peakVal * 1.10f)
-                    val minGain = 0.5f
-                    fun mapY(g: Float): Float = h * (1f - ((g - minGain) / (maxGain - minGain)).coerceIn(0f, 1f))
-                    fun mapX(px: Float): Float = (px / 100f).coerceIn(0f, 1f) * w
-
-                    listOf(2.0f, 4.0f, 6.0f, 8.0f, 10.0f).forEach { gLine ->
-                        if (gLine <= maxGain) {
-                            val y = mapY(gLine)
-                            drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, y), Offset(w, y), 1f)
-                        }
-                    }
-
-                    // Vertical boundary at scope_break_px
-                    val breakX = mapX(sc.breakPx)
-                    drawLine(
-                        color = StatusWarnAmber.copy(alpha = 0.7f),
-                        start = Offset(breakX, 0f),
-                        end = Offset(breakX, h),
-                        strokeWidth = 2f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                    )
-
-                    // Horizontal hard anti-overshoot ceiling at scope_after_cap
-                    val capY = mapY(sc.afterCap)
-                    drawLine(
-                        color = StatusPassGreen.copy(alpha = 0.85f),
-                        start = Offset(0f, capY),
-                        end = Offset(w, capY),
-                        strokeWidth = 2.5f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
-                    )
-
-                    // Moving-target diagonal curve (38 deg — Anti-Cosine Lift Compensation!)
-                    val scopeDiagPath = Path().apply {
-                        scopeDiagPts.forEachIndexed { idx, (px, g) ->
-                            val x = mapX(px)
-                            val y = mapY(g)
-                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
-                        }
-                    }
-                    drawPath(
-                        path = scopeDiagPath,
-                        color = TelemetryCyan,
-                        style = Stroke(
-                            3.5f,
-                            cap = StrokeCap.Round,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                        drawPath(
+                            path = scopeDiagPath,
+                            color = TelemetryCyan,
+                            style = Stroke(
+                                3.2f,
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)
+                            )
                         )
-                    )
 
-                    val scopePath = Path().apply {
-                        scopePts.forEachIndexed { idx, (px, g) ->
-                            val x = mapX(px)
-                            val y = mapY(g)
-                            if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                        val scopePath = Path().apply {
+                            scopePts.forEachIndexed { idx, (px, g) ->
+                                val x = mapX(px)
+                                val y = mapY(g)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
                         }
+                        drawPath(scopePath, ScopeAccentPurple, style = Stroke(4.2f, cap = StrokeCap.Round))
                     }
-                    drawPath(scopePath, ScopeAccentPurple, style = Stroke(4.5f, cap = StrokeCap.Round))
                 }
+
+                // Dynamic Y-max scale badge at top-right inside graph
+                val yMaxLabel = if (activeTab == CurveChartTab.HIPFIRE) {
+                    "MAX ${TouchCurveEngine.fmt(maxOf(hipPeak * 1.15f, 12f), 0)}x"
+                } else {
+                    "MAX ${TouchCurveEngine.fmt(maxOf(scopePeak * 1.15f, 24f), 0)}x"
+                }
+                Text(
+                    text = yMaxLabel,
+                    fontFamily = MonoFontFamily,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
 
             Row(
@@ -301,6 +337,181 @@ fun TouchCurveGraphCard(
     }
 }
 
+/**
+ * Dual-Curve live comparison graph rendered directly inside each of the 5 A/B Formula Duel cards.
+ * Formula A is rendered as a crisp solid curve; Formula B is rendered as a dashed overlay curve
+ * with the active winner highlighted at full stroke weight.
+ */
+@Composable
+fun DuelComparisonGraphCanvas(
+    comparison: DuelCurveComparison,
+    selectedIsB: Boolean,
+    accentA: Color,
+    accentB: Color,
+    modifier: Modifier = Modifier
+) {
+    val maxY = remember(comparison) {
+        val rawPeak = maxOf(
+            comparison.pointsA.maxOfOrNull { it.second } ?: 1f,
+            comparison.pointsB.maxOfOrNull { it.second } ?: 1f
+        )
+        maxOf(rawPeak * 1.16f, 1.5f)
+    }
+    val minX = remember(comparison) {
+        minOf(
+            comparison.pointsA.firstOrNull()?.first ?: 0f,
+            comparison.pointsB.firstOrNull()?.first ?: 0f
+        )
+    }
+    val maxX = remember(comparison) {
+        maxOf(
+            comparison.pointsA.lastOrNull()?.first ?: 100f,
+            comparison.pointsB.lastOrNull()?.first ?: 100f
+        ).coerceAtLeast(minX + 1f)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(126.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(CockpitWellSurface)
+                .border(
+                    1.dp,
+                    if (selectedIsB) accentB.copy(alpha = 0.45f) else accentA.copy(alpha = 0.45f),
+                    RoundedCornerShape(10.dp)
+                )
+        ) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(126.dp)
+                    .padding(horizontal = 10.dp, vertical = 12.dp)
+            ) {
+                val w = size.width
+                val h = size.height
+                fun mapX(x: Float): Float = ((x - minX) / (maxX - minX)).coerceIn(0f, 1f) * w
+                fun mapY(y: Float): Float = h * (1f - (y / maxY).coerceIn(0f, 1f))
+
+                // Horizontal & vertical telemetry gridlines
+                for (i in 1..3) {
+                    val gy = h * (i / 4f)
+                    drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, gy), Offset(w, gy), 1f)
+                    val gx = w * (i / 4f)
+                    drawLine(Color.White.copy(alpha = 0.05f), Offset(gx, 0f), Offset(gx, h), 1f)
+                }
+
+                // Active curve area glow fill
+                val activePts = if (selectedIsB) comparison.pointsB else comparison.pointsA
+                val activeColor = if (selectedIsB) accentB else accentA
+                if (activePts.size >= 2) {
+                    val fillPath = Path().apply {
+                        moveTo(mapX(activePts.first().first), h)
+                        activePts.forEach { (x, y) -> lineTo(mapX(x), mapY(y)) }
+                        lineTo(mapX(activePts.last().first), h)
+                        close()
+                    }
+                    drawPath(
+                        path = fillPath,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                activeColor.copy(alpha = 0.22f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                }
+
+                // Curve A (Solid line)
+                if (comparison.pointsA.size >= 2) {
+                    val pathA = Path().apply {
+                        comparison.pointsA.forEachIndexed { idx, (x, y) ->
+                            val px = mapX(x)
+                            val py = mapY(y)
+                            if (idx == 0) moveTo(px, py) else lineTo(px, py)
+                        }
+                    }
+                    drawPath(
+                        path = pathA,
+                        color = if (!selectedIsB) accentA else accentA.copy(alpha = 0.45f),
+                        style = Stroke(
+                            width = if (!selectedIsB) 4.4f else 2.6f,
+                            cap = StrokeCap.Round
+                        )
+                    )
+                }
+
+                // Curve B (Dashed line when inactive, bright crisp dashed when active)
+                if (comparison.pointsB.size >= 2) {
+                    val pathB = Path().apply {
+                        comparison.pointsB.forEachIndexed { idx, (x, y) ->
+                            val px = mapX(x)
+                            val py = mapY(y)
+                            if (idx == 0) moveTo(px, py) else lineTo(px, py)
+                        }
+                    }
+                    drawPath(
+                        path = pathB,
+                        color = if (selectedIsB) accentB else accentB.copy(alpha = 0.50f),
+                        style = Stroke(
+                            width = if (selectedIsB) 4.4f else 2.8f,
+                            cap = StrokeCap.Round,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 7f), 0f)
+                        )
+                    )
+                }
+
+                // Peak dot marker on active curve
+                val peakPt = activePts.maxByOrNull { it.second }
+                if (peakPt != null) {
+                    val cx = mapX(peakPt.first)
+                    val cy = mapY(peakPt.second)
+                    drawCircle(activeColor.copy(alpha = 0.28f), radius = 10f, center = Offset(cx, cy))
+                    drawCircle(activeColor, radius = 4.5f, center = Offset(cx, cy))
+                }
+            }
+
+            Text(
+                text = "Y-MAX ${TouchCurveEngine.fmt(maxY, 1)}${comparison.yUnit}",
+                fontFamily = MonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            Text(
+                text = comparison.xAxisLabel,
+                fontFamily = MonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ChartLegendDot(
+                color = accentA,
+                text = "A (Nét liền): ${TouchCurveEngine.fmt(comparison.peakA, 1)}${comparison.yUnit}"
+            )
+            ChartLegendDot(
+                color = accentB,
+                text = "B (Nét đứt): ${TouchCurveEngine.fmt(comparison.peakB, 1)}${comparison.yUnit}"
+            )
+        }
+    }
+}
+
 @Composable
 private fun ChartLegendDot(color: Color, text: String) {
     Row(
@@ -315,6 +526,7 @@ private fun ChartLegendDot(color: Color, text: String) {
         )
         Text(
             text = text,
+            fontFamily = MonoFontFamily,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -40,9 +40,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.FormulaDuelId
 import com.example.model.FormulaGuideCatalog
 import com.example.model.FormulaGuideItem
+import com.example.model.ParameterExplainCatalog
+import com.example.ui.components.ScopeAccentPurple
 import com.example.ui.components.TouchCurveGraphCard
+import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
 import com.example.ui.theme.StatusWarnAmber
@@ -64,6 +68,58 @@ fun LazyListScope.tuneGuideSection(
             config = uiState.config,
             scopeActiveHint = uiState.sandboxScopeActive
         )
+    }
+
+    // 1b. Active 5 A/B Algorithms Summary Card
+    item(key = "guide_active_ab_summary") {
+        val fs = uiState.config.formulaSelection
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("guide_active_ab_card"),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.55f))
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "5 Cặp Thuật Toán A/B Đang Kích Hoạt",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = ScopeAccentPurple
+                )
+                FormulaDuelId.entries.forEach { duelId ->
+                    val spec = ParameterExplainCatalog.duelSpecFor(duelId)
+                    val isB = fs.isOptionB(duelId)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(CockpitWellSurface)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = spec.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (isB) spec.optionBTitle else spec.optionATitle,
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isB) ScopeAccentPurple else TelemetryCyan
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // 2. Root vs No-Root clear comparison
@@ -132,12 +188,12 @@ fun LazyListScope.tuneGuideSection(
     item(key = "guide_list_header") {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "6 Công thức kéo tâm · Sắp theo thứ tự từ Viên 1 đến Đặt keo",
+                text = "6 Hệ Công Thức · Nền v8 + 2X Siêu Nhạy + 5 Đấu A/B",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Chạm vào từng mục để xem cách 4 Thanh Chính tự tính và ví dụ thực chiến",
+                text = "Chạm từng mục để xem cách 5 Thanh Chính tự tính, ví dụ thực chiến & mẹo tăng/giảm",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -286,8 +342,8 @@ private fun FormulaGuideCard(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF070B14),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        color = CockpitWellSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),

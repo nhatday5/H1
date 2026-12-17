@@ -88,10 +88,10 @@ import com.example.ui.screens.ExportScreen
 import com.example.ui.screens.FireZoneScreen
 import com.example.ui.screens.SplashIntroScreen
 import com.example.ui.screens.TuneScreen
+import com.example.ui.theme.CockpitActiveTile
 import com.example.ui.theme.GlassBorderLight
 import com.example.ui.theme.GlassDockSurface
-import com.example.ui.theme.NeonIndigo
-import com.example.ui.theme.TelemetryCyan
+import com.example.ui.theme.TextPrimaryDark
 import com.example.ui.theme.TouchSwitchTheme
 import com.example.viewmodel.TouchSwitchUiState
 import com.example.viewmodel.TouchSwitchViewModel
@@ -309,8 +309,10 @@ private fun TouchSwitchTabContent(
             onApplyCloseRangeTier = viewModel::applyCloseRangeTier,
             onUpdateMasterF1CloseHead = viewModel::updateMasterF1CloseHead,
             onUpdateMasterLiftAndSustain = viewModel::updateMasterLiftAndSustain,
+            onUpdateMasterScopeUltraLight = viewModel::updateMasterScopeUltraLight,
             onUpdateMasterStrafe = viewModel::updateMasterStrafe,
             onUpdateMasterGlooReflex = viewModel::updateMasterGlooReflex,
+            onSelectFormulaDuelOption = viewModel::selectFormulaDuelOption,
             onToggleAutoApplyRoot = viewModel::toggleAutoApplyDaemonRoot,
             onApplyRootNow = viewModel::applyCurrentConfigToRootNow,
             onRefreshRootStatus = viewModel::refreshDaemonRootStatus,
@@ -388,48 +390,48 @@ private fun TouchSwitchFloatingGlassDock(
     onSelectTab: (MainTab) -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val dockShape = RoundedCornerShape(28.dp)
+    val dockShape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 460.dp)
+                .widthIn(max = 480.dp)
                 .clip(dockShape)
                 .background(GlassDockSurface)
                 .border(
-                    width = 0.85.dp,
+                    width = 1.dp,
                     brush = Brush.verticalGradient(
                         colors = listOf(
                             GlassBorderLight,
-                            ComposeColor.White.copy(alpha = 0.05f)
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
                         )
                     ),
                     shape = dockShape
                 )
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 5.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.entries.forEach { tab ->
                 val selected = tab == selectedTab
-                val itemShape = RoundedCornerShape(22.dp)
+                val itemShape = RoundedCornerShape(10.dp)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .clip(itemShape)
                         .background(
-                            if (selected) ComposeColor(0xFF1C2030) else ComposeColor.Transparent
+                            if (selected) CockpitActiveTile else ComposeColor.Transparent
                         )
                         .border(
-                            width = if (selected) 0.85.dp else 0.dp,
-                            color = if (selected) ComposeColor.White.copy(alpha = 0.14f) else ComposeColor.Transparent,
+                            width = if (selected) 1.dp else 0.dp,
+                            color = if (selected) primary.copy(alpha = 0.65f) else ComposeColor.Transparent,
                             shape = itemShape
                         )
                         .clickable { onSelectTab(tab) }
@@ -446,8 +448,8 @@ private fun TouchSwitchFloatingGlassDock(
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) ComposeColor(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
