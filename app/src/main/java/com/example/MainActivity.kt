@@ -1,19 +1,12 @@
 package com.example
 
-import android.Manifest
-import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,8 +71,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.MainTab
 import com.example.model.SliderCatalog
-import com.example.overlay.FloatingMacroService
-import com.example.overlay.OverlayRuntimeBridge
 import com.example.ui.components.MaxCapEditorDialog
 import com.example.ui.components.MidnightAmbientBackdrop
 import com.example.ui.components.ModulePickerDialog
@@ -119,7 +110,7 @@ fun TouchSwitchApp(viewModel: TouchSwitchViewModel = viewModel()) {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshAccessibilityStatus()
+                viewModel.refreshDaemonRootStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -251,56 +242,13 @@ private fun TouchSwitchTabContent(
     uiState: TouchSwitchUiState,
     viewModel: TouchSwitchViewModel
 ) {
-    val context = LocalContext.current
-    val notifPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        if (FloatingMacroService.canDrawOverlays(context)) {
-            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
-            FloatingMacroService.start(context)
-        }
-    }
-
-    val overlayPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        if (FloatingMacroService.canDrawOverlays(context)) {
-            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
-            FloatingMacroService.start(context)
-            viewModel.logExportAction("Đã bật Icon Nổi Màn Hình (chạm icon để Bật/Tắt tự ngắm 2X)")
-        } else {
-            viewModel.logExportAction("Cần bật quyền Hiển thị trên ứng dụng khác để hiện Icon Nổi")
-        }
-    }
-
-    val onToggleFloatingOverlay: () -> Unit = {
-        if (uiState.overlayRuntime.isOverlayRunning) {
-            FloatingMacroService.stop(context)
-            viewModel.logExportAction("Đã tắt Icon Nổi Màn Hình")
-        } else if (!FloatingMacroService.canDrawOverlays(context)) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:${context.packageName}")
-            )
-            overlayPermissionLauncher.launch(intent)
-            viewModel.logExportAction("Mở cài đặt cấp quyền Hiển thị trên ứng dụng khác")
-        } else {
-            OverlayRuntimeBridge.syncConfigFromApp(uiState.config)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                FloatingMacroService.start(context)
-            }
-            viewModel.logExportAction("Đã bật Icon Nổi Màn Hình (chạm icon để Bật/Tắt tự ngắm 2X)")
-        }
-    }
-
     when (uiState.selectedTab) {
         MainTab.TUNE -> TuneScreen(
             uiState = uiState,
             onToggleEnabled = viewModel::toggleEngineEnabled,
             onOpenSettings = { viewModel.openSettings(true) },
             onSelectExecutionMode = viewModel::selectExecutionMode,
+            onRequestRootAndEnterMode = viewModel::requestRootAndEnterMode,
             onSelectMode = viewModel::selectMode,
             onSelectDaemonPreset = viewModel::selectDaemonCombatPreset,
             onApplySteadySprayTier = viewModel::applySteadySprayTier,
@@ -312,16 +260,24 @@ private fun TouchSwitchTabContent(
             onUpdateMasterScopeUltraLight = viewModel::updateMasterScopeUltraLight,
             onUpdateMasterStrafe = viewModel::updateMasterStrafe,
             onUpdateMasterGlooReflex = viewModel::updateMasterGlooReflex,
+            onToggleRootHeadshotPro = viewModel::toggleRootHeadshotPro,
+            onUpdateRootHeadPowerLevel = viewModel::updateRootHeadPowerLevel,
+            onToggleRootAutoTilt = viewModel::toggleRootAutoTilt,
+            onToggleRootPressureBoost = viewModel::toggleRootPressureBoost,
+            onToggleRootVerticalCorridor = viewModel::toggleRootVerticalCorridor,
+            onToggleRootEvdevZeroSlop = viewModel::toggleRootEvdevZeroSlop,
+            onToggleRootAntiChestDrop = viewModel::toggleRootAntiChestDrop,
+            onToggleHipfireStabilizer = viewModel::toggleHipfireStabilizer,
+            onUpdateHipfireStabilizerScale = viewModel::updateHipfireStabilizerScale,
+            onToggleSmoothFirstShotRamp = viewModel::toggleSmoothFirstShotRamp,
+            onToggleSmooth1500msTransition = viewModel::toggleSmooth1500msTransition,
+            onToggleLimitReversalWhileFiring = viewModel::toggleLimitReversalWhileFiring,
+            onUpdateBurstTargetMs = viewModel::updateBurstTargetMs,
             onSelectFormulaDuelOption = viewModel::selectFormulaDuelOption,
             onToggleAutoApplyRoot = viewModel::toggleAutoApplyDaemonRoot,
             onApplyRootNow = viewModel::applyCurrentConfigToRootNow,
             onRefreshRootStatus = viewModel::refreshDaemonRootStatus,
             onToggleSteadyClimb = viewModel::toggleSteadyClimbEnabled,
-            onToggleNoRootCrosshair = viewModel::toggleNoRootCrosshair,
-            onSelectCrosshairStyle = viewModel::setCrosshairStyle,
-            onToggleNoRootDragGuide = viewModel::toggleNoRootDragGuide,
-            onRefreshAccessibility = viewModel::refreshAccessibilityStatus,
-            onToggleFloatingOverlay = onToggleFloatingOverlay,
             onToggleQuickScopeArmed = viewModel::toggleQuickScopeArmed,
             onToggleQuickScopeAutoPreset = viewModel::toggleQuickScopeAutoPreset,
             onApplyQuickScopeSpeed = viewModel::applyQuickScopeSpeedPreset,
@@ -359,6 +315,7 @@ private fun TouchSwitchTabContent(
             onSetHudGuideUri = viewModel::setHudGuideUri,
             onToggleShowDefaultHud = viewModel::toggleShowDefaultHudBackground,
             onToggleSandboxScope = viewModel::toggleSandboxScopeActive,
+            onToggleNonFiringCalibration = viewModel::toggleNonFiringCalibrationMode,
             onSandboxTap = viewModel::handleSandboxTap,
             onUpdateGestureGate = viewModel::updateGestureGate,
             onSliderChange = viewModel::updateSliderValue,

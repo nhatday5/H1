@@ -21,6 +21,7 @@ import com.example.model.F1BreakAlgo
 import com.example.model.FireZoneConfig
 import com.example.model.FormulaSelectionConfig
 import com.example.model.GestureGateConfig
+import com.example.model.HipfireStabilizerConfig
 import com.example.model.QuickScopeMacroConfig
 import com.example.model.SavedProfile
 import com.example.model.ScopeModeConfig
@@ -79,6 +80,18 @@ data class PersistedAppState(
                 name = "Gốc 13:57 Đầm Tay + Keo Siêu Tốc",
                 timestamp = "Chuẩn an toàn",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.STOCK_1357)
+            ),
+            SavedProfile(
+                id = "preset_pure_stabilizer_1500ms",
+                name = "Ổn Định Thực Chiến · Input Thuần 1.5s",
+                timestamp = "Mượt · 0% nổ F1",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.PURE_STABILIZER)
+            ),
+            SavedProfile(
+                id = "preset_root_headshot_apex",
+                name = "Root Siêu Kéo Đầu · Apex (Độc Quyền Root)",
+                timestamp = "Evdev 1px · Auto-Tilt",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
             )
         )
     }
@@ -121,7 +134,7 @@ class TouchSwitchRepository(private val context: Context) {
         val bg = BackgroundStyle.entries.find { it.key == prefs[Keys.BG_STYLE] }
             ?: BackgroundStyle.AMOLED
         val execMode = com.example.model.DeviceExecutionMode.entries.find { it.key == prefs[Keys.EXECUTION_MODE] }
-            ?: com.example.model.DeviceExecutionMode.ROOT
+            ?: com.example.model.DeviceExecutionMode.NO_ROOT
         val crosshairStyle = com.example.model.CrosshairStyle.entries.find { it.key == prefs[Keys.NOROOT_CROSSHAIR_STYLE] }
             ?: com.example.model.CrosshairStyle.RING_DOT
         val crosshairSize = prefs[Keys.NOROOT_CROSSHAIR_SIZE]?.toIntOrNull()?.coerceIn(10, 36) ?: 18
@@ -347,6 +360,28 @@ class TouchSwitchRepository(private val context: Context) {
             put("sustainAlgo", fs.sustainAlgo.key)
             put("filterAlgo", fs.filterAlgo.key)
         })
+        put("hipfireStabilizer", JSONObject().apply {
+            val hs = c.hipfireStabilizer
+            put("enabled", hs.enabled)
+            put("firingGainScale", hs.firingGainScale.toDouble())
+            put("smoothFirstShotRamp", hs.smoothFirstShotRamp)
+            put("smooth1500msTransition", hs.smooth1500msTransition)
+            put("limitReversalWhileFiring", hs.limitReversalWhileFiring)
+            put("burstTargetMs", hs.burstTargetMs)
+            put("nonFiringCalibrationMode", hs.nonFiringCalibrationMode)
+        })
+        put("rootHeadshotPro", JSONObject().apply {
+            val rp = c.rootHeadshotPro
+            put("enabled", rp.enabled)
+            put("headPowerLevel", rp.headPowerLevel.toDouble())
+            put("autoTiltComp", rp.autoTiltComp)
+            put("tiltCompDeg", rp.tiltCompDeg.toDouble())
+            put("pressureBoost", rp.pressureBoost)
+            put("pressureGainLevel", rp.pressureGainLevel.toDouble())
+            put("verticalCorridorLock", rp.verticalCorridorLock)
+            put("evdevZeroSlopPoll", rp.evdevZeroSlopPoll)
+            put("antiChestDropLock", rp.antiChestDropLock)
+        })
     }
 
     private fun decodeConfigWithMigrationFlag(jsonStr: String): Pair<EngineConfig, Boolean> = try {
@@ -510,6 +545,34 @@ class TouchSwitchRepository(private val context: Context) {
             )
         } else FormulaSelectionConfig()
 
+        val hsObj = obj.optJSONObject("hipfireStabilizer")
+        val hipfireStabilizer = if (hsObj != null) {
+            HipfireStabilizerConfig(
+                enabled = hsObj.optBoolean("enabled", false),
+                firingGainScale = hsObj.optDouble("firingGainScale", 0.72).toFloat().coerceIn(0.35f, 1.00f),
+                smoothFirstShotRamp = hsObj.optBoolean("smoothFirstShotRamp", true),
+                smooth1500msTransition = hsObj.optBoolean("smooth1500msTransition", true),
+                limitReversalWhileFiring = hsObj.optBoolean("limitReversalWhileFiring", true),
+                burstTargetMs = hsObj.optInt("burstTargetMs", 450).coerceIn(250, 1200),
+                nonFiringCalibrationMode = hsObj.optBoolean("nonFiringCalibrationMode", false)
+            )
+        } else HipfireStabilizerConfig()
+
+        val rpObj = obj.optJSONObject("rootHeadshotPro")
+        val rootHeadshotPro = if (rpObj != null) {
+            com.example.model.RootHeadshotProConfig(
+                enabled = rpObj.optBoolean("enabled", false),
+                headPowerLevel = rpObj.optDouble("headPowerLevel", 0.78).toFloat().coerceIn(0.15f, 1.00f),
+                autoTiltComp = rpObj.optBoolean("autoTiltComp", true),
+                tiltCompDeg = rpObj.optDouble("tiltCompDeg", 6.5).toFloat().coerceIn(0f, 14f),
+                pressureBoost = rpObj.optBoolean("pressureBoost", true),
+                pressureGainLevel = rpObj.optDouble("pressureGainLevel", 0.55).toFloat().coerceIn(0f, 1.20f),
+                verticalCorridorLock = rpObj.optBoolean("verticalCorridorLock", true),
+                evdevZeroSlopPoll = rpObj.optBoolean("evdevZeroSlopPoll", true),
+                antiChestDropLock = rpObj.optBoolean("antiChestDropLock", true)
+            )
+        } else com.example.model.RootHeadshotProConfig()
+
         val dObj = obj.optJSONObject("daemon")
         val savedDpi = dObj?.optInt("targetDpi", 480)?.coerceIn(120, 640) ?: 480
         val savedFps120 = dObj?.optBoolean("fps120", false) ?: false
@@ -527,6 +590,8 @@ class TouchSwitchRepository(private val context: Context) {
                 preserveQuickScope = quickScope,
                 preserveSteadyClimb = SteadyClimbMacroConfig(enabled = steadyClimb.enabled),
                 preserveFormulaSelection = formulaSelection,
+                preserveHipfireStabilizer = hipfireStabilizer,
+                preserveRootHeadshotPro = rootHeadshotPro,
                 preserveAutoApplyRoot = true,
                 preserveDpi = savedDpi,
                 preserveFps120 = savedFps120
@@ -616,7 +681,9 @@ class TouchSwitchRepository(private val context: Context) {
             daemon = daemon,
             quickScope = quickScope,
             steadyClimb = steadyClimb,
-            formulaSelection = formulaSelection
+            formulaSelection = formulaSelection,
+            hipfireStabilizer = hipfireStabilizer,
+            rootHeadshotPro = rootHeadshotPro
         )
     }
 

@@ -230,6 +230,18 @@ enum class DaemonCombatPreset(
         label = "Gốc 13:57 Đầm Tay",
         badge = "Core ổn định + Keo nhanh",
         shortDesc = "Giữ cấu trúc Core 13:57 cực đầm tay (g_mid 6.2x · sấy 14.5x) kết hợp đặt keo nhanh 18x"
+    ),
+    PURE_STABILIZER(
+        key = "pure_stabilizer",
+        label = "Ổn Định Thực Chiến · 1.5s",
+        badge = "Input Thuần · Chống nổ F1 · Mượt 1.5s",
+        shortDesc = "Thiết kế theo cơ chế thực tế: đường cong mượt không nổ viên đầu, chuyển tiếp êm qua mốc 1.5s giữ cò, lọc rung 1€ & hạn chế văng khi đảo chiều"
+    ),
+    ROOT_HEADSHOT_APEX(
+        key = "root_headshot_apex",
+        label = "Root Siêu Kéo Đầu · Apex",
+        badge = "ĐỘC QUYỀN ROOT · Evdev 1px + Auto-Tilt + Áp Lực",
+        shortDesc = "Tận dụng tối đa quyền Root (evdev 1px không độ trễ, tự xoay trục tay Auto-Tilt 6.5°, kích lực nhấn Pressure 0.55, hành lang đầu & khóa tụt ngực 0.22)"
     )
 }
 
@@ -1246,6 +1258,47 @@ data class SteadyClimbMacroConfig(
 )
 
 /**
+ * Pure-Input Hip-Fire Stabilizer derived from real-world continuous-fire timing behavior:
+ * - Separates firing-zone input scaling from clean non-firing camera rotation.
+ * - Eliminates opening first-shot gain explosions right after frame 0.
+ * - Keeps gain transition C¹-continuous across the 0 -> 1500ms continuous-fire decay window.
+ * - Bounds extreme reversal spikes while holding fire to avoid stick-then-fling whiplash.
+ * - Guides short burst/tap cadence (< 1500ms) and pure non-firing calibration (0.4345°/unit, 12px deadzone, 60° hip FOV).
+ * Strictly isolated from Scope 2X/4X (never extrapolates hip-fire decay logic to ADS/Scope).
+ */
+data class HipfireStabilizerConfig(
+    val enabled: Boolean = false,
+    val firingGainScale: Float = 0.72f,
+    val smoothFirstShotRamp: Boolean = true,
+    val smooth1500msTransition: Boolean = true,
+    val limitReversalWhileFiring: Boolean = true,
+    val burstTargetMs: Int = 450,
+    val nonFiringCalibrationMode: Boolean = false
+)
+
+/**
+ * Root-Exclusive Kernel/Evdev Headshot Suite (unlocked ONLY when real `su -c id` verifies uid=0):
+ * Projects hardware-level evdev capabilities that Non-Root Android cannot access:
+ * 1. Evdev Zero-Slop 1px Breakaway (vel_low_px=1..2, high-bandwidth 1€/α-β-γ filter)
+ * 2. Natural Thumb-Arc Auto-Tilt Vector Rotation (auto_tilt=1, tilt_deg=4..10°)
+ * 3. Touch-Pressure / Contact-Area F1 Trigger (pressure_gain=0.35..0.85)
+ * 4. Vertical Headshot Corridor Stabilization (opt_vel_corridor=1, corridor_x_damp=0.42..0.60)
+ * 5. Soft-Brake Head-Band Landing + Anti-Chest-Drop Lock (opt_soft_brake=1, sustain_down_damp=0.18..0.26)
+ * Strictly pure input-layer configuration — ZERO game memory access, ZERO hooking, exact 59 real daemon keys!
+ */
+data class RootHeadshotProConfig(
+    val enabled: Boolean = false,
+    val headPowerLevel: Float = 0.78f,
+    val autoTiltComp: Boolean = true,
+    val tiltCompDeg: Float = 6.5f,
+    val pressureBoost: Boolean = true,
+    val pressureGainLevel: Float = 0.55f,
+    val verticalCorridorLock: Boolean = true,
+    val evdevZeroSlopPoll: Boolean = true,
+    val antiChestDropLock: Boolean = true
+)
+
+/**
  * Exact 1:1 mirror of all additional real keys parsed by /data/adb/auto_touch_accel & 98-auto-dpi.sh (write_tconf).
  * Restored to proven v8 Hipfire baseline!
  */
@@ -1330,7 +1383,9 @@ data class EngineConfig(
     val daemon: DaemonSyncConfig = DaemonSyncConfig(),
     val quickScope: QuickScopeMacroConfig = QuickScopeMacroConfig(),
     val steadyClimb: SteadyClimbMacroConfig = SteadyClimbMacroConfig(),
-    val formulaSelection: FormulaSelectionConfig = FormulaSelectionConfig()
+    val formulaSelection: FormulaSelectionConfig = FormulaSelectionConfig(),
+    val hipfireStabilizer: HipfireStabilizerConfig = HipfireStabilizerConfig(),
+    val rootHeadshotPro: RootHeadshotProConfig = RootHeadshotProConfig()
 ) {
     fun valueFor(key: String): Float = when (key) {
         "g_mid" -> gMid
@@ -1459,7 +1514,7 @@ data class UiSettings(
     val compactSliders: Boolean = false,
     val showCommandLog: Boolean = false,
     val showDefaultHudBackground: Boolean = true,
-    val executionMode: DeviceExecutionMode = DeviceExecutionMode.ROOT,
+    val executionMode: DeviceExecutionMode = DeviceExecutionMode.NO_ROOT,
     val hasExplicitModeChoice: Boolean = false,
     val noRootToolkit: NoRootToolkitConfig = NoRootToolkitConfig()
 )
@@ -1521,6 +1576,11 @@ data class SandboxTelemetry(
     val dropFromPeakPx: Float = 0f,
     val travelPx: Float = 0f,
     val angleDeg: Float = 0f,
+    val durationMs: Long = 0L,
+    val estimatedTurnDeg: Float = 0f,
+    val isNonFiringCalibration: Boolean = false,
+    val referenceDecayT: Float = 1.0f,
+    val burstCoachLabel: String = "",
     val gateEval: DualGateEvaluation = DualGateEvaluation(
         condition1FireZone = false,
         condition2GestureGate = false,
@@ -1529,7 +1589,7 @@ data class SandboxTelemetry(
         isContinuousGlooReversal = false,
         isJDragHook = false,
         isScopeShotActive = false,
-        statusLabel = "Chạm nút 2X (Tím) để thử Ống Ngắm Siêu Nhẹ · Vuốt J-Drag hoặc Kéo lên→Xuống (Keo)",
+        statusLabel = "Chạm nút 2X (Tím) để thử Ống Ngắm Siêu Nhẹ · Hoặc bật Đo chuẩn KHÔNG bắn",
         effectiveConeDeg = 52f
     ),
     val gainSample: GainSample = GainSample(1.0f, 1.0f, "Chờ thao tác")
@@ -1545,6 +1605,8 @@ object DaemonPresetFactory {
         preserveQuickScope: QuickScopeMacroConfig = QuickScopeMacroConfig(),
         preserveSteadyClimb: SteadyClimbMacroConfig = SteadyClimbMacroConfig(),
         preserveFormulaSelection: FormulaSelectionConfig = FormulaSelectionConfig(),
+        preserveHipfireStabilizer: HipfireStabilizerConfig = HipfireStabilizerConfig(),
+        preserveRootHeadshotPro: RootHeadshotProConfig = RootHeadshotProConfig(),
         preserveAutoApplyRoot: Boolean = true,
         preserveDpi: Int = 480,
         preserveFps120: Boolean = false
@@ -1948,6 +2010,229 @@ object DaemonPresetFactory {
                 velHighPx = 220f,
                 targetDpi = preserveDpi,
                 fps120 = preserveFps120
+            )
+        )
+
+        DaemonCombatPreset.PURE_STABILIZER -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CUSTOM,
+            weaponPreset = WeaponPreset.AR,
+            shotDelayMs = WeaponPreset.AR.shotDelayMs,
+            headHoldMs = WeaponPreset.AR.headHoldMs,
+            jdragValleyBoost = 1.25f,
+            strafeMode = true,
+            gMid = 4.80f,
+            breakBoost = 0.65f,
+            brakeGain = 7.20f,
+            sustainUpGain = 8.50f,
+            camGainHigh = 2.15f,
+            downBoostMax = 12.00f,
+            strafeXBoost = 2.40f,
+            activeModules = setOf(
+                CustomModuleId.SYNC_TANH,
+                CustomModuleId.CAP_CORRIDOR,
+                CustomModuleId.EURO_FILTER
+            ),
+            syncSpeed = 115f,
+            syncMotivity = 1.75f,
+            syncSmooth = 0.42f,
+            headLockStrength = 0.12f,
+            headBandWidth = 640f,
+            driveCapMax = 18.00f,
+            corridorXDamp = 0.85f,
+            euroMinCutoff = 8.5f,
+            euroBeta = 0.30f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig,
+            gestureGate = preserveGestureGate.copy(
+                glooReversalMult = 2.10f
+            ),
+            closeRange = preserveCloseRange.copy(
+                enabled = false,
+                scopeBypass = true
+            ),
+            quickScope = preserveQuickScope,
+            steadyClimb = preserveSteadyClimb.copy(
+                enabled = false
+            ),
+            formulaSelection = FormulaSelectionConfig(
+                baseCurveAlgo = BaseCurveAlgo.SYNC_TANH,
+                f1BreakAlgo = F1BreakAlgo.LUGRE_DYNAMIC,
+                scopeAlgo = preserveFormulaSelection.scopeAlgo,
+                sustainAlgo = SustainControlAlgo.SLIDING_MODE_PD,
+                filterAlgo = SignalFilterAlgo.ONE_EURO_ADAPTIVE
+            ),
+            hipfireStabilizer = HipfireStabilizerConfig(
+                enabled = true,
+                firingGainScale = 0.72f,
+                smoothFirstShotRamp = true,
+                smooth1500msTransition = true,
+                limitReversalWhileFiring = true,
+                burstTargetMs = preserveHipfireStabilizer.burstTargetMs,
+                nonFiringCalibrationMode = preserveHipfireStabilizer.nonFiringCalibrationMode
+            ),
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                autoApplyDaemonRoot = preserveAutoApplyRoot,
+                gainX = 2.10f,
+                gainYDown = 9.00f,
+                optDriveCap = true,
+                optSoftBrake = true,
+                optVelCorridor = false,
+                kSlope = 1.55f,
+                leadGain = 0.90f,
+                leadMax = 1.15f,
+                breakPx = 42.0f,
+                jUnhookPx = 8.0f,
+                jSpanPx = 30.0f,
+                cushionPxFar = 220.0f,
+                cushionPxClose = 420.0f,
+                cushionGain = 7.50f,
+                headPxFar = 360.0f,
+                headPxClose = 640.0f,
+                brakeRatio = 0.92f,
+                brakeMinOutPx = 680.0f,
+                conePower = 0.16f,
+                sustainDelayS = 0.04f,
+                sustainUpClamp = 8.50f,
+                sustainDownDamp = 0.42f,
+                sustainXMicro = 1.40f,
+                sustainXGain = 2.60f,
+                sustainEscapePx = 12f,
+                camGainLow = 1.45f,
+                camYLow = 1.45f,
+                camVMid = 520f,
+                camEuroCutoff = 8.5f,
+                camEuroBeta = 0.35f,
+                gainYBase = 4.80f,
+                gainYMax = 18.00f,
+                velLowPx = 12f,
+                velHighPx = 240f,
+                targetDpi = preserveDpi,
+                fps120 = preserveFps120
+            )
+        )
+
+        DaemonCombatPreset.ROOT_HEADSHOT_APEX -> EngineConfig(
+            enabled = true,
+            mode = EngineMode.CUSTOM,
+            weaponPreset = WeaponPreset.SMG,
+            shotDelayMs = 42f,
+            headHoldMs = 150f,
+            jdragValleyBoost = 1.90f,
+            strafeMode = true,
+            gMid = 12.80f,
+            breakBoost = 2.65f,
+            brakeGain = 22.00f,
+            sustainUpGain = 34.00f,
+            camGainHigh = 3.10f,
+            downBoostMax = 28.00f,
+            strafeXBoost = 4.50f,
+            activeModules = setOf(
+                CustomModuleId.SYNC_TANH,
+                CustomModuleId.JDRAG_BULLET_SYNC,
+                CustomModuleId.HEAD_BRAKE_PRO,
+                CustomModuleId.EURO_FILTER
+            ),
+            syncSpeed = 52f,
+            syncMotivity = 2.75f,
+            syncSmooth = 0.22f,
+            headLockStrength = 0.24f,
+            headBandWidth = 1040f,
+            driveCapMax = 68.00f,
+            corridorXDamp = 0.46f,
+            euroMinCutoff = 22.0f,
+            euroBeta = 1.25f,
+            fireZone = preserveFireZone,
+            scopeConfig = preserveScopeConfig.copy(
+                enabled = true,
+                baseGain = 26.00f,
+                breakBoost = 6.20f,
+                stictionKickPx = 300f,
+                headBrake = 2.55f,
+                afterCap = 58.00f,
+                movingTrackX = 4.10f,
+                diagYComp = 0.94f,
+                derivKick = 2.45f
+            ),
+            gestureGate = preserveGestureGate.copy(
+                minTravelPx = 1.8f,
+                minVelocityPxS = 95f,
+                glooReversalMult = 4.60f
+            ),
+            closeRange = CloseRangeHeadConfig(
+                enabled = true,
+                boostMult = 2.75f,
+                f1JerkBoost = 1.92f,
+                snapKickPx = 62f,
+                punchPx = 74f,
+                velMinPxS = 185f,
+                settleDamp = 0.88f,
+                scopeBypass = true
+            ),
+            quickScope = preserveQuickScope,
+            steadyClimb = preserveSteadyClimb,
+            formulaSelection = FormulaSelectionConfig(
+                baseCurveAlgo = BaseCurveAlgo.NATURAL_JUMP,
+                f1BreakAlgo = F1BreakAlgo.LUGRE_DYNAMIC,
+                scopeAlgo = ScopeOpticalAlgo.INVERSE_FOV_ROCKET,
+                sustainAlgo = SustainControlAlgo.SLIDING_MODE_PD,
+                filterAlgo = SignalFilterAlgo.ALPHA_BETA_GAMMA
+            ),
+            hipfireStabilizer = preserveHipfireStabilizer.copy(enabled = false),
+            rootHeadshotPro = RootHeadshotProConfig(
+                enabled = true,
+                headPowerLevel = 0.85f,
+                autoTiltComp = true,
+                tiltCompDeg = 6.5f,
+                pressureBoost = true,
+                pressureGainLevel = 0.55f,
+                verticalCorridorLock = true,
+                evdevZeroSlopPoll = true,
+                antiChestDropLock = true
+            ),
+            daemon = DaemonSyncConfig(
+                activePreset = preset,
+                autoApplyDaemonRoot = preserveAutoApplyRoot,
+                gainX = 3.40f,
+                gainYDown = 18.00f,
+                optDriveCap = false,
+                optSoftBrake = true,
+                optVelCorridor = true,
+                tiltDeg = 6.5f,
+                autoTilt = true,
+                kSlope = 2.75f,
+                leadGain = 2.90f,
+                leadMax = 2.60f,
+                breakPx = 56.0f,
+                jUnhookPx = 8.0f,
+                jSpanPx = 32.0f,
+                pressureGain = 0.55f,
+                cushionPxFar = 220.0f,
+                cushionPxClose = 560.0f,
+                cushionGain = 24.00f,
+                headPxFar = 520.0f,
+                headPxClose = 1040.0f,
+                brakeRatio = 0.90f,
+                brakeMinOutPx = 1220.0f,
+                conePower = 0.08f,
+                sustainDelayS = 0.01f,
+                sustainUpClamp = 34.00f,
+                sustainDownDamp = 0.22f,
+                sustainXMicro = 1.45f,
+                sustainXGain = 4.60f,
+                sustainEscapePx = 9f,
+                camGainLow = 1.75f,
+                camYLow = 1.75f,
+                camVMid = 440f,
+                camEuroCutoff = 16.0f,
+                camEuroBeta = 0.85f,
+                gainYBase = 13.40f,
+                gainYMax = 64.00f,
+                velLowPx = 1f,
+                velHighPx = 110f,
+                targetDpi = preserveDpi,
+                fps120 = true
             )
         )
     }

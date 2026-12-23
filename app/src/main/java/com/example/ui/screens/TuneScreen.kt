@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CompareArrows
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
@@ -60,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.TouchCurveEngine
 import com.example.model.CloseRangeTier
-import com.example.model.CrosshairStyle
 import com.example.model.CustomModuleId
 import com.example.model.DaemonCombatPreset
 import com.example.model.DeviceExecutionMode
@@ -81,9 +81,9 @@ import com.example.ui.theme.CockpitPillSurface
 import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GlassBorderLight
-import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
+import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
 import com.example.ui.theme.TextPrimaryDark
 import com.example.viewmodel.TouchSwitchUiState
@@ -101,6 +101,7 @@ fun TuneScreen(
     onToggleEnabled: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectExecutionMode: (DeviceExecutionMode) -> Unit,
+    onRequestRootAndEnterMode: () -> Unit,
     onSelectMode: (EngineMode) -> Unit,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
     onApplySteadySprayTier: (SteadySprayTier) -> Unit,
@@ -112,16 +113,24 @@ fun TuneScreen(
     onUpdateMasterScopeUltraLight: (Int) -> Unit,
     onUpdateMasterStrafe: (Int) -> Unit,
     onUpdateMasterGlooReflex: (Int) -> Unit,
+    onToggleRootHeadshotPro: (Boolean) -> Unit,
+    onUpdateRootHeadPowerLevel: (Float) -> Unit,
+    onToggleRootAutoTilt: (Boolean) -> Unit,
+    onToggleRootPressureBoost: (Boolean) -> Unit,
+    onToggleRootVerticalCorridor: (Boolean) -> Unit,
+    onToggleRootEvdevZeroSlop: (Boolean) -> Unit,
+    onToggleRootAntiChestDrop: (Boolean) -> Unit,
+    onToggleHipfireStabilizer: (Boolean) -> Unit,
+    onUpdateHipfireStabilizerScale: (Float) -> Unit,
+    onToggleSmoothFirstShotRamp: (Boolean) -> Unit,
+    onToggleSmooth1500msTransition: (Boolean) -> Unit,
+    onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
+    onUpdateBurstTargetMs: (Int) -> Unit,
     onSelectFormulaDuelOption: (FormulaDuelId, Boolean) -> Unit,
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
     onRefreshRootStatus: () -> Unit,
     onToggleSteadyClimb: (Boolean) -> Unit,
-    onToggleNoRootCrosshair: (Boolean) -> Unit,
-    onSelectCrosshairStyle: (CrosshairStyle) -> Unit,
-    onToggleNoRootDragGuide: (Boolean) -> Unit,
-    onRefreshAccessibility: () -> Unit,
-    onToggleFloatingOverlay: () -> Unit,
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleQuickScopeAutoPreset: (Boolean) -> Unit,
     onApplyQuickScopeSpeed: (String, Int, Int, Int) -> Unit,
@@ -172,6 +181,8 @@ fun TuneScreen(
                 PrecisionHeroDeckCard(
                     config = uiState.config,
                     executionMode = uiState.uiSettings.executionMode,
+                    rootAvailable = uiState.daemonRootStatus.rootAvailable,
+                    isCheckingRoot = uiState.daemonRootStatus.isCheckingRoot,
                     onToggleEnabled = onToggleEnabled,
                     onSelectExecutionMode = onSelectExecutionMode
                 )
@@ -180,6 +191,8 @@ fun TuneScreen(
             item(key = "compact_mode_pill") {
                 ExecutionModeSegmentedTrack(
                     executionMode = uiState.uiSettings.executionMode,
+                    rootAvailable = uiState.daemonRootStatus.rootAvailable,
+                    isCheckingRoot = uiState.daemonRootStatus.isCheckingRoot,
                     onSelectExecutionMode = onSelectExecutionMode
                 )
             }
@@ -204,6 +217,7 @@ fun TuneScreen(
         when (selectedSubTab) {
             TuneSubTab.BASIC -> tuneBasicSection(
                 uiState = uiState,
+                onRequestRootAndEnterMode = onRequestRootAndEnterMode,
                 onSelectDaemonPreset = onSelectDaemonPreset,
                 onApplySteadySprayTier = onApplySteadySprayTier,
                 onApplyHyperBoost = onApplyHyperBoost,
@@ -216,16 +230,24 @@ fun TuneScreen(
                 onUpdateMasterScopeUltraLight = onUpdateMasterScopeUltraLight,
                 onUpdateMasterStrafe = onUpdateMasterStrafe,
                 onUpdateMasterGlooReflex = onUpdateMasterGlooReflex,
-                onToggleFloatingOverlay = onToggleFloatingOverlay,
+                onToggleRootHeadshotPro = onToggleRootHeadshotPro,
+                onUpdateRootHeadPowerLevel = onUpdateRootHeadPowerLevel,
+                onToggleRootAutoTilt = onToggleRootAutoTilt,
+                onToggleRootPressureBoost = onToggleRootPressureBoost,
+                onToggleRootVerticalCorridor = onToggleRootVerticalCorridor,
+                onToggleRootEvdevZeroSlop = onToggleRootEvdevZeroSlop,
+                onToggleRootAntiChestDrop = onToggleRootAntiChestDrop,
+                onToggleHipfireStabilizer = onToggleHipfireStabilizer,
+                onUpdateHipfireStabilizerScale = onUpdateHipfireStabilizerScale,
+                onToggleSmoothFirstShotRamp = onToggleSmoothFirstShotRamp,
+                onToggleSmooth1500msTransition = onToggleSmooth1500msTransition,
+                onToggleLimitReversalWhileFiring = onToggleLimitReversalWhileFiring,
+                onUpdateBurstTargetMs = onUpdateBurstTargetMs,
                 onToggleQuickScopeArmed = onToggleQuickScopeArmed,
                 onToggleSteadyClimb = onToggleSteadyClimb,
                 onToggleAutoApplyRoot = onToggleAutoApplyRoot,
                 onApplyRootNow = onApplyRootNow,
                 onRefreshRootStatus = onRefreshRootStatus,
-                onToggleNoRootCrosshair = onToggleNoRootCrosshair,
-                onSelectCrosshairStyle = onSelectCrosshairStyle,
-                onToggleNoRootDragGuide = onToggleNoRootDragGuide,
-                onRefreshAccessibility = onRefreshAccessibility,
                 onJumpToZoneTab = onJumpToZoneTab,
                 onSwitchToDuel = { selectedSubTab = TuneSubTab.DUEL },
                 onSwitchToDetail = { selectedSubTab = TuneSubTab.DETAIL },
@@ -288,7 +310,7 @@ fun TuneScreen(
             ) {
                 CreatorBylinePill(showAvatar = false, compact = true)
                 Text(
-                    text = "TouchSwitch · Cockpit Pro V10 (Nền v8 + 2X Max + 5 Đấu A/B)",
+                    text = "TouchSwitch · Cockpit Pro V11 (Root Apex + Nền v8 + 2X Max)",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
@@ -403,6 +425,8 @@ private fun PrecisionStudioTopBar(
 private fun PrecisionHeroDeckCard(
     config: EngineConfig,
     executionMode: DeviceExecutionMode,
+    rootAvailable: Boolean?,
+    isCheckingRoot: Boolean,
     onToggleEnabled: () -> Unit,
     onSelectExecutionMode: (DeviceExecutionMode) -> Unit
 ) {
@@ -659,9 +683,11 @@ private fun PrecisionHeroDeckCard(
             )
         }
 
-        // Embedded Root / No-Root Segmented Track
+        // Embedded Root / No-Root Segmented Track (strictly locked until uid=0 verified)
         ExecutionModeSegmentedTrack(
             executionMode = executionMode,
+            rootAvailable = rootAvailable,
+            isCheckingRoot = isCheckingRoot,
             onSelectExecutionMode = onSelectExecutionMode
         )
     }
@@ -710,6 +736,8 @@ private fun HeroMetricCell(
 @Composable
 private fun ExecutionModeSegmentedTrack(
     executionMode: DeviceExecutionMode,
+    rootAvailable: Boolean?,
+    isCheckingRoot: Boolean,
     onSelectExecutionMode: (DeviceExecutionMode) -> Unit
 ) {
     Box(
@@ -727,7 +755,22 @@ private fun ExecutionModeSegmentedTrack(
         ) {
             DeviceExecutionMode.entries.forEach { mode ->
                 val selected = executionMode == mode
-                val accent = if (mode == DeviceExecutionMode.ROOT) StatusPassGreen else TelemetryCyan
+                val isRootLocked = mode == DeviceExecutionMode.ROOT && rootAvailable != true
+                val accent = when {
+                    isRootLocked -> StatusWarnAmber
+                    mode == DeviceExecutionMode.ROOT -> StatusPassGreen
+                    else -> TelemetryCyan
+                }
+                val icon = when {
+                    mode == DeviceExecutionMode.ROOT && isRootLocked -> Icons.Rounded.Lock
+                    mode == DeviceExecutionMode.ROOT -> Icons.Rounded.Terminal
+                    else -> Icons.Rounded.Smartphone
+                }
+                val labelText = when {
+                    mode == DeviceExecutionMode.ROOT && isCheckingRoot -> "Đang kiểm tra..."
+                    mode == DeviceExecutionMode.ROOT && isRootLocked -> "Root (Khóa)"
+                    else -> mode.label
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -748,16 +791,22 @@ private fun ExecutionModeSegmentedTrack(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (mode == DeviceExecutionMode.ROOT) Icons.Rounded.Terminal else Icons.Rounded.Smartphone,
+                            imageVector = icon,
                             contentDescription = null,
-                            tint = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (selected || isRootLocked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = mode.label,
+                            text = labelText,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = when {
+                                selected -> TextPrimaryDark
+                                isRootLocked -> StatusWarnAmber.copy(alpha = 0.88f)
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

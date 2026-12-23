@@ -12,27 +12,22 @@ data class OverlayRuntimeState(
     val isOverlayRunning: Boolean = false,
     val quickScopeArmed: Boolean = false,
     val rootAvailable: Boolean? = null,
-    val accessibilityConnected: Boolean = false,
-    val executionMode: DeviceExecutionMode = DeviceExecutionMode.ROOT,
+    val executionMode: DeviceExecutionMode = DeviceExecutionMode.NO_ROOT,
     val noRootToolkit: NoRootToolkitConfig = NoRootToolkitConfig(),
     val detectedTouchDevice: String? = null,
     val triggerCount: Int = 0,
     val steadyClimbTriggerCount: Int = 0,
-    val lastStatus: String = "Icon nổi chưa bật",
+    val lastStatus: String = "Sẵn sàng",
     val lastTouchDebug: String = "",
     val activeConfig: EngineConfig = EngineConfig()
 )
 
 /**
- * Process-local live state bridge keeping MainActivity/ViewModel, FloatingMacroService,
- * and TouchAssistAccessibilityService synchronized in real time.
+ * Process-local runtime bridge for Root input helpers.
  */
 object OverlayRuntimeBridge {
     private val _state = MutableStateFlow(OverlayRuntimeState())
     val state: StateFlow<OverlayRuntimeState> = _state.asStateFlow()
-
-    @Volatile
-    var onConfigMutatedFromOverlay: ((EngineConfig) -> Unit)? = null
 
     fun syncConfigFromApp(config: EngineConfig) {
         _state.update {
@@ -45,29 +40,17 @@ object OverlayRuntimeBridge {
 
     fun syncExecutionSettingsFromApp(
         mode: DeviceExecutionMode,
-        noRootToolkit: NoRootToolkitConfig,
-        accessibilityConnected: Boolean
+        rootAvailable: Boolean? = _state.value.rootAvailable
     ) {
         _state.update {
             it.copy(
                 executionMode = mode,
-                noRootToolkit = noRootToolkit,
-                accessibilityConnected = accessibilityConnected || TouchAssistAccessibilityService.isConnected()
+                rootAvailable = rootAvailable
             )
         }
     }
 
     fun updateFromOverlay(transform: (OverlayRuntimeState) -> OverlayRuntimeState) {
         _state.update(transform)
-    }
-
-    fun emitOverlayConfigMutation(updatedConfig: EngineConfig) {
-        _state.update {
-            it.copy(
-                activeConfig = updatedConfig,
-                quickScopeArmed = updatedConfig.quickScope.quickScopeArmed
-            )
-        }
-        onConfigMutatedFromOverlay?.invoke(updatedConfig)
     }
 }

@@ -165,6 +165,22 @@ object ParameterExplainCatalog {
             increaseWhen = "Tăng nếu muốn đặt keo ngồi nhanh hơn, xoay cam linh hoạt hơn và phản hồi chạm ít trễ hơn.",
             decreaseWhen = "Giảm nếu kéo keo bị quay xuống đất quá gắt hoặc muốn lọc rung tay êm hơn.",
             formulaMath = "Đồng bộ: down_boost_max · gain_y_down · gloo_reversal_mult · sustain_escape_px · cam_gain_high · euro_min_cutoff · euro_beta · Quick-Scope"
+        ),
+        "master_stabilizer_1500" to RichParamExplanation(
+            oneLiner = "Ổn định input thuần theo nhịp giữ cò 1.5s khi bắn thường — giữ nguyên cảm giác xoay cam và 0% đụng 2X/4X.",
+            plainMeaning = "Thiết kế theo hành vi thực chiến khi bắn hip-fire: đầu loạt bắn lực bám mục tiêu mạnh nhất rồi giảm tuyến tính về 0 sau 1.5 giây giữ cò liên tục. Bộ Ổn Định tách riêng hệ số khi đang bắn, hạ bớt xung nổ quá gắt ở nhịp đầu để tránh bật tâm văng ngược ngay khung hình kế tiếp, chuyển lực liên tục C¹ qua mốc 1.5s không giật bậc, và hãm trần đảo chiều để tránh khựng rồi văng mạnh.",
+            inGameFeel = "Kéo mượt và đều tay hơn rõ rệt khi bắn loạt ngắn 350–650ms hoặc giữ sấy dài qua mốc 1.5s; không còn cảm giác lúc đầu bị ghì nặng rồi đột ngột bay vút lên trời.",
+            increaseWhen = "Tăng hệ số vùng bắn (75–100%) nếu bạn muốn giữ tốc độ kéo cao hơn trong lúc đang bắn liên tục.",
+            decreaseWhen = "Hạ hệ số vùng bắn (45–65%) và ưu tiên nhịp bắn ngắn 450ms để chống giật ngược khi chuyển nhịp giữ cò.",
+            formulaMath = "t(ms) = 1 − min(ms / 1500, 1)  |  Gain_Stab = Base × firingScale × Ramp(0..120ms) × C¹(t)  |  Scope 2X/4X: Tách 100%"
+        ),
+        "master_root_pro" to RichParamExplanation(
+            oneLiner = "5 công thức cảm ứng tầng Kernel chỉ máy Root (uid=0) chạy được — kéo siêu thẳng, ăn đầu từ 1px, không cần Trợ năng.",
+            plainMeaning = "Khai thác trọn vẹn quyền truy cập /dev/input/eventX và daemon 98-auto-dpi.sh mà chế độ Không Root không thể chạm tới: Auto-Tilt xoay bù cung ngón cái 6.5° thành đường thẳng, đọc lực nhấn ABS_MT_PRESSURE kích xung viên 1, xóa touch slop xuống 1px + ép pointer_speed=7, Hành Lang Đầu khóa rung ngang và Phanh Êm chống tụt xuống ngực.",
+            inGameFeel = "Vừa nhích tay 1px là tâm lên thẳng đầu theo đúng quỹ đạo tự nhiên của ngón cái, không bị lệch vai và không bị tụt xuống ngực khi giữ sấy — hoàn toàn tách khỏi Ống ngắm 2X/4X.",
+            increaseWhen = "Kéo Cường độ Root lên 80–100% khi bạn muốn viên 1 bật cực nhanh theo lực ấn và khóa hành lang kéo thẳng chặt hơn.",
+            decreaseWhen = "Hạ về 45–65% nếu thấy đường kéo quá gắt hoặc muốn giảm bớt lực siết ngang khi lắc tay tầm gần.",
+            formulaMath = "auto_tilt=1 (6.5°) · pressure_gain=0.55 · vel_low_px=1 · opt_vel_corridor=1 · opt_soft_brake=1 · pointer_speed=7"
         )
     )
 

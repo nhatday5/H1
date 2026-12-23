@@ -51,8 +51,9 @@ import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
 
 private enum class CurveChartTab(val label: String) {
-    HIPFIRE("Bắn thường v8 (V→Gain)"),
-    SCOPE("Ống ngắm 2X/4X (px)")
+    HIPFIRE("Bắn thường"),
+    SCOPE("Ống ngắm 2X"),
+    TIMELINE_1500("Nhịp 1.5s")
 }
 
 @Composable
@@ -63,13 +64,22 @@ fun TouchCurveGraphCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     var activeTab by remember(scopeActiveHint) {
-        mutableStateOf(if (scopeActiveHint) CurveChartTab.SCOPE else CurveChartTab.HIPFIRE)
+        mutableStateOf(
+            when {
+                scopeActiveHint -> CurveChartTab.SCOPE
+                config.hipfireStabilizer.enabled -> CurveChartTab.TIMELINE_1500
+                else -> CurveChartTab.HIPFIRE
+            }
+        )
     }
 
     val straightPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 0f) }
     val diagPts = remember(config) { TouchCurveEngine.generateCurvePoints(config, angleDeg = 35f) }
     val scopePts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 0f) }
     val scopeDiagPts = remember(config) { TouchCurveEngine.generateScopeTravelCurve(config, angleDeg = 38f) }
+    val timelinePair = remember(config) { TouchCurveEngine.generateDecayTimelineCurve(config) }
+    val timelineGainPts = timelinePair.first
+    val timelineDecayPts = timelinePair.second
 
     val hipPeak = remember(straightPts, diagPts) {
         maxOf(
@@ -83,9 +93,18 @@ fun TouchCurveGraphCard(
             scopeDiagPts.maxOfOrNull { it.second } ?: 24f
         )
     }
+    val timelinePeak = remember(timelineGainPts) {
+        timelineGainPts.maxOfOrNull { it.second } ?: 12f
+    }
 
     val hasCapCorridor = config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules
     val hasSyncTanh = config.mode == EngineMode.CUSTOM && CustomModuleId.SYNC_TANH in config.activeModules
+
+    val activeAccent = when (activeTab) {
+        CurveChartTab.HIPFIRE -> primary
+        CurveChartTab.SCOPE -> ScopeAccentPurple
+        CurveChartTab.TIMELINE_1500 -> StatusPassGreen
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -93,7 +112,7 @@ fun TouchCurveGraphCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (activeTab == CurveChartTab.SCOPE) ScopeAccentPurple.copy(alpha = 0.65f)
+            if (activeTab != CurveChartTab.HIPFIRE) activeAccent.copy(alpha = 0.65f)
             else MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)
         )
     ) {
@@ -113,12 +132,13 @@ fun TouchCurveGraphCard(
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ShowChart,
                         contentDescription = null,
-                        tint = if (activeTab == CurveChartTab.SCOPE) ScopeAccentPurple else primary,
+                        tint = activeAccent,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = when {
                             activeTab == CurveChartTab.SCOPE -> "Đồ thị Ống Ngắm 2X/4X (0..100px)"
+                            activeTab == CurveChartTab.TIMELINE_1500 -> "Nhịp Giữ Cò 0→2.0s vs Suy Giảm 1.5s"
                             hasSyncTanh -> "Đồ thị Sync tanh · Nền v8"
                             else -> "Đồ thị Vận tốc → Gain"
                         },
@@ -127,18 +147,18 @@ fun TouchCurveGraphCard(
                     )
                 }
                 Text(
-                    text = if (activeTab == CurveChartTab.SCOPE) {
-                        "Đỉnh ${TouchCurveEngine.fmt(scopePeak, 1)}x · F1 +${config.scopeConfig.stictionKickPx.toInt()}px"
-                    } else {
-                        "Đỉnh ${TouchCurveEngine.fmt(hipPeak, 1)}x · ${if (config.strafeMode) "Strafe BẬT" else "Strafe TẮT"}"
+                    text = when (activeTab) {
+                        CurveChartTab.SCOPE -> "Đỉnh ${TouchCurveEngine.fmt(scopePeak, 1)}x · F1 +${config.scopeConfig.stictionKickPx.toInt()}px"
+                        CurveChartTab.TIMELINE_1500 -> "Burst ${config.hipfireStabilizer.burstTargetMs}ms · ${if (config.hipfireStabilizer.enabled) "Ổn định BẬT" else "Gốc v8"}"
+                        CurveChartTab.HIPFIRE -> "Đỉnh ${TouchCurveEngine.fmt(hipPeak, 1)}x · ${if (config.strafeMode) "Strafe BẬT" else "Strafe TẮT"}"
                     },
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (activeTab == CurveChartTab.SCOPE) ScopeAccentPurple else TelemetryCyan
+                    color = activeAccent
                 )
             }
 
-            // 2-Mode Chart Switcher (strict 48.dp touch height)
+            // 3-Mode Chart Switcher (strict 48.dp touch height)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -150,7 +170,11 @@ fun TouchCurveGraphCard(
             ) {
                 CurveChartTab.entries.forEach { tab ->
                     val selected = tab == activeTab
-                    val accent = if (tab == CurveChartTab.SCOPE) ScopeAccentPurple else primary
+                    val accent = when (tab) {
+                        CurveChartTab.HIPFIRE -> primary
+                        CurveChartTab.SCOPE -> ScopeAccentPurple
+                        CurveChartTab.TIMELINE_1500 -> StatusPassGreen
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -242,7 +266,7 @@ fun TouchCurveGraphCard(
                             }
                         }
                         drawPath(straightPath, primary, style = Stroke(4.2f, cap = StrokeCap.Round))
-                    } else {
+                    } else if (activeTab == CurveChartTab.SCOPE) {
                         val sc = config.scopeConfig
                         val maxGain = maxOf(scopePeak * 1.15f, 24.0f)
                         val minGain = 0f
@@ -297,14 +321,72 @@ fun TouchCurveGraphCard(
                             }
                         }
                         drawPath(scopePath, ScopeAccentPurple, style = Stroke(4.2f, cap = StrokeCap.Round))
+                    } else if (activeTab == CurveChartTab.TIMELINE_1500) {
+                        val maxGain = maxOf(timelinePeak * 1.15f, 12.0f)
+                        fun mapX(ms: Float): Float = (ms / 2000f).coerceIn(0f, 1f) * w
+                        fun mapGainY(g: Float): Float = h * (1f - (g / maxGain).coerceIn(0f, 1f))
+                        fun mapPctY(pct: Float): Float = h * (1f - (pct / 100f).coerceIn(0f, 1f))
+
+                        for (i in 1..4) {
+                            val y = h * (i / 4f)
+                            drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, y), Offset(w, y), 1f)
+                        }
+
+                        // Vertical marker: Recommended Burst Target (e.g. 450ms)
+                        val burstX = mapX(config.hipfireStabilizer.burstTargetMs.toFloat())
+                        drawLine(
+                            color = StatusPassGreen.copy(alpha = 0.72f),
+                            start = Offset(burstX, 0f),
+                            end = Offset(burstX, h),
+                            strokeWidth = 2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                        )
+
+                        // Vertical marker: 1500ms handoff (t reaches 0%)
+                        val x1500 = mapX(1500f)
+                        drawLine(
+                            color = StatusWarnAmber.copy(alpha = 0.80f),
+                            start = Offset(x1500, 0f),
+                            end = Offset(x1500, h),
+                            strokeWidth = 2.2f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+                        )
+
+                        // Reference decay line t(ms) = 1 - min(ms/1500, 1) (Amber dashed)
+                        val decayPath = Path().apply {
+                            timelineDecayPts.forEachIndexed { idx, (ms, pct) ->
+                                val x = mapX(ms)
+                                val y = mapPctY(pct)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
+                        }
+                        drawPath(
+                            path = decayPath,
+                            color = StatusWarnAmber,
+                            style = Stroke(
+                                3.0f,
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                            )
+                        )
+
+                        // Effective TouchSwitch Hip-Fire gain(ms) (Cyan solid)
+                        val gainPath = Path().apply {
+                            timelineGainPts.forEachIndexed { idx, (ms, g) ->
+                                val x = mapX(ms)
+                                val y = mapGainY(g)
+                                if (idx == 0) moveTo(x, y) else lineTo(x, y)
+                            }
+                        }
+                        drawPath(gainPath, TelemetryCyan, style = Stroke(4.2f, cap = StrokeCap.Round))
                     }
                 }
 
                 // Dynamic Y-max scale badge at top-right inside graph
-                val yMaxLabel = if (activeTab == CurveChartTab.HIPFIRE) {
-                    "MAX ${TouchCurveEngine.fmt(maxOf(hipPeak * 1.15f, 12f), 0)}x"
-                } else {
-                    "MAX ${TouchCurveEngine.fmt(maxOf(scopePeak * 1.15f, 24f), 0)}x"
+                val yMaxLabel = when (activeTab) {
+                    CurveChartTab.HIPFIRE -> "MAX ${TouchCurveEngine.fmt(maxOf(hipPeak * 1.15f, 12f), 0)}x"
+                    CurveChartTab.SCOPE -> "MAX ${TouchCurveEngine.fmt(maxOf(scopePeak * 1.15f, 24f), 0)}x"
+                    CurveChartTab.TIMELINE_1500 -> "0→2.0s · MAX ${TouchCurveEngine.fmt(maxOf(timelinePeak * 1.15f, 12f), 0)}x"
                 }
                 Text(
                     text = yMaxLabel,
@@ -321,16 +403,24 @@ fun TouchCurveGraphCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (activeTab == CurveChartTab.HIPFIRE) {
-                    ChartLegendDot(color = primary, text = if (hasSyncTanh) "Sync tanh 0°" else "Kéo thẳng 0°")
-                    ChartLegendDot(color = TelemetryCyan, text = "Kéo chéo 35°")
-                    if (hasCapCorridor) {
-                        ChartLegendDot(color = StatusWarnAmber, text = "Trần Drive Cap")
+                when (activeTab) {
+                    CurveChartTab.HIPFIRE -> {
+                        ChartLegendDot(color = primary, text = if (hasSyncTanh) "Sync tanh 0°" else "Kéo thẳng 0°")
+                        ChartLegendDot(color = TelemetryCyan, text = "Kéo chéo 35°")
+                        if (hasCapCorridor) {
+                            ChartLegendDot(color = StatusWarnAmber, text = "Trần Drive Cap")
+                        }
                     }
-                } else {
-                    ChartLegendDot(color = ScopeAccentPurple, text = "Thẳng 0° (F1)")
-                    ChartLegendDot(color = TelemetryCyan, text = "Địch chạy 38°")
-                    ChartLegendDot(color = StatusPassGreen, text = "Giữ ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x")
+                    CurveChartTab.SCOPE -> {
+                        ChartLegendDot(color = ScopeAccentPurple, text = "Thẳng 0° (F1)")
+                        ChartLegendDot(color = TelemetryCyan, text = "Địch chạy 38°")
+                        ChartLegendDot(color = StatusPassGreen, text = "Giữ ≤${TouchCurveEngine.fmt(config.scopeConfig.afterCap)}x")
+                    }
+                    CurveChartTab.TIMELINE_1500 -> {
+                        ChartLegendDot(color = TelemetryCyan, text = "Gain TouchSwitch")
+                        ChartLegendDot(color = StatusWarnAmber, text = "Suy giảm t (1.5s)")
+                        ChartLegendDot(color = StatusPassGreen, text = "Burst ${config.hipfireStabilizer.burstTargetMs}ms")
+                    }
                 }
             }
         }

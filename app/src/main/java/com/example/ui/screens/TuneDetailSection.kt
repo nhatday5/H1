@@ -307,9 +307,9 @@ fun LazyListScope.tuneDetailSection(
             title = "Ống Ngắm 2X/4X Siêu Nhạy & Macro (Khớp Thanh 3)",
             liveSummary = "2X ${if (sc.enabled) sc.rangePreset.label else "TẮT"} (${TouchCurveEngine.fmt(sc.baseGain)}x) · Ngắm ${qs.triggerDelayMs}ms · Macro ${scClimb.speedPxS}px/s",
             quickHint = if (isRootMode) {
-                "Công thức riêng khi mở Ống Ngắm 2X/4X (tách 100% khỏi bắn gần) + tinh chỉnh Macro 2X & Bù Kéo Đều 100Hz."
+                "Công thức riêng khi mở Ống Ngắm 2X/4X (tách 100% khỏi bắn gần) + tinh chỉnh Evdev 2X & Bù Kéo Đều 100Hz (chỉ Root)."
             } else {
-                "Công thức riêng cho Ống Ngắm 2X/4X + tốc độ chạm 2X và vuốt Bù Kéo Đều cho dịch vụ Trợ năng Không Root."
+                "Công thức riêng cho Ống Ngắm 2X/4X (tách 100% khỏi bắn thường) dùng để quy đổi độ nhạy 2X/4X & luyện trong Sandbox."
             },
             accent = ScopeAccentPurple,
             expanded = expandedGroupId == "scope_stribeck",

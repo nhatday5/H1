@@ -15,13 +15,13 @@ enum class DeviceExecutionMode(
         key = "root",
         shortLabel = "Root",
         label = "Chế độ Root",
-        summary = "Tự nạp thẳng 59 khóa vào 98-auto-dpi.sh + Macro cảm ứng nền 100Hz"
+        summary = "Nạp thẳng 59 khóa tầng Kernel + Auto-Tilt · Áp lực evdev · Hành lang đầu · pointer_speed=7 (chỉ mở khi uid=0)"
     ),
     NO_ROOT(
         key = "no_root",
         shortLabel = "Không Root",
         label = "Chế độ Không Root",
-        summary = "Trợ năng chạm/kéo tự động + Tâm ngắm nổi + Quy đổi Độ nhạy & DPI chuẩn máy"
+        summary = "An toàn không dùng Trợ năng hay Icon nổi · Quy đổi Độ nhạy Free Fire, DPI & luyện vuốt chuẩn"
     )
 }
 
@@ -331,12 +331,16 @@ object NoRootSensitivityAdvisor {
         val smallestWidthDp = (460 + (m.liftAndSustainPct * 0.85f) + (m.scopeUltraLightPct * 0.45f)).roundToInt().coerceIn(440, 600)
 
         val tip = when (cfg.daemon.activePreset) {
+            DaemonCombatPreset.ROOT_HEADSHOT_APEX ->
+                "Root Siêu Kéo Đầu · Apex chỉ mở khóa khi máy có Root (uid=0) để chạy Auto-Tilt 6.5°, Áp lực evdev F1 và Hành lang đầu 1px."
             DaemonCombatPreset.SMG_STEADY_SPRAY ->
                 "Chuẩn v8: đặt Nút Bắn $fireButtonPct%, hất dứt khoát ngay khung hình đầu để Viên 1 tách ngực, giữ tay kéo đều suốt băng MP40/UMP."
             DaemonCombatPreset.SCOPE_2X_4X ->
                 "Ống Ngắm Siêu Nhẹ: đặt Ống ngắm 2X = $scope2x · 4X = $scope4x trong game để bật ống lên kéo nhẹ tênh toàn dải."
             DaemonCombatPreset.SHOTGUN_JDRAG ->
                 "Đặt Nút Bắn $fireButtonPct%, vuốt nhẹ chữ J hướng theo chiều địch chạy để viên M1887 ăn ngay đầu ở cự ly gần."
+            DaemonCombatPreset.PURE_STABILIZER ->
+                "Ổn Định 1.5s: đo cảm giác xoay cam chuẩn trong tab Vùng nút (chế độ KHÔNG bắn) rồi giữ nhịp loạt ngắn ${cfg.hipfireStabilizer.burstTargetMs}ms để reset 1.5s gọn."
             else ->
                 "Chỉnh Độ rộng nhỏ nhất (Smallest Width) = ${smallestWidthDp}dp trong Tùy chọn nhà phát triển và kéo Tốc độ con trỏ lên tối đa."
         }
@@ -483,6 +487,44 @@ object FormulaGuideCatalog {
                 FormulaKeyExplainer("sustain_escape_px (10px) & gloo_reversal_mult (4.2x)", "Quãng thoát sấy để đảo chiều đặt keo lập tức mà không cần nhấc tay."),
                 FormulaKeyExplainer("gain_y_down (15.5x) & down_boost_max (24.0x)", "Lực kéo riêng chiều đi xuống đặt bom keo."),
                 FormulaKeyExplainer("Đấu A/B: 1€ Adaptive vs α-β-γ Predictive", "1€ ưu tiên độ đầm sạch nhiễu; α-β-γ dự báo gia tốc bù trễ màn hình 6–12ms.")
+            )
+        ),
+        FormulaGuideItem(
+            id = "stabilizer_1500",
+            numberTag = "06",
+            title = "Ổn Định Input Thuần & Nhịp Giữ Cò 1.5s (Hip-Fire vs 2X/4X)",
+            subtitle = "Preset #6 · Mượt nhịp đầu, liên tục qua mốc 1.5s, đo chuẩn KHÔNG bắn & tách riêng Ống ngắm",
+            formulaCode = "t(ms) = 1 − min(ms / 1500, 1)  ·  Đo chuẩn không bắn: 0.4345°/đv · Deadzone 12px · FOV 60°",
+            rootOnlyNote = "Thuần input cảm ứng 100% — tự chiếu gọn sang đúng 59 khóa chuẩn của daemon Root, không đụng 2X/4X",
+            plainExplanation = "Trong thực chiến hip-fire, lực bám mục tiêu mạnh nhất ở khung hình đầu tiên của loạt bắn (t = 100%) rồi giảm tuyến tính về 0% sau đúng 1.5 giây giữ cò liên tục, và reset về đầu mỗi khi nhả cò. Vì vậy TouchSwitch cung cấp Bộ Ổn Định Input Thuần gồm 4 nguyên tắc thực chiến: (1) làm êm xung mở màn ở 0–120ms đầu để tránh nổ gain vọt ngược khi lực bám giảm; (2) chuyển lực liên tục C¹ dọc 0→1500ms để không hẫng tay tại mốc 1.5s; (3) giới hạn trần đảo chiều trong lúc đang bắn để chống khựng rồi văng đột ngột; và (4) hướng dẫn nhịp bắn ngắn 350–650ms giúp reset cò gọn. Toàn bộ cơ chế này CHỈ áp dụng cho Hip-Fire, tách biệt 100% khỏi Ống ngắm 2X/4X.",
+            exampleScenario = "Ví dụ: Trước khi vào trận, mở tab Vùng nút → chế độ 'Đo Chuẩn KHÔNG Bắn' để căn đúng độ nhạy xoay cam thật (chuẩn tham chiếu 0.4345°/đv, deadzone 12px, FOV 60°). Khi giao tranh, bật Preset 'Ổn Định Thực Chiến · 1.5s' và giữ nhịp loạt ngắn ~450ms rồi nhả cò reset.",
+            exampleOutcome = "Tâm đi mượt từ viên đầu tới quá 1.5s không bị văng ngược hay hẫng bậc; xoay cam ngoài lúc bắn vẫn sạch chuẩn; Ống ngắm 2X/4X giữ nguyên cài đặt độc lập.",
+            increaseWhen = "Tăng Hệ số vùng bắn (75–100%) hoặc chọn nhịp 650–900ms nếu bạn hay sấy băng dài và muốn tay kéo nhẹ hơn.",
+            decreaseWhen = "Hạ Hệ số vùng bắn (45–65%) và bật đủ 3 khóa (Chống nổ F1 · Mượt 1.5s · Giảm văng) nếu hay bị văng tâm ngược lúc sấy hoặc vừa thả cò.",
+            keyBreakdown = listOf(
+                FormulaKeyExplainer("Chống nổ nhịp đầu (0–120ms)", "Giảm bớt xung đột biến ở khung hình 0 để tránh tâm bật văng ngay khi lực bám giảm ở khung hình tiếp theo."),
+                FormulaKeyExplainer("Chuyển mượt C¹ qua 1.5s", "Hòa chuyển êm theo đường cong liên tục dọc 0→1500ms, tuyệt đối không tạo bước nhảy gắt tại mốc 1.5 giây."),
+                FormulaKeyExplainer("Giảm văng đảo chiều (≤22x)", "Giới hạn hệ số đảo chiều cực đoan trong lúc đang bắn liên tục để tránh hiện tượng bị đè rồi văng quá tay."),
+                FormulaKeyExplainer("Đo chuẩn KHÔNG bắn & tách 2X/4X", "Đo cảm giác xoay cam thuần khi không bắn trong tab Vùng nút; không bao giờ suy diễn nhịp 1.5s sang Ống ngắm 2X/4X.")
+            )
+        ),
+        FormulaGuideItem(
+            id = "root_headshot_apex",
+            numberTag = "07",
+            title = "Bộ Công Thức Độc Quyền ROOT (Evdev 1px · Auto-Tilt · Áp Lực F1 · Hành Lang Đầu)",
+            subtitle = "Preset #7 & Thẻ Root Pro · Chỉ mở khóa khi xác thực thành công su (uid=0) · Thuần tầng input Kernel",
+            formulaCode = "auto_tilt=1 (6.5°) · pressure_gain=0.55 · vel_low_px=1 · opt_vel_corridor=1 · opt_soft_brake=1 · pointer_speed=7",
+            rootOnlyNote = "Độc quyền Root (uid=0): can thiệp trực tiếp cảm ứng tầng kernel /dev/input/eventX & 98-auto-dpi.sh, không cần Trợ năng hay Icon nổi",
+            plainExplanation = "Máy Không Root bị Android giới hạn ở tầng ứng dụng nên không thể đọc áp lực chạm thô, không thể xóa vùng chết 6–12px của hệ điều hành và không thể xoay trục cung ngón cái trước khi sự kiện vào game. Khi app được cấp quyền Root thật (su / uid=0), bộ công thức Root Siêu Kéo Đầu mở khóa đồng thời 5 vũ khí tầng input mà Không Root không bao giờ làm được: (1) Auto-Tilt 6.5° tự nắn quỹ đạo vòng cung tự nhiên của ngón cái thành đường kéo thẳng đứng 100% lực lên đầu; (2) Áp Lực Evdev F1 đọc lực nhấn ngón cái (ABS_MT_PRESSURE) để kích nổ xung phá ngực ngay viên đầu; (3) Evdev Zero-Slop hạ ngưỡng nhận diện xuống 1px kèm đẩy pointer_speed=7 toàn hệ thống; (4) Hành Lang Đầu siết rung ngang khi vuốt thẳng (<14°) mà vẫn tự mở thoáng khi kéo chéo bám địch chạy; (5) Phanh Êm Đầu & Khóa Tụt Ngực giúp tâm đậu gọn vùng đầu suốt băng đạn.",
+            exampleScenario = "Ví dụ: Khi cấp quyền su (uid=0) và chọn Preset 'Root Siêu Kéo Đầu · Apex', bạn chỉ cần chạm nhẹ 1–2px và ấn nhẹ ngón cái vuốt lên theo quán tính tự nhiên. Auto-Tilt tự bù góc lệch cung ngón cái, áp lực chạm kích nổ phá ngực F1, Hành Lang Đầu giữ đường đạn thẳng tắp vào trán rồi Soft-Brake khóa êm không tụt xuống ngực.",
+            exampleOutcome = "Cảm giác kéo đầu nhẹ, thẳng, dính ngay từ pixel đầu tiên, tách biệt 100% khỏi Ống ngắm 2X/4X và hoàn toàn không cần bật Trợ năng hay Icon nổi rườm rà.",
+            increaseWhen = "Tăng thanh Cường độ Root (75–100%) nếu muốn lực bứt viên 1 theo áp lực nhấn và độ siết Hành Lang Đầu mạnh hơn nữa.",
+            decreaseWhen = "Hạ thanh Cường độ Root (40–65%) hoặc tắt Hành Lang Đầu nếu bạn hay vừa kéo thẳng vừa lắc ngang liên tục.",
+            keyBreakdown = listOf(
+                FormulaKeyExplainer("auto_tilt=1 & tilt_deg=6.5°", "Tự động xoay trục tọa độ cảm ứng tầng kernel để chuyển cung ngón cái tự nhiên thành đường kéo thẳng lên đầu."),
+                FormulaKeyExplainer("pressure_gain=0.55 (ABS_MT_PRESSURE)", "Đọc lực ấn thô từ chip cảm ứng evdev: ấn chắc tay ở viên 1 lập tức cộng xung bứt phá ngực."),
+                FormulaKeyExplainer("vel_low_px=1 & settings put system pointer_speed 7", "Xóa gần như toàn bộ vùng chết (touch slop) về 1px và mở trần tốc độ con trỏ hệ thống Android."),
+                FormulaKeyExplainer("opt_vel_corridor=1 & opt_soft_brake=1", "Khóa rung lệch trái/phải trong hành lang kéo đầu (<14°) và hãm tụt ngực êm (sustain_down_damp ≤ 0.24) khi sấy dài.")
             )
         )
     )

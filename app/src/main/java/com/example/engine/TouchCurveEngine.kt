@@ -109,6 +109,38 @@ object TouchCurveEngine {
     const val REF_LANDSCAPE_W = 2712
     const val REF_LANDSCAPE_H = 1220
 
+    // Clean non-firing hip-fire calibration references (measured while NOT firing)
+    const val HIP_REF_DEG_PER_UNIT = 0.4345f
+    const val HIP_REF_DEADZONE_PX = 12.0f
+    const val HIP_REF_FOV_DEG = 60.0f
+    const val HIP_DECAY_WINDOW_MS = 1500.0f
+
+    /**
+     * Reference continuous-fire pull decay curve: t = 1 - min(elapsedMs / 1500, 1).
+     * Used purely for ergonomic burst coaching, timeline visualization, and C¹ gain-transition smoothing.
+     */
+    fun referenceHipfireDecayT(elapsedMs: Long): Float =
+        (1f - (elapsedMs.coerceAtLeast(0L) / HIP_DECAY_WINDOW_MS).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+
+    /**
+     * Clean angular rotation estimate when calibrating WITHOUT firing (subtracts ~12px deadzone).
+     */
+    fun estimateNonFiringTurnDeg(travelPx: Float, effectiveGain: Float): Float {
+        val activePx = (travelPx - HIP_REF_DEADZONE_PX).coerceAtLeast(0f)
+        // Normalize virtual swipe units relative to 10px input unit scale
+        return (activePx / 10f) * effectiveGain.coerceIn(0.5f, 20f) * HIP_REF_DEG_PER_UNIT
+    }
+
+    /**
+     * Evaluates burst/tap rhythm relative to the 1.5s continuous-fire decay window.
+     */
+    fun evaluateBurstCadence(durationMs: Long, targetBurstMs: Int): String = when {
+        durationMs <= 0L -> "Sẵn sàng đo nhịp"
+        durationMs <= targetBurstMs.toLong() -> "Burst đẹp (${durationMs}ms ≤ ${targetBurstMs}ms) · Reset 1.5s gọn"
+        durationMs < 1500L -> "Đang giữ cò (${durationMs}ms · t≈${(referenceHipfireDecayT(durationMs) * 100f).toInt()}%) · Nhả cò sớm để giữ nhịp"
+        else -> "Quá 1.5s (${durationMs}ms · t=0%) · 100% đường cong tay"
+    }
+
     fun isPointInZone(
         normX: Float,
         normY: Float,
@@ -228,6 +260,39 @@ object TouchCurveEngine {
                 severity = ConflictSeverity.WARNING,
                 title = "Trần lực drive_cap_max (${fmt(config.driveCapMax)}x) đang bóp Kéo Tầm Gần",
                 detail = "Khi bật Kéo Tầm Gần Vào Đầu, hãy nâng drive_cap_max >= 24.0x hoặc tắt CAP_CORRIDOR để không cắt xung phá ngực."
+            )
+        }
+
+        val hs = config.hipfireStabilizer
+        if ((config.breakBoost > 3.50f || (config.closeRange.enabled && config.closeRange.boostMult > 3.20f)) &&
+            (!hs.enabled || !hs.smoothFirstShotRamp)
+        ) {
+            warnings += ConflictWarning(
+                id = "high_f1_spike_conflict",
+                severity = ConflictSeverity.WARNING,
+                title = "Gain mở màn rất cao dễ 'nổ tâm' ngay sau frame đầu",
+                detail = "Ở frame 0 của loạt bắn, góc ngắm bị khóa về mục tiêu rồi mới giảm dần lực kéo; boost đầu cú vuốt quá gắt dễ bùng đột ngột ở frame 2–5. Bật 'Ổn định Thực Tế · Chống nổ viên đầu' để làm mượt."
+            )
+        }
+
+        val peakReversal = config.downBoostMax * config.gestureGate.glooReversalMult
+        if (config.gestureGate.glooReversalEnabled && peakReversal > 110.0f &&
+            (!hs.enabled || !hs.limitReversalWhileFiring)
+        ) {
+            warnings += ConflictWarning(
+                id = "turbo_reversal_whiplash",
+                severity = ConflictSeverity.WARNING,
+                title = "Turbo đảo chiều (${fmt(peakReversal, 0)}x) quá gắt khi giữ cò",
+                detail = "Nhân đảo chiều quá cao trong lúc đang bắn liên tục (0–1.5s) dễ tạo cảm giác 'lúc dính lúc văng'. Bật 'Giảm văng khi giữ cò' hoặc hạ down_boost_max / gloo_reversal_mult."
+            )
+        }
+
+        if (config.scopeConfig.enabled && hs.enabled) {
+            warnings += ConflictWarning(
+                id = "scope_unverified_notice",
+                severity = ConflictSeverity.INFO,
+                title = "Ống ngắm 2X/4X tách biệt hoàn toàn khỏi nhịp 1.5s Hip-Fire",
+                detail = "Bộ Ổn Định 1.5s chỉ áp dụng cho bắn thường (Hip-Fire) và KHÔNG suy rộng sang đường quang học 2X/4X — đảm bảo bạn tự tinh chỉnh riêng 2X/4X an toàn."
             )
         }
 
@@ -408,19 +473,35 @@ object TouchCurveEngine {
             return GainSample(1.0f, 1.0f, "Tắt")
         }
 
+        val hs = config.hipfireStabilizer
+
         // 1. ZERO-LAG TURBO GLOO REVERSAL (100% isolated from Hipfire & Scope)
         val filterLeadBonus = if (config.formulaSelection.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) {
             1f + (0.06f * smoothstep(220f, 1100f, velocityPxS))
         } else 1.0f
 
         if (isContinuousReversal) {
-            val revGain = (config.downBoostMax * config.gestureGate.glooReversalMult * filterLeadBonus)
-                .coerceIn(1.50f, 240.00f)
-            return GainSample(revGain, 1.0f, "Turbo Keo (0-lag)")
+            val rawRevGain = config.downBoostMax * config.gestureGate.glooReversalMult * filterLeadBonus
+            val revGain = if (hs.enabled && hs.limitReversalWhileFiring) {
+                rawRevGain.coerceIn(1.50f, 22.00f)
+            } else {
+                rawRevGain.coerceIn(1.50f, 240.00f)
+            }
+            val revLabel = if (hs.enabled && hs.limitReversalWhileFiring) {
+                "Keo Ổn Định (Chống văng)"
+            } else {
+                "Turbo Keo (0-lag)"
+            }
+            return GainSample(revGain, 1.0f, revLabel)
         }
         if (isDownwardGloo) {
             val downFactor = (0.85f + 0.15f * (velocityPxS / 420f).coerceIn(0f, 1f))
-            val dnGain = (config.downBoostMax * downFactor * filterLeadBonus).coerceIn(1.20f, 160.00f)
+            val rawDnGain = config.downBoostMax * downFactor * filterLeadBonus
+            val dnGain = if (hs.enabled && hs.limitReversalWhileFiring) {
+                rawDnGain.coerceIn(1.20f, 16.00f)
+            } else {
+                rawDnGain.coerceIn(1.20f, 160.00f)
+            }
             return GainSample(dnGain, 1.0f, "Keo nhanh (Down)")
         }
 
@@ -789,13 +870,92 @@ object TouchCurveEngine {
             }
         }
 
+        // Pure-Input Hip-Fire Stabilizer (NEVER applied to Scope 2X/4X):
+        // 1) Smooth First-Shot Ramp: suppresses explosive frame 0..140ms spikes so aim doesn't burst when decay begins.
+        // 2) Smooth C¹ 1500ms Transition: blends firingGainScale (at 0ms) smoothly to 1.00x (at 1500ms+) with ZERO step-jump.
+        var effCrKickPx = crKickPx
+        if (hs.enabled) {
+            val firingScale = hs.firingGainScale.coerceIn(0.35f, 1.00f)
+            val transitionScale = if (hs.smooth1500msTransition) {
+                // C¹ smoothstep across the 0 -> 1500ms continuous-fire decay window
+                val decayProgress = smoothstep(0f, HIP_DECAY_WINDOW_MS, elapsedMs.toFloat())
+                firingScale + (1.0f - firingScale) * decayProgress
+            } else {
+                firingScale
+            }
+
+            if (hs.smoothFirstShotRamp && elapsedMs < 180L) {
+                // Smoothly tame opening spike relative to baseCurve so gain ramps instead of exploding after frame 0
+                val ramp = 0.25f + 0.75f * smoothstep(20f, 165f, elapsedMs.toFloat())
+                val stableFloor = baseCurve * transitionScale
+                val spikeExcess = (gainY - stableFloor).coerceAtLeast(0f)
+                gainY = stableFloor + spikeExcess * ramp * 0.45f
+                effCrKickPx *= (ramp * 0.35f)
+                phaseLabel = "Ổn định F1 · Ramp mượt (${elapsedMs}ms)"
+            } else {
+                // Blend smoothly toward stable tracking curve to prevent abrupt step-jump at 1500ms
+                val smoothTarget = baseCurve * (1.0f + 0.28f * smoothstep(200f, 1500f, elapsedMs.toFloat()))
+                val blendedGain = gainY * transitionScale
+                gainY = if (hs.smooth1500msTransition) {
+                    blendedGain * 0.65f + smoothTarget * 0.35f
+                } else {
+                    blendedGain
+                }
+                if (elapsedMs >= 1500L) {
+                    phaseLabel = "Sau 1.5s · 100% Đường cong mượt"
+                } else if (hs.smooth1500msTransition) {
+                    val tPct = (referenceHipfireDecayT(elapsedMs) * 100f).toInt()
+                    phaseLabel = "Ổn định 1.5s (t≈${tPct}% · scale ${fmt(transitionScale)}x)"
+                }
+            }
+        }
+
+        // Root-Exclusive Kernel/Evdev Headshot Suite (pure input-layer projection: Auto-Tilt, Pressure F1, Zero-Slop 1px, Head Corridor):
+        val rp = config.rootHeadshotPro
+        if (rp.enabled && !hs.enabled) {
+            val power = rp.headPowerLevel.coerceIn(0.15f, 1.00f)
+            // 1. Natural Thumb-Arc Auto-Tilt vector restoration (recovers vertical lift lost to 4..10° natural right-thumb arc)
+            if (rp.autoTiltComp && absAngle in 1f..22f) {
+                val alignedDeg = (absAngle - rp.tiltCompDeg).coerceAtLeast(0f)
+                val rawCos = cos(Math.toRadians(absAngle.toDouble())).toFloat().coerceAtLeast(0.55f)
+                val alignedCos = cos(Math.toRadians(alignedDeg.toDouble())).toFloat().coerceAtLeast(rawCos)
+                val tiltRecovery = (alignedCos / rawCos).coerceIn(1.00f, 1.14f)
+                gainY *= tiltRecovery
+            }
+            // 2. Evdev Zero-Slop 1px F1 Micro-Lift + Touch-Pressure Trigger (active in chest-break window 0..42px)
+            if (travelPx <= 42f && elapsedMs <= 65L) {
+                val slopBoost = if (rp.evdevZeroSlopPoll) 1.0f + (0.18f + 0.16f * power) else 1.0f
+                val pressMult = if (rp.pressureBoost) 1.0f + (rp.pressureGainLevel * 0.24f) else 1.0f
+                gainY *= (slopBoost * pressMult)
+                if (rp.pressureBoost) {
+                    effCrKickPx += (14f + 22f * rp.pressureGainLevel).coerceIn(0f, 40f) *
+                        (1f - smoothstep(10f, 42f, travelPx))
+                }
+                phaseLabel = "Root Evdev 1px · Bật Đầu F1 (${(power * 100f).toInt()}%)"
+            } else if (travelPx in 42f..105f) {
+                // 3. Head-Band Soft-Brake Equilibrium: glides smoothly into head zone with easy red-number lock
+                val headBoost = 1.0f + 0.14f * power
+                val settleSoft = 1.0f - 0.08f * smoothstep(68f, 105f, travelPx)
+                gainY *= (headBoost * settleSoft)
+                phaseLabel = "Root Soft-Brake · Giữ Vùng Đầu"
+            } else if (rp.antiChestDropLock) {
+                // 4. Anti-Chest-Drop Lock during sustained spray
+                gainY *= (1.0f + 0.12f * power)
+                phaseLabel = "Root Khóa Tụt Ngực · Sấy Đầu"
+            }
+        }
+
         if (hasCapCorridor) {
             gainY = min(gainY, max(config.driveCapMax, d.gainYMax))
         }
 
         val hipStraightMicro = absAngle < 10f && lateralVelPxS < 130f
         val gainX = if (hipStraightMicro) {
-            if (hasCapCorridor && d.optVelCorridor) config.corridorXDamp else d.gainX.coerceIn(0.50f, 12.00f)
+            when {
+                rp.enabled && rp.verticalCorridorLock -> (0.58f - 0.16f * rp.headPowerLevel.coerceIn(0f, 1f)).coerceIn(0.40f, 0.62f)
+                hasCapCorridor && d.optVelCorridor -> config.corridorXDamp
+                else -> d.gainX.coerceIn(0.50f, 12.00f)
+            }
         } else {
             val angleDrive = (absAngle - 9f).coerceAtLeast(0f) / 22f
             val velDrive = (lateralVelPxS - 110f).coerceAtLeast(0f) / 380f
@@ -813,7 +973,7 @@ object TouchCurveEngine {
             gainY = gainY.coerceIn(0.40f, 5000.0f),
             gainX = gainX.coerceIn(0.35f, 45.00f),
             phaseLabel = phaseLabel,
-            additiveKickPx = crKickPx
+            additiveKickPx = effCrKickPx
         )
     }
 
@@ -874,6 +1034,36 @@ object TouchCurveEngine {
             prevStepPx = deltaIn
         }
         return list
+    }
+
+    /**
+     * Plots Hip-Fire continuous-fire timeline across 0..2000ms:
+     * - First list: TouchSwitch effective Hip-Fire gainY(ms)
+     * - Second list: Reference decay t(ms) = (1 - min(ms/1500, 1)) * 100 (%)
+     */
+    fun generateDecayTimelineCurve(
+        config: EngineConfig,
+        steps: Int = 36
+    ): Pair<List<Pair<Float, Float>>, List<Pair<Float, Float>>> {
+        val gainPts = mutableListOf<Pair<Float, Float>>()
+        val decayPts = mutableListOf<Pair<Float, Float>>()
+        for (i in 0..steps) {
+            val ms = (i.toFloat() / steps) * 2000f
+            val travelPx = (10f + (ms / 2000f) * 260f)
+            val velPxS = (560f - (ms / 2000f) * 260f).coerceAtLeast(220f)
+            val sample = sampleGainCurve(
+                config = config,
+                velocityPxS = velPxS,
+                angleDeg = 6f,
+                travelPx = travelPx,
+                elapsedMs = ms.toLong(),
+                deltaUpPx = 2.8f,
+                prevDeltaUpPx = if (i == 0) 0f else 2.2f
+            )
+            gainPts += ms to sample.gainY
+            decayPts += ms to (referenceHipfireDecayT(ms.toLong()) * 100f)
+        }
+        return gainPts to decayPts
     }
 
     /**
@@ -1048,33 +1238,91 @@ object TouchCurveEngine {
     fun buildRealDaemonNumericPairs(config: EngineConfig): List<Pair<String, String>> {
         val d = config.daemon
         val sel = config.formulaSelection
+        val hs = config.hipfireStabilizer
+        val rp = config.rootHeadshotPro
         val bounds = computeFireBounds(config)
-        val optDriveCap = if (d.optDriveCap || (config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules)) 1 else 0
-        val optSoftBrake = if (d.optSoftBrake || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
-        val optVelCorridor = if (d.optVelCorridor) 1 else 0
+        val rpPower = if (rp.enabled) rp.headPowerLevel.coerceIn(0.15f, 1.00f) else 0f
 
-        // Project Close-Range F1 + A/B Formula Duel selections onto exact real daemon keys (preserves exact 59 keys!)
+        val optDriveCap = if (d.optDriveCap || hs.enabled || (config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules)) 1 else 0
+        val optSoftBrake = if (d.optSoftBrake || hs.enabled || (rp.enabled && rp.antiChestDropLock) || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
+        val optVelCorridor = if (d.optVelCorridor || (rp.enabled && rp.verticalCorridorLock)) 1 else 0
+
+        // Project Close-Range F1 + A/B Formula Duel + Hipfire Stabilizer + Root Headshot Pro cleanly onto exact 59 real daemon keys!
         val cr = config.closeRange
-        val crFactor = if (cr.enabled) {
+        val crFactor = if (cr.enabled && !(hs.enabled && hs.smoothFirstShotRamp)) {
             (((cr.boostMult - 1.0f) / 1.15f) + ((cr.f1JerkBoost - 1.0f) * 0.55f)).coerceIn(0f, 6.0f)
+        } else if (cr.enabled) {
+            // Gently dampened F1 projection when smoothFirstShotRamp is enabled
+            ((((cr.boostMult - 1.0f) / 1.15f) + ((cr.f1JerkBoost - 1.0f) * 0.55f)) * 0.35f).coerceIn(0f, 2.0f)
         } else 0f
 
+        val stabScale = if (hs.enabled) hs.firingGainScale.coerceIn(0.35f, 1.00f) else 1.0f
+        val rootLiftMult = if (rp.enabled && !hs.enabled) 1.0f + 0.18f * rpPower else 1.0f
         val baseSlopeBonus = if (sel.baseCurveAlgo == BaseCurveAlgo.NATURAL_JUMP) 0.55f else 0f
         val luGreLeadBonus = if (sel.f1BreakAlgo == F1BreakAlgo.LUGRE_DYNAMIC) 0.42f else 0f
-        val slidingBrakeRatio = if (sel.sustainAlgo == SustainControlAlgo.SLIDING_MODE_PD) {
-            (d.brakeRatio * 0.92f).coerceIn(0.65f, 1.00f)
-        } else d.brakeRatio
-        val filterCutoffMult = if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.28f else 1.0f
-        val filterBetaMult = if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.35f else 1.0f
+        val slidingBrakeRatio = when {
+            rp.enabled && rp.antiChestDropLock -> (d.brakeRatio * 0.90f).coerceIn(0.75f, 0.95f)
+            sel.sustainAlgo == SustainControlAlgo.SLIDING_MODE_PD -> (d.brakeRatio * 0.92f).coerceIn(0.65f, 1.00f)
+            else -> d.brakeRatio
+        }
+        val filterCutoffMult = (if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.28f else 1.0f) *
+            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.35f else 1.0f)
+        val filterBetaMult = (if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.35f else 1.0f) *
+            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.40f else 1.0f)
 
-        val effKSlope = (d.kSlope + 0.22f * crFactor + baseSlopeBonus).coerceAtMost(5.00f)
-        val effLeadMax = (d.leadMax + 0.35f * crFactor + luGreLeadBonus).coerceAtMost(6.50f)
+        val effGMid = (config.gMid * stabScale * rootLiftMult).coerceIn(0.50f, 55.00f)
+        val effBreakBoost = when {
+            hs.enabled && hs.smoothFirstShotRamp -> (config.breakBoost * 0.45f).coerceIn(0.10f, 2.20f)
+            rp.enabled -> (config.breakBoost * (1.0f + 0.24f * rpPower)).coerceIn(0.10f, 10.00f)
+            else -> config.breakBoost
+        }
+        val effBrakeGain = (config.brakeGain * stabScale * rootLiftMult).coerceIn(0.30f, 90.00f)
+        val effCushionGain = (d.cushionGain * stabScale * rootLiftMult).coerceIn(0.35f, 100.00f)
+        val effSustainGain = (config.sustainUpGain * stabScale * rootLiftMult).coerceIn(0.60f, 120.00f)
+        val effSustainClamp = (d.sustainUpClamp * stabScale * rootLiftMult).coerceIn(0.60f, 120.00f)
+        val effGainYBase = (d.gainYBase * stabScale * rootLiftMult).coerceIn(0.50f, 55.00f)
+        val effGainYMax = when {
+            hs.enabled -> min(d.gainYMax * stabScale, 28.00f).coerceAtLeast(effSustainGain + 2.0f)
+            rp.enabled -> max(d.gainYMax, effSustainGain * 1.45f).coerceAtMost(140.00f)
+            else -> d.gainYMax
+        }
+        val effDriveCap = if (hs.enabled) {
+            min(config.driveCapMax, effGainYMax + 4.0f)
+        } else max(config.driveCapMax, effGainYMax + 2.0f)
+        val effDownBoost = if (hs.enabled && hs.limitReversalWhileFiring) {
+            config.downBoostMax.coerceAtMost(14.00f)
+        } else config.downBoostMax
+        val effGainYDown = if (hs.enabled && hs.limitReversalWhileFiring) {
+            d.gainYDown.coerceAtMost(10.00f)
+        } else d.gainYDown
+
+        val effKSlope = (d.kSlope + 0.22f * crFactor + baseSlopeBonus + 0.35f * rpPower).coerceAtMost(5.00f)
+        val effLeadGain = (d.leadGain + 0.55f * rpPower).coerceAtMost(6.00f)
+        val effLeadMax = (d.leadMax + 0.35f * crFactor + luGreLeadBonus + 0.50f * rpPower).coerceAtMost(6.50f)
         val effCushionClose = if (cr.enabled) (d.cushionPxClose + cr.snapKickPx * 0.85f).coerceAtMost(1400f) else d.cushionPxClose
-        val effVelLow = (d.velLowPx * (1f - 0.18f * crFactor.coerceAtMost(3.0f)) *
-            if (sel.f1BreakAlgo == F1BreakAlgo.LUGRE_DYNAMIC) 0.75f else 1f).coerceAtLeast(1f)
-        val effVelHigh = (d.velHighPx * (1f - 0.14f * crFactor.coerceAtMost(3.0f))).coerceAtLeast(45f)
+        val effVelLow = if (rp.enabled && rp.evdevZeroSlopPoll) {
+            1f
+        } else {
+            (d.velLowPx * (1f - 0.18f * crFactor.coerceAtMost(3.0f)) *
+                if (sel.f1BreakAlgo == F1BreakAlgo.LUGRE_DYNAMIC) 0.75f else 1f).coerceAtLeast(1f)
+        }
+        val effVelHigh = (d.velHighPx * (1f - 0.14f * crFactor.coerceAtMost(3.0f)) *
+            if (rp.enabled && rp.evdevZeroSlopPoll) 0.82f else 1f).coerceAtLeast(45f)
         val effEuroCutoff = (config.euroMinCutoff * filterCutoffMult).coerceIn(1.5f, 50.0f)
         val effEuroBeta = (config.euroBeta * filterBetaMult).coerceIn(0.05f, 4.50f)
+        val effAutoTilt = d.autoTilt || (rp.enabled && rp.autoTiltComp)
+        val effTiltDeg = if (rp.enabled && rp.autoTiltComp) rp.tiltCompDeg.coerceIn(0f, 14f) else d.tiltDeg
+        val effPressureGain = if (rp.enabled && rp.pressureBoost) {
+            max(d.pressureGain, rp.pressureGainLevel).coerceIn(0f, 1.20f)
+        } else d.pressureGain
+        val effCorridorXDamp = if (rp.enabled && rp.verticalCorridorLock) {
+            min(config.corridorXDamp, (0.58f - 0.16f * rpPower)).coerceIn(0.38f, 0.85f)
+        } else config.corridorXDamp
+        val effSustainDownDamp = if (rp.enabled && rp.antiChestDropLock) {
+            min(d.sustainDownDamp, (0.28f - 0.08f * rpPower)).coerceIn(0.16f, 0.35f)
+        } else d.sustainDownDamp
+        val effConePower = if (rp.enabled) min(d.conePower, 0.10f).coerceAtLeast(0.05f) else d.conePower
+        val effSustainDelay = if (rp.enabled && rp.evdevZeroSlopPoll) min(d.sustainDelayS, 0.01f) else d.sustainDelayS
 
         return listOf(
             "fire_x_min" to fmt(bounds[0], 3),
@@ -1083,43 +1331,43 @@ object TouchCurveEngine {
             "fire_y_max" to fmt(bounds[3], 3),
             "zone_x_min" to fmt(d.zoneXMin),
             "gain_x" to fmt(d.gainX),
-            "gain_y_down" to fmt(d.gainYDown),
-            "down_boost_max" to fmt(config.downBoostMax),
+            "gain_y_down" to fmt(effGainYDown),
+            "down_boost_max" to fmt(effDownBoost),
             "strafe_mode" to if (config.strafeMode) "1" else "0",
             "strafe_x_boost" to fmt(config.strafeXBoost),
             "opt_drive_cap" to optDriveCap.toString(),
-            "drive_cap_max" to fmt(config.driveCapMax),
+            "drive_cap_max" to fmt(effDriveCap),
             "opt_soft_brake" to optSoftBrake.toString(),
             "opt_vel_corridor" to optVelCorridor.toString(),
             "euro_min_cutoff" to fmt(effEuroCutoff, 1),
             "euro_beta" to fmt(effEuroBeta),
-            "tilt_deg" to fmt(d.tiltDeg, 1),
-            "auto_tilt" to if (d.autoTilt) "1" else "0",
-            "g_mid" to fmt(config.gMid),
+            "tilt_deg" to fmt(effTiltDeg, 1),
+            "auto_tilt" to if (effAutoTilt) "1" else "0",
+            "g_mid" to fmt(effGMid),
             "motivity" to fmt(config.syncMotivity),
             "k_slope" to fmt(effKSlope),
             "v_mid" to fmt(config.syncSpeed, 0),
-            "lead_gain" to fmt(d.leadGain),
+            "lead_gain" to fmt(effLeadGain),
             "lead_max" to fmt(effLeadMax),
-            "break_boost" to fmt(config.breakBoost),
+            "break_boost" to fmt(effBreakBoost),
             "break_px" to fmt(d.breakPx, 1),
             "j_unhook_px" to fmt(d.jUnhookPx, 1),
             "j_span_px" to fmt(d.jSpanPx, 1),
-            "pressure_gain" to fmt(d.pressureGain),
+            "pressure_gain" to fmt(effPressureGain),
             "cushion_px_far" to fmt(d.cushionPxFar, 1),
             "cushion_px_close" to fmt(effCushionClose, 1),
-            "cushion_gain" to fmt(d.cushionGain),
+            "cushion_gain" to fmt(effCushionGain),
             "head_px_far" to fmt(d.headPxFar, 1),
             "head_px_close" to fmt(d.headPxClose, 1),
             "brake_ratio" to fmt(slidingBrakeRatio),
-            "brake_gain" to fmt(config.brakeGain),
+            "brake_gain" to fmt(effBrakeGain),
             "brake_min_out_px" to fmt(d.brakeMinOutPx, 1),
-            "cone_power" to fmt(d.conePower),
-            "corridor_x_damp" to fmt(config.corridorXDamp),
-            "sustain_delay_s" to fmt(d.sustainDelayS),
-            "sustain_up_gain" to fmt(config.sustainUpGain),
-            "sustain_up_clamp" to fmt(d.sustainUpClamp),
-            "sustain_down_damp" to fmt(d.sustainDownDamp),
+            "cone_power" to fmt(effConePower),
+            "corridor_x_damp" to fmt(effCorridorXDamp),
+            "sustain_delay_s" to fmt(effSustainDelay),
+            "sustain_up_gain" to fmt(effSustainGain),
+            "sustain_up_clamp" to fmt(effSustainClamp),
+            "sustain_down_damp" to fmt(effSustainDownDamp),
             "sustain_x_micro" to fmt(d.sustainXMicro),
             "sustain_x_gain" to fmt(d.sustainXGain),
             "sustain_escape_px" to fmt(d.sustainEscapePx, 0),
@@ -1130,8 +1378,8 @@ object TouchCurveEngine {
             "cam_v_mid" to fmt(d.camVMid, 0),
             "cam_euro_cutoff" to fmt(d.camEuroCutoff, 1),
             "cam_euro_beta" to fmt(d.camEuroBeta),
-            "gain_y_base" to fmt(d.gainYBase),
-            "gain_y_max" to fmt(d.gainYMax),
+            "gain_y_base" to fmt(effGainYBase),
+            "gain_y_max" to fmt(effGainYMax),
             "vel_low_px" to fmt(effVelLow, 0),
             "vel_high_px" to fmt(effVelHigh, 0)
         )
@@ -1140,8 +1388,9 @@ object TouchCurveEngine {
     fun generateConfText(config: EngineConfig): String {
         val sb = StringBuilder()
         val sel = config.formulaSelection
+        val rpTag = if (config.rootHeadshotPro.enabled) " | ROOT-PRO ${(config.rootHeadshotPro.headPowerLevel * 100f).toInt()}%" else ""
         sb.appendLine("# TouchSwitch Cockpit Pro (by @nhatday05) — /data/adb/touch_accel.conf")
-        sb.appendLine("# Khớp 100% 59 khóa thật · Nền v8 + 2X Siêu Nhạy · A/B: ${sel.baseCurveAlgo.shortTag} | ${sel.f1BreakAlgo.shortTag} | ${sel.scopeAlgo.shortTag} | ${sel.sustainAlgo.shortTag} | ${sel.filterAlgo.shortTag}")
+        sb.appendLine("# Khớp 100% 59 khóa thật · Nền v8 + 2X Siêu Nhạy$rpTag · A/B: ${sel.baseCurveAlgo.shortTag} | ${sel.f1BreakAlgo.shortTag} | ${sel.scopeAlgo.shortTag} | ${sel.sustainAlgo.shortTag} | ${sel.filterAlgo.shortTag}")
         sb.appendLine("enabled=${if (config.enabled) 1 else 0}")
         sb.appendLine("mode=${config.mode.key}")
         buildRealDaemonNumericPairs(config).forEach { (k, v) ->
@@ -1150,7 +1399,7 @@ object TouchCurveEngine {
         return sb.toString().trimEnd()
     }
 
-    fun generateShellCommand(config: EngineConfig): String {
+    fun generateShellCommand(config: EngineConfig, isRootMode: Boolean = true): String {
         val d = config.daemon
         val numericArgs = buildRealDaemonNumericPairs(config).joinToString(" ") { (k, v) -> "$k=$v" }
         val cmds = mutableListOf(
@@ -1163,6 +1412,9 @@ object TouchCurveEngine {
         }
         if (d.fps120) {
             cmds += "sh /data/adb/service.d/98-auto-dpi.sh fps 120"
+        }
+        if (isRootMode && config.rootHeadshotPro.enabled && config.rootHeadshotPro.evdevZeroSlopPoll) {
+            cmds += "settings put system pointer_speed 7"
         }
         return cmds.joinToString(" && ")
     }

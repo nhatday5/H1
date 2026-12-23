@@ -25,28 +25,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CenterFocusStrong
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.TouchCurveEngine
 import com.example.model.CloseRangeTier
-import com.example.model.CrosshairStyle
 import com.example.model.DaemonCombatPreset
 import com.example.model.DeviceExecutionMode
 import com.example.model.NoRootSensitivityAdvisor
@@ -108,6 +105,7 @@ import kotlin.math.roundToInt
  */
 fun LazyListScope.tuneBasicSection(
     uiState: TouchSwitchUiState,
+    onRequestRootAndEnterMode: () -> Unit,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
     onApplySteadySprayTier: (SteadySprayTier) -> Unit,
     onApplyHyperBoost: () -> Unit,
@@ -120,31 +118,37 @@ fun LazyListScope.tuneBasicSection(
     onUpdateMasterScopeUltraLight: (Int) -> Unit,
     onUpdateMasterStrafe: (Int) -> Unit,
     onUpdateMasterGlooReflex: (Int) -> Unit,
-    onToggleFloatingOverlay: () -> Unit,
+    onToggleRootHeadshotPro: (Boolean) -> Unit,
+    onUpdateRootHeadPowerLevel: (Float) -> Unit,
+    onToggleRootAutoTilt: (Boolean) -> Unit,
+    onToggleRootPressureBoost: (Boolean) -> Unit,
+    onToggleRootVerticalCorridor: (Boolean) -> Unit,
+    onToggleRootEvdevZeroSlop: (Boolean) -> Unit,
+    onToggleRootAntiChestDrop: (Boolean) -> Unit,
+    onToggleHipfireStabilizer: (Boolean) -> Unit,
+    onUpdateHipfireStabilizerScale: (Float) -> Unit,
+    onToggleSmoothFirstShotRamp: (Boolean) -> Unit,
+    onToggleSmooth1500msTransition: (Boolean) -> Unit,
+    onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
+    onUpdateBurstTargetMs: (Int) -> Unit,
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleSteadyClimb: (Boolean) -> Unit,
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
     onRefreshRootStatus: () -> Unit,
-    onToggleNoRootCrosshair: (Boolean) -> Unit,
-    onSelectCrosshairStyle: (CrosshairStyle) -> Unit,
-    onToggleNoRootDragGuide: (Boolean) -> Unit,
-    onRefreshAccessibility: () -> Unit,
     onJumpToZoneTab: () -> Unit,
     onSwitchToDuel: () -> Unit,
     onSwitchToDetail: () -> Unit,
     onSwitchToGuide: (String?) -> Unit
 ) {
     val cfg = uiState.config
-    val isRootMode = uiState.uiSettings.executionMode == DeviceExecutionMode.ROOT
+    val rootSt = uiState.daemonRootStatus
+    val isRootVerified = rootSt.rootAvailable == true
+    val isRootMode = uiState.uiSettings.executionMode == DeviceExecutionMode.ROOT && isRootVerified
     val master = UnifiedTuningMapper.snapshot(cfg)
 
-    // 1. Compact Status + Floating Overlay Quick Launch Bento
+    // 1. Strict Root Kernel Gate / Non-Root Safe Status Card (ZERO Accessibility / ZERO Floating Icon!)
     item(key = "basic_status_bento") {
-        val context = LocalContext.current
-        val primary = MaterialTheme.colorScheme.primary
-        val rt = uiState.overlayRuntime
-        val isOverlayRunning = rt.isOverlayRunning
         val modeAccent = if (isRootMode) StatusPassGreen else TelemetryCyan
 
         GamingGlassCard(
@@ -153,9 +157,7 @@ fun LazyListScope.tuneBasicSection(
             contentPadding = 14.dp
         ) {
             if (isRootMode) {
-                val rootSt = uiState.daemonRootStatus
                 val statusColor = when {
-                    rootSt.rootAvailable == false -> StatusWarnAmber
                     rootSt.lastApplySuccess == true || rootSt.daemonEnabled == true -> StatusPassGreen
                     else -> TelemetryCyan
                 }
@@ -177,7 +179,7 @@ fun LazyListScope.tuneBasicSection(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Terminal,
+                                imageVector = Icons.Rounded.VerifiedUser,
                                 contentDescription = null,
                                 tint = statusColor,
                                 modifier = Modifier.size(20.dp)
@@ -185,10 +187,12 @@ fun LazyListScope.tuneBasicSection(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Đồng bộ Root · 98-auto-dpi.sh",
+                                text = "Root OK (uid=0) · ${rootSt.rootProviderLabel} · 98-auto-dpi.sh",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = buildString {
@@ -236,36 +240,10 @@ fun LazyListScope.tuneBasicSection(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (rootSt.isApplying) "Đang nạp..." else "Nạp 59 khóa",
+                            text = if (rootSt.isApplying) "Đang nạp vào Kernel..." else "Nạp 59 Khóa + Root Pro",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = TextOnAccentDark
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onToggleFloatingOverlay,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("toggle_floating_overlay_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            1.2.dp,
-                            if (isOverlayRunning) MaterialTheme.colorScheme.error else primary
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Layers,
-                            contentDescription = null,
-                            tint = if (isOverlayRunning) MaterialTheme.colorScheme.error else primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isOverlayRunning) "Tắt Icon Nổi" else "Bật Icon Nổi",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isOverlayRunning) MaterialTheme.colorScheme.error else primary
                         )
                     }
 
@@ -279,7 +257,7 @@ fun LazyListScope.tuneBasicSection(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Kiểm tra Root",
+                            contentDescription = "Kiểm tra lại quyền Root",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -290,7 +268,7 @@ fun LazyListScope.tuneBasicSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     QuickTogglePill(
-                        label = "Bật ngắm 2X (${cfg.quickScope.triggerDelayMs}ms)",
+                        label = "Tự ngắm 2X Evdev (${cfg.quickScope.triggerDelayMs}ms)",
                         active = cfg.quickScope.quickScopeArmed,
                         accent = ScopeAccentPurple,
                         onClick = { onToggleQuickScopeArmed(!cfg.quickScope.quickScopeArmed) },
@@ -299,7 +277,7 @@ fun LazyListScope.tuneBasicSection(
                             .testTag("quickscope_arm_button")
                     )
                     QuickTogglePill(
-                        label = "Bù kéo đều 100Hz",
+                        label = "Bù kéo nền 100Hz",
                         active = cfg.steadyClimb.enabled,
                         accent = StatusPassGreen,
                         onClick = { onToggleSteadyClimb(!cfg.steadyClimb.enabled) },
@@ -309,8 +287,6 @@ fun LazyListScope.tuneBasicSection(
                     )
                 }
             } else {
-                val a11yReady = rt.accessibilityConnected
-                val a11yColor = if (a11yReady) StatusPassGreen else StatusWarnAmber
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -325,152 +301,73 @@ fun LazyListScope.tuneBasicSection(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(a11yColor.copy(alpha = 0.16f)),
+                                .background(StatusWarnAmber.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = if (a11yReady) Icons.Rounded.CheckCircle else Icons.Rounded.AccessibilityNew,
+                                imageVector = Icons.Rounded.Lock,
                                 contentDescription = null,
-                                tint = a11yColor,
+                                tint = StatusWarnAmber,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Chế độ Không Root · Trợ năng & HUD",
+                                text = "Chế độ Không Root · An Toàn (Đã Bỏ Trợ Năng)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (a11yReady) {
-                                    "Trợ năng đã bật · Nút nổi 2X & Kéo đều sẵn sàng"
+                                text = if (rootSt.isCheckingRoot) {
+                                    "Đang xác thực quyền su (uid=0)..."
                                 } else {
-                                    "Bật Trợ năng để dùng nút nổi bấm 2X & kéo đều không cần Root"
+                                    "Chế độ Root đang KHÓA · Chỉ mở khi app được cấp quyền su (uid=0)"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = a11yColor
+                                color = StatusWarnAmber
                             )
                         }
                     }
                     IconButton(
-                        onClick = onRefreshAccessibility,
+                        onClick = onRefreshRootStatus,
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .testTag("check_root_daemon_button")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Kiểm tra Trợ năng",
+                            contentDescription = "Kiểm tra quyền Root",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Button(
+                    onClick = onRequestRootAndEnterMode,
+                    enabled = !rootSt.isCheckingRoot,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("request_root_unlock_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusPassGreen)
                 ) {
-                    Button(
-                        onClick = onToggleFloatingOverlay,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("toggle_floating_overlay_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isOverlayRunning) MaterialTheme.colorScheme.error else TelemetryCyan
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Layers,
-                            contentDescription = null,
-                            tint = if (isOverlayRunning) MaterialTheme.colorScheme.onError else TextOnAccentDark,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isOverlayRunning) "Tắt Icon Nổi" else "Bật Icon & Tâm Nổi",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isOverlayRunning) MaterialTheme.colorScheme.onError else TextOnAccentDark
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                            }
-                        },
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("open_accessibility_settings_button"),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.2.dp, a11yColor)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccessibilityNew,
-                            contentDescription = null,
-                            tint = a11yColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (a11yReady) "Trợ năng OK" else "Bật Trợ năng",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = a11yColor
-                        )
-                    }
-                }
-
-                val nr = uiState.uiSettings.noRootToolkit
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    QuickTogglePill(
-                        label = "Tâm ngắm nổi",
-                        active = nr.crosshairEnabled,
-                        accent = TelemetryCyan,
-                        onClick = { onToggleNoRootCrosshair(!nr.crosshairEnabled) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("noroot_crosshair_toggle")
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = TextOnAccentDark,
+                        modifier = Modifier.size(18.dp)
                     )
-                    QuickTogglePill(
-                        label = "Vạch dẫn kéo đầu",
-                        active = nr.dragGuideEnabled,
-                        accent = StatusPassGreen,
-                        onClick = { onToggleNoRootDragGuide(!nr.dragGuideEnabled) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("noroot_drag_guide_toggle")
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (rootSt.isCheckingRoot) "Đang xin quyền su..." else "Xin & Mở Khóa Chế Độ Root (uid=0)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = TextOnAccentDark
                     )
-                }
-
-                if (nr.crosshairEnabled) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        CrosshairStyle.entries.forEach { style ->
-                            val selected = nr.crosshairStyle == style
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectCrosshairStyle(style) },
-                                label = {
-                                    Text(style.label, style = MaterialTheme.typography.labelSmall)
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
-                                    selectedLabelColor = TelemetryCyan
-                                )
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -537,24 +434,29 @@ fun LazyListScope.tuneBasicSection(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items = DaemonCombatPreset.entries, key = { it.key }) { preset ->
                     val selected = d.activePreset == preset
+                    val isLockedPreset = preset == DaemonCombatPreset.ROOT_HEADSHOT_APEX && !isRootMode
                     val presetIcon = when (preset) {
+                        DaemonCombatPreset.ROOT_HEADSHOT_APEX -> if (isLockedPreset) Icons.Rounded.Lock else Icons.Rounded.AutoAwesome
                         DaemonCombatPreset.SMG_STEADY_SPRAY -> Icons.Rounded.Bolt
                         DaemonCombatPreset.SCOPE_2X_4X -> Icons.Rounded.ZoomIn
                         DaemonCombatPreset.MOVING_ALLROUND -> Icons.Rounded.Speed
                         DaemonCombatPreset.SHOTGUN_JDRAG -> Icons.Rounded.FlashOn
                         DaemonCombatPreset.STOCK_1357 -> Icons.Rounded.Tune
+                        DaemonCombatPreset.PURE_STABILIZER -> Icons.Rounded.Shield
                     }
                     val cardAccent = when (preset) {
+                        DaemonCombatPreset.ROOT_HEADSHOT_APEX -> if (isLockedPreset) StatusWarnAmber else StatusPassGreen
                         DaemonCombatPreset.SMG_STEADY_SPRAY -> primary
                         DaemonCombatPreset.SCOPE_2X_4X -> ScopeAccentPurple
                         DaemonCombatPreset.MOVING_ALLROUND -> StatusPassGreen
                         DaemonCombatPreset.SHOTGUN_JDRAG -> StatusWarnAmber
                         DaemonCombatPreset.STOCK_1357 -> MaterialTheme.colorScheme.onSurfaceVariant
+                        DaemonCombatPreset.PURE_STABILIZER -> TelemetryCyan
                     }
                     val cardShape = RoundedCornerShape(12.dp)
                     Column(
                         modifier = Modifier
-                            .width(154.dp)
+                            .width(160.dp)
                             .clip(cardShape)
                             .background(if (selected) CockpitActiveTile else CockpitWellSurface)
                             .border(
@@ -592,6 +494,14 @@ fun LazyListScope.tuneBasicSection(
                                         .size(8.dp)
                                         .clip(CircleShape)
                                         .background(cardAccent)
+                                )
+                            } else if (isLockedPreset) {
+                                Text(
+                                    text = "ROOT",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusWarnAmber
                                 )
                             }
                         }
@@ -702,6 +612,529 @@ fun LazyListScope.tuneBasicSection(
                     )
                 }
             }
+        }
+    }
+
+    // 2a. Root-Exclusive Kernel Super-Headshot Formula Card (Interactive in Root mode, Locked preview in No-Root)
+    item(key = "basic_root_headshot_pro_card") {
+        val rp = cfg.rootHeadshotPro
+        var explainExpanded by remember { mutableStateOf(false) }
+        val richExp = ParameterExplainCatalog.forMaster("master_root_pro")
+        val accent = if (isRootMode && rp.enabled) StatusPassGreen else StatusWarnAmber
+
+        GamingGlassCard(
+            modifier = Modifier.testTag("root_headshot_pro_card"),
+            accentBorder = if (isRootMode && rp.enabled) StatusPassGreen else StatusWarnAmber.copy(alpha = 0.65f),
+            contentPadding = 14.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isRootMode) Icons.Rounded.AutoAwesome else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Công Thức Độc Quyền ROOT · Siêu Kéo Đầu",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                !isRootMode -> "ĐANG KHÓA · Cần quyền Root (su / uid=0) để chạy tầng evdev"
+                                rp.enabled -> "ĐANG BẬT · Sức kéo ${(rp.headPowerLevel * 100f).roundToInt()}% · Evdev 1px · Auto-Tilt ${TouchCurveEngine.fmt(rp.tiltCompDeg, 1)}°"
+                                else -> "TẮT · Bật để mở 5 công thức chỉ Root làm được"
+                            },
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (isRootMode) {
+                    Switch(
+                        checked = rp.enabled,
+                        onCheckedChange = onToggleRootHeadshotPro,
+                        modifier = Modifier.testTag("root_headshot_pro_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = TextOnAccentDark,
+                            checkedTrackColor = StatusPassGreen
+                        )
+                    )
+                }
+            }
+
+            Text(
+                text = richExp.oneLiner,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (isRootMode) {
+                if (rp.enabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Cường độ công thức Root Siêu Kéo Đầu",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${(rp.headPowerLevel * 100f).roundToInt()}%",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPassGreen
+                            )
+                        }
+                        Slider(
+                            value = rp.headPowerLevel,
+                            onValueChange = onUpdateRootHeadPowerLevel,
+                            valueRange = 0.15f..1.00f,
+                            steps = 16,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("root_head_power_slider"),
+                            colors = SliderDefaults.colors(
+                                thumbColor = StatusPassGreen,
+                                activeTrackColor = StatusPassGreen
+                            )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        QuickTogglePill(
+                            label = "Auto-Tilt ${TouchCurveEngine.fmt(rp.tiltCompDeg, 1)}°",
+                            active = rp.autoTiltComp,
+                            accent = StatusPassGreen,
+                            onClick = { onToggleRootAutoTilt(!rp.autoTiltComp) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("root_auto_tilt_pill")
+                        )
+                        QuickTogglePill(
+                            label = "Áp Lực F1",
+                            active = rp.pressureBoost,
+                            accent = TelemetryCyan,
+                            onClick = { onToggleRootPressureBoost(!rp.pressureBoost) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("root_pressure_pill")
+                        )
+                        QuickTogglePill(
+                            label = "Hành Lang Đầu",
+                            active = rp.verticalCorridorLock,
+                            accent = ScopeAccentPurple,
+                            onClick = { onToggleRootVerticalCorridor(!rp.verticalCorridorLock) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("root_corridor_pill")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        QuickTogglePill(
+                            label = "Evdev 1px 0-Độ Trễ",
+                            active = rp.evdevZeroSlopPoll,
+                            accent = StatusPassGreen,
+                            onClick = { onToggleRootEvdevZeroSlop(!rp.evdevZeroSlopPoll) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("root_evdev_zero_slop_pill")
+                        )
+                        QuickTogglePill(
+                            label = "Khóa Tụt Ngực + Phanh Đầu",
+                            active = rp.antiChestDropLock,
+                            accent = StatusWarnAmber,
+                            onClick = { onToggleRootAntiChestDrop(!rp.antiChestDropLock) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("root_anti_chest_drop_pill")
+                        )
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CockpitWellSurface)
+                        .border(1.dp, StatusWarnAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "5 tính năng tầng Kernel chỉ mở khi có Root (uid=0):",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusWarnAmber
+                    )
+                    Text(
+                        text = "• Auto-Tilt xoay trục cung ngón cái tự nhiên thành đường kéo thẳng\n• Đọc áp lực chạm thô evdev (ABS_MT_PRESSURE) kích nổ viên 1\n• Xóa vùng chết xuống 1px + mở tối đa pointer_speed=7 hệ thống\n• Hành lang khóa rung ngang khi kéo đầu + Phanh êm chống tụt ngực",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onRequestRootAndEnterMode,
+                    enabled = !rootSt.isCheckingRoot,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("root_pro_unlock_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.2.dp, StatusWarnAmber)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = StatusWarnAmber,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Cấp Quyền Root Để Mở Bộ Công Thức Này",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusWarnAmber
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { explainExpanded = !explainExpanded }
+                    .testTag("root_pro_explain_toggle"),
+                shape = RoundedCornerShape(10.dp),
+                color = CockpitWellSurface,
+                border = BorderStroke(1.dp, GlassBorderSubtle)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (explainExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = TelemetryCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (explainExpanded) "Thu gọn giải thích công thức Root" else "Xem giải thích 5 công thức độc quyền Root",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TelemetryCyan
+                    )
+                }
+            }
+
+            DeepExplanationPanel(
+                explanation = richExp,
+                expanded = explainExpanded,
+                accent = accent
+            )
+        }
+    }
+
+    // 2b. Pure-Input 1.5s Hip-Fire Stabilizer Cockpit Card (strictly isolated from Scope 2X/4X)
+    item(key = "basic_hipfire_stabilizer_card") {
+        val hs = cfg.hipfireStabilizer
+        val accent = if (hs.enabled) StatusPassGreen else TelemetryCyan
+        var explainExpanded by remember { mutableStateOf(false) }
+        val richExp = ParameterExplainCatalog.forMaster("master_stabilizer_1500")
+
+        GamingGlassCard(
+            modifier = Modifier.testTag("hipfire_stabilizer_card"),
+            accentBorder = if (hs.enabled) StatusPassGreen else null,
+            contentPadding = 14.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accent.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Bộ Ổn Định Input Thuần (Nhịp 1.5s)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (hs.enabled) {
+                                "Giữ cò ${(hs.firingGainScale * 100).roundToInt()}% · Burst ${hs.burstTargetMs}ms · Tách 2X"
+                            } else {
+                                "TẮT · Đang chạy đường cong gốc (Bật để mượt qua mốc 1.5s)"
+                            },
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = hs.enabled,
+                    onCheckedChange = onToggleHipfireStabilizer,
+                    modifier = Modifier.testTag("hipfire_stabilizer_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TextOnAccentDark,
+                        checkedTrackColor = StatusPassGreen
+                    )
+                )
+            }
+
+            // Always-visible 1-line plain-Vietnamese summary
+            Text(
+                text = richExp.oneLiner,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (hs.enabled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QuickTogglePill(
+                        label = "Chống nổ F1",
+                        active = hs.smoothFirstShotRamp,
+                        accent = StatusPassGreen,
+                        onClick = { onToggleSmoothFirstShotRamp(!hs.smoothFirstShotRamp) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stabilizer_smooth_f1_pill")
+                    )
+                    QuickTogglePill(
+                        label = "Mượt 1.5s",
+                        active = hs.smooth1500msTransition,
+                        accent = TelemetryCyan,
+                        onClick = { onToggleSmooth1500msTransition(!hs.smooth1500msTransition) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stabilizer_smooth_1500_pill")
+                    )
+                    QuickTogglePill(
+                        label = "Giảm văng",
+                        active = hs.limitReversalWhileFiring,
+                        accent = StatusWarnAmber,
+                        onClick = { onToggleLimitReversalWhileFiring(!hs.limitReversalWhileFiring) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("stabilizer_limit_reversal_pill")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Hệ số giữ cò (tách khỏi xoay cam không bắn)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "${(hs.firingGainScale * 100).roundToInt()}%",
+                            fontFamily = MonoFontFamily,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusPassGreen
+                        )
+                    }
+                    Slider(
+                        value = hs.firingGainScale,
+                        onValueChange = onUpdateHipfireStabilizerScale,
+                        valueRange = 0.35f..1.00f,
+                        steps = 12,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("stabilizer_firing_scale_slider"),
+                        colors = SliderDefaults.colors(
+                            thumbColor = StatusPassGreen,
+                            activeTrackColor = StatusPassGreen
+                        )
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Nhịp bắn nhấp / Burst gợi ý (reset trước mốc 1.5s)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CockpitWellSurface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(350, 450, 650, 900).forEach { target ->
+                            val selected = hs.burstTargetMs == target
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) StatusPassGreen.copy(alpha = 0.20f) else Color.Transparent)
+                                    .border(
+                                        width = if (selected) 1.dp else 0.dp,
+                                        color = if (selected) StatusPassGreen.copy(alpha = 0.65f) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onUpdateBurstTargetMs(target) }
+                                    .testTag("burst_target_${target}ms"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${target}ms",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { explainExpanded = !explainExpanded }
+                        .testTag("stabilizer_explain_toggle"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = CockpitWellSurface,
+                    border = BorderStroke(1.dp, GlassBorderSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (explainExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = TelemetryCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (explainExpanded) "Thu gọn" else "Giải thích sâu",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TelemetryCyan
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onJumpToZoneTab)
+                        .testTag("stabilizer_jump_calib_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = CockpitWellSurface,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Đo KHÔNG bắn",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
+                    }
+                }
+            }
+
+            DeepExplanationPanel(
+                explanation = richExp,
+                expanded = explainExpanded,
+                accent = accent
+            )
         }
     }
 

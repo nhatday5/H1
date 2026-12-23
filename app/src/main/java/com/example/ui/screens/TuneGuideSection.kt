@@ -159,12 +159,12 @@ fun LazyListScope.tuneGuideSection(
                 ) {
                     ModeCompareBox(
                         icon = Icons.Rounded.Terminal,
-                        title = "Máy có Root",
+                        title = "Máy có Root (uid=0)",
                         accent = StatusPassGreen,
                         bullets = listOf(
-                            "Tự nạp thẳng 59 khóa vào cảm ứng nền (98-auto-dpi.sh)",
-                            "Nghe trực tiếp nút bắn → tự bấm 2X dưới 4ms",
-                            "Macro Bù Kéo Đều 100Hz chạy song song không đụng tay"
+                            "Chỉ mở khi app được cấp quyền su (uid=0) thật",
+                            "Mở khóa 5 công thức Kernel: Auto-Tilt · Áp lực evdev · 1px · Hành lang đầu",
+                            "Nạp thẳng 59 khóa vào 98-auto-dpi.sh + pointer_speed=7 không cần Icon nổi"
                         ),
                         modifier = Modifier.weight(1f)
                     )
@@ -173,9 +173,9 @@ fun LazyListScope.tuneGuideSection(
                         title = "Máy Không Root",
                         accent = TelemetryCyan,
                         bullets = listOf(
-                            "Dùng Trợ năng Android bấm nút 2X & kéo đều từ Icon Nổi",
-                            "Tâm ngắm nổi + Vạch dẫn kéo đầu căn sẵn ngang cổ",
-                            "Quy đổi công thức sang Độ nhạy Free Fire + DPI & lệnh ADB"
+                            "Hoàn toàn không dùng Trợ năng hay Icon nổi gây vướng màn hình",
+                            "Quy đổi công thức sang Độ nhạy Free Fire 0–200 + Smallest Width chuẩn máy",
+                            "Xuất lệnh ADB/Shizuku + Sandbox luyện kéo đầu & đo chuẩn KHÔNG bắn"
                         ),
                         modifier = Modifier.weight(1f)
                     )
@@ -188,19 +188,19 @@ fun LazyListScope.tuneGuideSection(
     item(key = "guide_list_header") {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "6 Hệ Công Thức · Nền v8 + 2X Siêu Nhạy + 5 Đấu A/B",
+                text = "7 Hệ Công Thức · Root Apex + Nền v8 + 2X Siêu Nhạy + 5 Đấu A/B",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Chạm từng mục để xem cách 5 Thanh Chính tự tính, ví dụ thực chiến & mẹo tăng/giảm",
+                text = "Chạm từng mục để xem cách 5 Thanh Chính & Bộ Công Thức Root tự tính, ví dụ thực chiến & mẹo tăng/giảm",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 
-    // 4. All 6 detailed formula guide cards
+    // 4. All 7 detailed formula guide cards
     items(items = FormulaGuideCatalog.guides, key = { "guide_${it.id}" }) { guide ->
         FormulaGuideCard(
             item = guide,

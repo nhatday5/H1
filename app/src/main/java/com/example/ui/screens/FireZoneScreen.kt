@@ -115,6 +115,7 @@ fun FireZoneScreen(
     onSetHudGuideUri: (Uri?) -> Unit,
     onToggleShowDefaultHud: (Boolean) -> Unit,
     onToggleSandboxScope: () -> Unit,
+    onToggleNonFiringCalibration: (Boolean) -> Unit,
     onSandboxTap: (Float, Float, Float) -> Unit,
     onUpdateGestureGate: (
         enabled: Boolean,
@@ -280,6 +281,42 @@ fun FireZoneScreen(
                         }
                     }
                 }
+
+                // 2-Mode Sandbox Switcher: Combat Test (1.5s Burst) vs Clean Non-Firing Calibration (48dp touch height)
+                val isNonFiringCalib = cfg.hipfireStabilizer.nonFiringCalibrationMode
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CockpitWellSurface)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        false to "Test Bắn · Nhịp 1.5s",
+                        true to "Đo Chuẩn KHÔNG Bắn"
+                    ).forEach { (calibMode, label) ->
+                        val selected = isNonFiringCalib == calibMode
+                        val modeAccent = if (calibMode) StatusPassGreen else TelemetryCyan
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) modeAccent.copy(alpha = 0.18f) else Color.Transparent)
+                                .clickable { onToggleNonFiringCalibration(calibMode) }
+                                .testTag(if (calibMode) "sandbox_mode_non_firing_calib" else "sandbox_mode_combat_1500"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) modeAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -297,8 +334,10 @@ fun FireZoneScreen(
         item(key = "sandbox_telemetry") {
             val sb = uiState.sandbox
             val eval = sb.gateEval
+            val isNonFiringCalib = cfg.hipfireStabilizer.nonFiringCalibrationMode
             val bannerColor = when {
                 !sb.hasData -> MaterialTheme.colorScheme.outline
+                isNonFiringCalib -> StatusPassGreen
                 eval.isContinuousGlooReversal -> TelemetryCyan
                 eval.isScopeShotActive -> ScopeAccentPurple
                 eval.isJDragHook -> JDragDipOrange
@@ -318,88 +357,173 @@ fun FireZoneScreen(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ConditionStatusChip(
-                            title = if (eval.isScopeShotActive) "ỐNG NGẮM 2X" else "ĐK1 · Vùng Bắn",
-                            passed = sb.hasData && eval.condition1FireZone,
-                            waiting = !sb.hasData,
-                            overrideAccent = if (eval.isScopeShotActive) ScopeAccentPurple else null,
-                            modifier = Modifier.weight(1f)
+                    if (isNonFiringCalib) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "ĐO CHUẨN KHÔNG BẮN (Camera Sạch)",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusPassGreen
+                            )
+                            Text(
+                                text = "0.4345°/đv · DZ 12px · FOV 60°",
+                                fontFamily = MonoFontFamily,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TelemetryCyan
+                            )
+                        }
+                        Text(
+                            text = if (sb.hasData) sb.gainSample.phaseLabel else "Vuốt thử bất kỳ vị trí nào để đo góc xoay thuần (hiệu chuẩn độ nhạy phải làm khi KHÔNG bắn).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (sb.hasData) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        ConditionStatusChip(
-                            title = when {
-                                eval.isContinuousGlooReversal -> "TURBO KEO"
-                                eval.isJDragHook -> "J-DRAG ĐÁY J"
-                                else -> "ĐK2 · Cử Chỉ"
-                            },
-                            passed = sb.hasData && (eval.condition2GestureGate || eval.isContinuousGlooReversal),
-                            waiting = !sb.hasData,
-                            overrideAccent = when {
-                                eval.isContinuousGlooReversal -> TelemetryCyan
-                                eval.isJDragHook -> JDragDipOrange
-                                else -> null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MetricBox(
+                                label = "Quãng vuốt",
+                                value = "${sb.travelPx.toInt()} px",
+                                accent = if (sb.travelPx >= TouchCurveEngine.HIP_REF_DEADZONE_PX) StatusPassGreen else StatusWarnAmber,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Deadzone 12px",
+                                value = if (!sb.hasData) "--" else if (sb.travelPx >= 12f) "ĐẠT" else "CHƯA",
+                                accent = if (sb.travelPx >= 12f) StatusPassGreen else StatusWarnAmber,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Góc quay ước tính",
+                                value = "${TouchCurveEngine.fmt(sb.estimatedTurnDeg, 1)}°",
+                                accent = TelemetryCyan,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Cam Gain",
+                                value = "${TouchCurveEngine.fmt(sb.gainSample.gainX)}x",
+                                accent = StatusPassGreen,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ConditionStatusChip(
+                                title = if (eval.isScopeShotActive) "ỐNG NGẮM 2X" else "ĐK1 · Vùng Bắn",
+                                passed = sb.hasData && eval.condition1FireZone,
+                                waiting = !sb.hasData,
+                                overrideAccent = if (eval.isScopeShotActive) ScopeAccentPurple else null,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ConditionStatusChip(
+                                title = when {
+                                    eval.isContinuousGlooReversal -> "TURBO KEO"
+                                    eval.isJDragHook -> "J-DRAG ĐÁY J"
+                                    else -> "ĐK2 · Cử Chỉ"
+                                },
+                                passed = sb.hasData && (eval.condition2GestureGate || eval.isContinuousGlooReversal),
+                                waiting = !sb.hasData,
+                                overrideAccent = when {
+                                    eval.isContinuousGlooReversal -> TelemetryCyan
+                                    eval.isJDragHook -> JDragDipOrange
+                                    else -> null
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
 
-                    Text(
-                        text = eval.statusLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (sb.hasData) bannerColor else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        Text(
+                            text = eval.statusLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (sb.hasData) bannerColor else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        MetricBox(
-                            label = when {
-                                eval.isContinuousGlooReversal -> "Tốc giật keo"
-                                eval.isScopeShotActive -> "Xung F1"
-                                else -> "Vận tốc"
-                            },
-                            value = when {
-                                eval.isContinuousGlooReversal -> "${sb.reversalVelPxS.toInt()} px/s"
-                                eval.isScopeShotActive -> "+${sb.gainSample.additiveKickPx.toInt()} px"
-                                else -> "${sb.velocityPxS.toInt()} px/s"
-                            },
-                            accent = if (eval.isScopeShotActive && sb.gainSample.additiveKickPx > 0.5f) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricBox(
-                            label = when {
-                                eval.isContinuousGlooReversal -> "Tụt đỉnh"
-                                eval.isScopeShotActive -> "Ngân sách"
-                                else -> "Quãng kéo"
-                            },
-                            value = when {
-                                eval.isContinuousGlooReversal -> "${sb.dropFromPeakPx.toInt()} px"
-                                eval.isScopeShotActive -> "${(sb.gainSample.scopeBudgetProgress * 100f).toInt()}%"
-                                else -> "${sb.travelPx.toInt()} px"
-                            },
-                            accent = if (eval.isScopeShotActive && sb.gainSample.scopeBudgetProgress >= 0.99f) StatusPassGreen else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricBox(
-                            label = "Gain Y",
-                            value = "${TouchCurveEngine.fmt(sb.gainSample.gainY)}x",
-                            accent = bannerColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetricBox(
-                            label = if (eval.isScopeShotActive || sb.angleDeg > 12f) "Lia X" else "Nhịp",
-                            value = if (eval.isScopeShotActive || sb.angleDeg > 12f) {
-                                "${TouchCurveEngine.fmt(sb.gainSample.gainX)}x"
-                            } else {
-                                sb.gainSample.phaseLabel.take(12)
-                            },
-                            accent = if (eval.isScopeShotActive && sb.gainSample.gainX >= 1.5f) TelemetryCyan else if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MetricBox(
+                                label = when {
+                                    eval.isContinuousGlooReversal -> "Tốc giật keo"
+                                    eval.isScopeShotActive -> "Xung F1"
+                                    else -> "Vận tốc"
+                                },
+                                value = when {
+                                    eval.isContinuousGlooReversal -> "${sb.reversalVelPxS.toInt()} px/s"
+                                    eval.isScopeShotActive -> "+${sb.gainSample.additiveKickPx.toInt()} px"
+                                    else -> "${sb.velocityPxS.toInt()} px/s"
+                                },
+                                accent = if (eval.isScopeShotActive && sb.gainSample.additiveKickPx > 0.5f) ScopeAccentPurple else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = when {
+                                    eval.isContinuousGlooReversal -> "Tụt đỉnh"
+                                    eval.isScopeShotActive -> "Ngân sách"
+                                    else -> "Quãng kéo"
+                                },
+                                value = when {
+                                    eval.isContinuousGlooReversal -> "${sb.dropFromPeakPx.toInt()} px"
+                                    eval.isScopeShotActive -> "${(sb.gainSample.scopeBudgetProgress * 100f).toInt()}%"
+                                    else -> "${sb.travelPx.toInt()} px"
+                                },
+                                accent = if (eval.isScopeShotActive && sb.gainSample.scopeBudgetProgress >= 0.99f) StatusPassGreen else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = "Gain Y",
+                                value = "${TouchCurveEngine.fmt(sb.gainSample.gainY)}x",
+                                accent = bannerColor,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MetricBox(
+                                label = if (eval.isScopeShotActive || sb.angleDeg > 12f) "Lia X" else "Nhịp",
+                                value = if (eval.isScopeShotActive || sb.angleDeg > 12f) {
+                                    "${TouchCurveEngine.fmt(sb.gainSample.gainX)}x"
+                                } else {
+                                    sb.gainSample.phaseLabel.take(12)
+                                },
+                                accent = if (eval.isScopeShotActive && sb.gainSample.gainX >= 1.5f) TelemetryCyan else if (eval.isScopeShotActive) ScopeAccentPurple else StatusPassGreen,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        // Live 1.5s Burst Rhythm Coach strip (Hip-Fire only; explicitly does NOT apply to 2X Scope!)
+                        if (!eval.isScopeShotActive && sb.hasData && sb.burstCoachLabel.isNotBlank()) {
+                            val burstGood = sb.durationMs <= cfg.hipfireStabilizer.burstTargetMs.toLong()
+                            val burstColor = if (burstGood) StatusPassGreen else if (sb.durationMs < 1500L) TelemetryCyan else StatusWarnAmber
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CockpitWellSurface)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = sb.burstCoachLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = burstColor,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "t=${(sb.referenceDecayT * 100f).toInt()}%",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = burstColor
+                                )
+                            }
+                        }
                     }
                 }
             }

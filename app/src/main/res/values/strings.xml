@@ -25,6 +25,4 @@
     <string name="cd_copy_config">Sao chép cấu hình</string>
     <string name="cd_share_config">Chia sẻ file cấu hình</string>
     <string name="cd_save_config">Lưu file touch_accel.conf</string>
-    <string name="accessibility_service_label">TouchSwitch · Trợ năng Không Root</string>
-    <string name="accessibility_service_desc">Hỗ trợ bấm nhanh nút Ngắm 2X và kéo đều mượt trên máy không Root theo tọa độ bạn đã tự căn trong TouchSwitch.</string>
 </resources>

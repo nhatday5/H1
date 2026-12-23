@@ -41,7 +41,6 @@ import com.example.overlay.DaemonRootStatus
 import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
 import com.example.overlay.RootDaemonSync
-import com.example.overlay.TouchAssistAccessibilityService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,49 +91,41 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var handledV8Migration = false
 
     init {
-        OverlayRuntimeBridge.onConfigMutatedFromOverlay = { overlayCfg ->
-            _uiState.update { current ->
-                current.copy(
-                    config = overlayCfg,
-                    conflicts = TouchCurveEngine.evaluateConflicts(overlayCfg)
-                )
-            }
-            viewModelScope.launch { repository.saveConfig(overlayCfg) }
-            if (overlayCfg.daemon.autoApplyDaemonRoot && _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT) {
-                scheduleRootAutoApply(overlayCfg, "Icon nổi")
-            }
-        }
-
         viewModelScope.launch {
             repository.persistedState.collect { persisted ->
+                // Strict fail-closed Root gate: never expose ROOT mode unless real uid=0 is already verified
+                val rootGranted = _uiState.value.daemonRootStatus.rootAvailable == true
+                val safeMode = if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && !rootGranted) {
+                    DeviceExecutionMode.NO_ROOT
+                } else {
+                    persisted.uiSettings.executionMode
+                }
+                val safeSettings = persisted.uiSettings.copy(executionMode = safeMode)
+
                 OverlayRuntimeBridge.syncConfigFromApp(persisted.config)
                 OverlayRuntimeBridge.syncExecutionSettingsFromApp(
-                    mode = persisted.uiSettings.executionMode,
-                    noRootToolkit = persisted.uiSettings.noRootToolkit,
-                    accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
+                    mode = safeMode,
+                    rootAvailable = _uiState.value.daemonRootStatus.rootAvailable
                 )
                 _uiState.update { current ->
                     current.copy(
                         isLoaded = true,
                         config = persisted.config,
                         maxCaps = persisted.maxCaps,
-                        uiSettings = persisted.uiSettings,
+                        uiSettings = safeSettings,
                         profiles = persisted.profiles,
                         conflicts = TouchCurveEngine.evaluateConflicts(persisted.config)
                     )
                 }
                 if (persisted.wasAutoMigrated && !handledV8Migration) {
                     handledV8Migration = true
-                    appendLog("[Cockpit Pro v10] Khôi phục nền bắn thường v8 (9.6x / sấy 26x) + nâng Ống Ngắm 2X/4X Siêu Nhạy (22x→48x) · giữ nguyên tọa độ HUD!")
+                    appendLog("[Cockpit Pro] Đã đồng bộ nền v8 + Ống Ngắm 2X/4X Siêu Nhạy · giữ nguyên tọa độ HUD!")
                     viewModelScope.launch {
                         repository.saveConfig(persisted.config)
                         repository.saveMaxCaps(persisted.maxCaps)
                     }
-                    if (persisted.uiSettings.executionMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
-                        scheduleRootAutoApply(persisted.config, "Cockpit Pro v10")
-                        showToast("Đã khôi phục nền v8 & nâng Ống Ngắm 2X/4X Siêu Nhạy")
-                    } else {
-                        showToast("Đã khôi phục nền v8 & mở khóa Ống Ngắm 2X/4X Siêu Nhạy")
+                    if (safeMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
+                        scheduleRootAutoApply(persisted.config, "Cockpit Pro")
                     }
                 }
             }
@@ -146,13 +137,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
 
-        refreshAccessibilityStatus()
         refreshDaemonRootStatus()
-    }
-
-    override fun onCleared() {
-        OverlayRuntimeBridge.onConfigMutatedFromOverlay = null
-        super.onCleared()
     }
 
     fun toggleCloseRangeEnabled(enabled: Boolean) {
@@ -251,6 +236,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectDaemonCombatPreset(preset: DaemonCombatPreset) {
+        val isRootGranted = _uiState.value.daemonRootStatus.rootAvailable == true
+        val isRootMode = _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && isRootGranted
+        if (preset == DaemonCombatPreset.ROOT_HEADSHOT_APEX && !isRootMode) {
+            showToast("Preset Root Siêu Kéo Đầu chỉ khả dụng khi máy đã cấp Root (uid=0) và đang ở Chế độ Root!")
+            return
+        }
         val cur = _uiState.value.config
         val built = DaemonPresetFactory.buildConfig(
             preset = preset,
@@ -261,6 +252,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
             preserveFormulaSelection = cur.formulaSelection,
+            preserveHipfireStabilizer = cur.hipfireStabilizer,
+            preserveRootHeadshotPro = cur.rootHeadshotPro,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
@@ -284,7 +277,6 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         appendLog("Preset 59 khóa -> ${preset.label} (g_mid=${TouchCurveEngine.fmt(built.gMid)}, v_mid=${built.syncSpeed.toInt()}, sấy=${TouchCurveEngine.fmt(built.sustainUpGain)}, damp=${TouchCurveEngine.fmt(built.daemon.sustainDownDamp)})")
-        val isRootMode = _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT
         showToast("Đã chọn ${preset.label}" + if (isRootMode && built.daemon.autoApplyDaemonRoot) " · Đang tự nạp Root..." else "")
         viewModelScope.launch {
             repository.saveConfig(built)
@@ -341,52 +333,102 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         showToast(if (enabled) "Đã bật tự động nạp thẳng qua Root" else "Đã tắt tự nạp Root (chỉ xuất lệnh thủ công)")
     }
 
+    /**
+     * Strict fail-closed mode switcher:
+     * - NO_ROOT is always allowed.
+     * - ROOT can ONLY be entered if real `su -c id` verifies `uid=0`. If not yet verified, triggers live `su` check!
+     */
     fun selectExecutionMode(mode: DeviceExecutionMode) {
-        updateUiSettings { it.copy(executionMode = mode, hasExplicitModeChoice = true) }
-        appendLog("Chế độ thiết bị -> ${mode.label}")
-        showToast("Đã chuyển sang ${mode.label}")
-        if (mode == DeviceExecutionMode.ROOT) {
+        if (mode == DeviceExecutionMode.NO_ROOT) {
+            updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT, hasExplicitModeChoice = true) }
+            appendLog("Chế độ thiết bị -> Không Root")
+            showToast("Đã chuyển sang Chế độ Không Root")
+            return
+        }
+
+        // Entering ROOT requires verified uid=0!
+        if (_uiState.value.daemonRootStatus.rootAvailable == true) {
+            updateUiSettings { it.copy(executionMode = DeviceExecutionMode.ROOT, hasExplicitModeChoice = true) }
+            appendLog("Chế độ thiết bị -> Chế độ Root (uid=0)")
+            showToast("Đã vào Chế độ Root Pro (uid=0)")
             refreshDaemonRootStatus()
         } else {
-            refreshAccessibilityStatus()
+            requestRootAndEnterMode()
         }
     }
 
-    fun refreshAccessibilityStatus() {
-        val connected = TouchAssistAccessibilityService.isConnected() ||
-            TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
-        val settings = _uiState.value.uiSettings
-        OverlayRuntimeBridge.syncExecutionSettingsFromApp(
-            mode = settings.executionMode,
-            noRootToolkit = settings.noRootToolkit,
-            accessibilityConnected = connected
-        )
-    }
-
-    fun toggleNoRootCrosshair(enabled: Boolean) {
-        updateUiSettings {
-            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairEnabled = enabled))
-        }
-        showToast(if (enabled) "Đã bật Tâm Ngắm Nổi (hoạt động cùng Icon Nổi)" else "Đã tắt Tâm Ngắm Nổi")
-    }
-
-    fun setCrosshairStyle(style: CrosshairStyle) {
-        updateUiSettings {
-            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairStyle = style))
-        }
-    }
-
-    fun setCrosshairSize(sizeDp: Int) {
-        updateUiSettings {
-            it.copy(noRootToolkit = it.noRootToolkit.copy(crosshairSizeDp = sizeDp.coerceIn(10, 36)))
+    fun requestRootAndEnterMode() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    daemonRootStatus = it.daemonRootStatus.copy(
+                        isCheckingRoot = true,
+                        statusSummary = "Đang xin & xác thực quyền Root (su / uid=0)..."
+                    )
+                )
+            }
+            val status = RootDaemonSync.queryDaemonStatus()
+            _uiState.update { it.copy(daemonRootStatus = status) }
+            appendLog("[Root Gate] ${status.statusSummary}")
+            if (status.rootAvailable == true) {
+                updateUiSettings { it.copy(executionMode = DeviceExecutionMode.ROOT, hasExplicitModeChoice = true) }
+                showToast("Xác thực Root thành công (uid=0) · Đã mở khóa Chế độ Root Pro!")
+            } else {
+                updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
+                showToast("App chưa được cấp quyền Root (su / uid=0) · Không thể vào Chế độ Root!")
+            }
         }
     }
 
-    fun toggleNoRootDragGuide(enabled: Boolean) {
-        updateUiSettings {
-            it.copy(noRootToolkit = it.noRootToolkit.copy(dragGuideEnabled = enabled))
+    fun toggleRootHeadshotPro(enabled: Boolean) {
+        if (enabled && (_uiState.value.uiSettings.executionMode != DeviceExecutionMode.ROOT || _uiState.value.daemonRootStatus.rootAvailable != true)) {
+            showToast("Bộ công thức Độc Quyền Root chỉ bật được khi app đã được cấp Root!")
+            return
         }
-        showToast(if (enabled) "Đã bật Vạch dẫn kéo đầu trên nút Bắn" else "Đã tắt Vạch dẫn kéo đầu")
+        mutateConfig("Bộ Công Thức Độc Quyền ROOT -> ${if (enabled) "BẬT" else "TẮT"}") { cur ->
+            cur.copy(
+                rootHeadshotPro = cur.rootHeadshotPro.copy(enabled = enabled),
+                hipfireStabilizer = if (enabled) cur.hipfireStabilizer.copy(enabled = false) else cur.hipfireStabilizer
+            )
+        }
+        showToast(if (enabled) "ĐÃ BẬT: Bộ Công Thức Độc Quyền ROOT (Evdev 1px · Auto-Tilt · Pressure)" else "Đã tắt Bộ Công Thức Độc Quyền ROOT")
+    }
+
+    fun updateRootHeadPowerLevel(level: Float) {
+        val clamped = (round(level.coerceIn(0.15f, 1.00f) * 20f) / 20f)
+        mutateConfig("Sức mạnh Kéo Đầu Root Pro -> ${(clamped * 100f).toInt()}%") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, headPowerLevel = clamped))
+        }
+    }
+
+    fun toggleRootAutoTilt(enabled: Boolean) {
+        mutateConfig("Root Auto-Tilt xoay trục tay -> ${if (enabled) "BẬT (6.5°)" else "TẮT"}") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, autoTiltComp = enabled))
+        }
+    }
+
+    fun toggleRootPressureBoost(enabled: Boolean) {
+        mutateConfig("Root Pressure F1 lực nhấn -> ${if (enabled) "BẬT (0.55)" else "TẮT"}") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, pressureBoost = enabled))
+        }
+    }
+
+    fun toggleRootVerticalCorridor(enabled: Boolean) {
+        mutateConfig("Root Hành Lang Đầu chống lệch X -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, verticalCorridorLock = enabled))
+        }
+    }
+
+    fun toggleRootEvdevZeroSlop(enabled: Boolean) {
+        mutateConfig("Root Evdev 1px siêu phản hồi -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, evdevZeroSlopPoll = enabled))
+        }
+    }
+
+    fun toggleRootAntiChestDrop(enabled: Boolean) {
+        mutateConfig("Root Khóa Tụt Ngực & Soft-Brake -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(rootHeadshotPro = it.rootHeadshotPro.copy(enabled = true, antiChestDropLock = enabled))
+        }
     }
 
     fun updateMasterF1CloseHead(pct: Int) {
@@ -465,6 +507,61 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    fun toggleHipfireStabilizer(enabled: Boolean) {
+        mutateConfig("Ổn định Input Thuần 1.5s -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(enabled = enabled))
+        }
+        showToast(
+            if (enabled) {
+                "ĐÃ BẬT Ổn định 1.5s (Chống nổ F1 · Mượt qua 1.5s · Giảm văng)"
+            } else {
+                "Đã tắt Ổn định 1.5s (Về đường cong v8 gốc)"
+            }
+        )
+    }
+
+    fun updateHipfireStabilizerScale(scale: Float) {
+        val clamped = (kotlin.math.round(scale * 20f) / 20f).coerceIn(0.35f, 1.00f)
+        mutateConfig(null) {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(enabled = true, firingGainScale = clamped))
+        }
+    }
+
+    fun toggleSmoothFirstShotRamp(enabled: Boolean) {
+        mutateConfig("Chống nổ viên đầu (F1 Ramp) -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(smoothFirstShotRamp = enabled))
+        }
+    }
+
+    fun toggleSmooth1500msTransition(enabled: Boolean) {
+        mutateConfig("Chuyển mượt qua mốc 1.5s -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(smooth1500msTransition = enabled))
+        }
+    }
+
+    fun toggleLimitReversalWhileFiring(enabled: Boolean) {
+        mutateConfig("Hạn chế văng đảo chiều khi giữ cò -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(limitReversalWhileFiring = enabled))
+        }
+    }
+
+    fun updateBurstTargetMs(targetMs: Int) {
+        val clamped = ((targetMs + 25) / 50 * 50).coerceIn(250, 1200)
+        mutateConfig(null) {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(burstTargetMs = clamped))
+        }
+    }
+
+    fun toggleNonFiringCalibrationMode(enabled: Boolean) {
+        mutateConfig("Chế độ Đo chuẩn KHÔNG bắn -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(nonFiringCalibrationMode = enabled))
+        }
+        if (enabled) {
+            _uiState.update { it.copy(sandboxScopeActive = false) }
+            showToast("Đo chuẩn KHÔNG bắn: 0.4345°/đv · Deadzone 12px · FOV 60°")
+        }
+    }
+
     private fun applyUnifiedTransform(logEntry: String, transform: (EngineConfig) -> EngineConfig) {
         val updated = transform(_uiState.value.config)
         val caps = _uiState.value.maxCaps.toMutableMap()
@@ -498,20 +595,42 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun refreshDaemonRootStatus() {
         viewModelScope.launch {
             _uiState.update {
-                it.copy(daemonRootStatus = it.daemonRootStatus.copy(isApplying = true))
+                it.copy(daemonRootStatus = it.daemonRootStatus.copy(isCheckingRoot = true, isApplying = true))
             }
             val status = RootDaemonSync.queryDaemonStatus()
             _uiState.update { it.copy(daemonRootStatus = status) }
             appendLog("[Root Status] ${status.statusSummary}")
-            // Smart first-launch fallback: if device has no Root and user hasn't picked a mode, switch to No-Root cleanly
             val curSettings = _uiState.value.uiSettings
-            if (status.rootAvailable == false && !curSettings.hasExplicitModeChoice && curSettings.executionMode == DeviceExecutionMode.ROOT) {
-                updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
+            if (status.rootAvailable != true) {
+                // STRICT ROOT GATE: Never stay in ROOT mode if uid=0 is not granted!
+                if (curSettings.executionMode == DeviceExecutionMode.ROOT) {
+                    updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
+                } else {
+                    OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+                        mode = DeviceExecutionMode.NO_ROOT,
+                        rootAvailable = false
+                    )
+                }
+            } else {
+                // Root granted (uid=0): auto-enter ROOT if user hasn't explicitly chosen NO_ROOT
+                if (!curSettings.hasExplicitModeChoice && curSettings.executionMode != DeviceExecutionMode.ROOT) {
+                    updateUiSettings { it.copy(executionMode = DeviceExecutionMode.ROOT) }
+                } else {
+                    OverlayRuntimeBridge.syncExecutionSettingsFromApp(
+                        mode = curSettings.executionMode,
+                        rootAvailable = true
+                    )
+                }
             }
         }
     }
 
     fun applyCurrentConfigToRootNow() {
+        if (_uiState.value.daemonRootStatus.rootAvailable != true) {
+            showToast("Chưa cấp quyền Root (uid=0) · Không thể nạp 98-auto-dpi.sh!")
+            requestRootAndEnterMode()
+            return
+        }
         val cfg = _uiState.value.config
         rootAutoApplyJob?.cancel()
         viewModelScope.launch {
@@ -525,6 +644,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
             val status = RootDaemonSync.applyConfigToDaemon(cfg, cfg.daemon.activePreset.label)
             _uiState.update { it.copy(daemonRootStatus = status) }
+            if (status.rootAvailable != true) {
+                updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
+            }
             appendLog("[Root Apply] ${status.statusSummary}")
             showToast(status.statusSummary)
         }
@@ -721,6 +843,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveQuickScope = cur.quickScope,
             preserveSteadyClimb = cur.steadyClimb,
             preserveFormulaSelection = cur.formulaSelection,
+            preserveHipfireStabilizer = cur.hipfireStabilizer.copy(enabled = false),
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = cur.daemon.targetDpi,
             preserveFps120 = cur.daemon.fps120
@@ -1046,42 +1169,69 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             luGreZ = bristle.z
         }
 
-        val gainSample = when {
-            gateEval.isContinuousGlooReversal -> TouchCurveEngine.sampleGainCurve(
-                config = cfg,
-                velocityPxS = instDownVelPxS.coerceAtLeast(velocityPxS),
-                travelPx = dropFromPeakPx,
-                elapsedMs = hookElapsedMs,
-                isDownwardGloo = true,
-                isContinuousReversal = true
+        val isCalibNonFiring = cfg.hipfireStabilizer.nonFiringCalibrationMode
+        val effectiveDurationMs = durationMs.coerceAtLeast(16L)
+        val refDecayT = TouchCurveEngine.referenceHipfireDecayT(effectiveDurationMs)
+        val burstCoach = TouchCurveEngine.evaluateBurstCadence(
+            durationMs = effectiveDurationMs,
+            targetBurstMs = cfg.hipfireStabilizer.burstTargetMs
+        )
+
+        val gainSample = if (isCalibNonFiring) {
+            val camGain = if (velocityPxS > cfg.daemon.camVMid) cfg.camGainHigh else cfg.daemon.camGainLow.coerceAtLeast(1.0f)
+            val deadzoneOk = travelPx >= TouchCurveEngine.HIP_REF_DEADZONE_PX
+            GainSample(
+                gainY = camGain,
+                gainX = camGain,
+                phaseLabel = if (deadzoneOk) {
+                    "Đo chuẩn KHÔNG bắn (sạch · vượt deadzone 12px)"
+                } else {
+                    "Đo chuẩn KHÔNG bắn (trong deadzone < 12px)"
+                }
             )
-            gateEval.dualGateActive -> TouchCurveEngine.sampleGainCurve(
-                config = cfg,
-                velocityPxS = velocityPxS,
-                angleDeg = effAngleDeg,
-                travelPx = travelPx,
-                elapsedMs = hookElapsedMs,
-                isJDragHook = gateEval.isJDragHook,
-                isScopeShot = gateEval.isScopeShotActive,
-                isDecelerating = isDecelerating,
-                deltaUpPx = lastDeltaUpPx,
-                prevDeltaUpPx = prevDeltaUpPx,
-                cumulativeOutUpPx = integratedScopeOutPx,
-                turnRateDeg = turnRateDeg,
-                luGreBristleZ = luGreZ
-            )
-            gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
-                config = cfg,
-                velocityPxS = velocityPxS,
-                travelPx = travelPx,
-                elapsedMs = hookElapsedMs,
-                isDownwardGloo = true
-            )
-            else -> {
-                val camGain = if (velocityPxS > 750f) cfg.camGainHigh else 1.0f
-                GainSample(camGain, camGain, "Xoay cam thường")
+        } else {
+            when {
+                gateEval.isContinuousGlooReversal -> TouchCurveEngine.sampleGainCurve(
+                    config = cfg,
+                    velocityPxS = instDownVelPxS.coerceAtLeast(velocityPxS),
+                    travelPx = dropFromPeakPx,
+                    elapsedMs = hookElapsedMs,
+                    isDownwardGloo = true,
+                    isContinuousReversal = true
+                )
+                gateEval.dualGateActive -> TouchCurveEngine.sampleGainCurve(
+                    config = cfg,
+                    velocityPxS = velocityPxS,
+                    angleDeg = effAngleDeg,
+                    travelPx = travelPx,
+                    elapsedMs = hookElapsedMs,
+                    isJDragHook = gateEval.isJDragHook,
+                    isScopeShot = gateEval.isScopeShotActive,
+                    isDecelerating = isDecelerating,
+                    deltaUpPx = lastDeltaUpPx,
+                    prevDeltaUpPx = prevDeltaUpPx,
+                    cumulativeOutUpPx = integratedScopeOutPx,
+                    turnRateDeg = turnRateDeg,
+                    luGreBristleZ = luGreZ
+                )
+                gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
+                    config = cfg,
+                    velocityPxS = velocityPxS,
+                    travelPx = travelPx,
+                    elapsedMs = hookElapsedMs,
+                    isDownwardGloo = true
+                )
+                else -> {
+                    val camGain = if (velocityPxS > 750f) cfg.camGainHigh else 1.0f
+                    GainSample(camGain, camGain, "Xoay cam thường")
+                }
             }
         }
+
+        val estTurnDeg = TouchCurveEngine.estimateNonFiringTurnDeg(
+            travelPx = travelPx,
+            effectiveGain = gainSample.gainX
+        )
 
         // Auto-exit Scope Mode on fast Gloo Reversal (confirmed user rule)
         val nextScopeActive = if (scopeWasActive && gateEval.isGlooDownBypass && cfg.scopeConfig.autoOffOnGloo) {
@@ -1098,13 +1248,18 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     startX = startNormX,
                     startY = startNormY,
                     path = points,
-                    peakIndex = if (gateEval.isContinuousGlooReversal) peakIdx else -1,
-                    valleyIndex = if (gateEval.isJDragHook) valleyIdx else -1,
+                    peakIndex = if (!isCalibNonFiring && gateEval.isContinuousGlooReversal) peakIdx else -1,
+                    valleyIndex = if (!isCalibNonFiring && gateEval.isJDragHook) valleyIdx else -1,
                     velocityPxS = velocityPxS,
                     reversalVelPxS = instDownVelPxS,
                     dropFromPeakPx = dropFromPeakPx,
                     travelPx = travelPx,
                     angleDeg = effAngleDeg,
+                    durationMs = effectiveDurationMs,
+                    estimatedTurnDeg = estTurnDeg,
+                    isNonFiringCalibration = isCalibNonFiring,
+                    referenceDecayT = refDecayT,
+                    burstCoachLabel = burstCoach,
                     gateEval = gateEval,
                     gainSample = gainSample
                 )
@@ -1175,12 +1330,18 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun updateUiSettings(transform: (UiSettings) -> UiSettings) {
-        val updated = transform(_uiState.value.uiSettings)
+        val raw = transform(_uiState.value.uiSettings)
+        val rootGranted = _uiState.value.daemonRootStatus.rootAvailable == true
+        val safeMode = if (raw.executionMode == DeviceExecutionMode.ROOT && !rootGranted) {
+            DeviceExecutionMode.NO_ROOT
+        } else {
+            raw.executionMode
+        }
+        val updated = raw.copy(executionMode = safeMode)
         _uiState.update { it.copy(uiSettings = updated) }
         OverlayRuntimeBridge.syncExecutionSettingsFromApp(
             mode = updated.executionMode,
-            noRootToolkit = updated.noRootToolkit,
-            accessibilityConnected = TouchAssistAccessibilityService.isEnabledInSettings(getApplication())
+            rootAvailable = _uiState.value.daemonRootStatus.rootAvailable
         )
         viewModelScope.launch { repository.saveUiSettings(updated) }
     }

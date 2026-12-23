@@ -5,16 +5,19 @@ import com.example.model.CloseRangeHeadConfig
 import com.example.model.CustomModuleId
 import com.example.model.DaemonCombatPreset
 import com.example.model.DaemonPresetFactory
+import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.FormulaDuelId
 import com.example.model.FormulaGuideCatalog
 import com.example.model.FormulaSelectionConfig
+import com.example.model.HipfireStabilizerConfig
 import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.ParameterExplainCatalog
 import com.example.model.QuickScopeInjectionMode
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
+import com.example.model.UiSettings
 import com.example.model.UnifiedTuningMapper
 import com.example.overlay.EvdevCoordMapper
 import org.junit.Assert.assertEquals
@@ -521,12 +524,20 @@ class TouchCurveEngineTest {
             assertTrue(ex.plainMeaning.isNotBlank())
             assertTrue(ex.formulaMath.isNotBlank())
         }
-        for (masterKey in listOf("master_f1", "master_lift_sustain", "master_scope_ultra", "master_strafe", "master_gloo")) {
+        for (masterKey in listOf(
+            "master_f1",
+            "master_lift_sustain",
+            "master_scope_ultra",
+            "master_strafe",
+            "master_gloo",
+            "master_stabilizer_1500",
+            "master_root_pro"
+        )) {
             val ex = ParameterExplainCatalog.forMaster(masterKey)
             assertTrue("Master explanation blank for $masterKey", ex.oneLiner.isNotBlank() && ex.formulaMath.isNotBlank())
         }
         assertEquals(5, ParameterExplainCatalog.duelSpecs.size)
-        assertEquals(5, FormulaGuideCatalog.guides.size)
+        assertEquals(7, FormulaGuideCatalog.guides.size)
     }
 
     @Test
@@ -594,5 +605,214 @@ class TouchCurveEngineTest {
         assertTrue(boosted.scopeConfig.baseGain > baseOn.scopeConfig.baseGain * 1.25f)
         assertTrue(boosted.closeRange.boostMult > baseOn.closeRange.boostMult)
         assertTrue(boosted.steadyClimb.speedPxS > baseOn.steadyClimb.speedPxS)
+    }
+
+    @Test
+    fun hipfireStabilizer1500msAndNonFiringCalibrationValidate() {
+        // 1. Preset #6 PURE_STABILIZER builds cleanly with stabilizer enabled and emits exact 57 numeric daemon keys
+        val stabPreset = DaemonPresetFactory.buildConfig(DaemonCombatPreset.PURE_STABILIZER)
+        assertTrue("PURE_STABILIZER preset must enable HipfireStabilizer", stabPreset.hipfireStabilizer.enabled)
+        assertTrue(stabPreset.hipfireStabilizer.smoothFirstShotRamp)
+        assertTrue(stabPreset.hipfireStabilizer.smooth1500msTransition)
+        assertTrue(stabPreset.hipfireStabilizer.limitReversalWhileFiring)
+        val stabPairs = TouchCurveEngine.buildRealDaemonNumericPairs(stabPreset)
+        assertEquals(57, stabPairs.size)
+        assertTrue(stabPairs.all { (_, v) -> !v.contains("NaN") && !v.contains("Infinity") })
+
+        // 2. Smooth first-shot ramp tames extreme frame-0..30ms opening spikes compared to unstabilized burst
+        val unstabilized = EngineConfig(
+            hipfireStabilizer = HipfireStabilizerConfig(enabled = false)
+        )
+        val stabilized = unstabilized.copy(
+            hipfireStabilizer = HipfireStabilizerConfig(
+                enabled = true,
+                firingGainScale = 0.72f,
+                smoothFirstShotRamp = true,
+                smooth1500msTransition = true,
+                limitReversalWhileFiring = true,
+                burstTargetMs = 450
+            )
+        )
+        val rawF1 = TouchCurveEngine.sampleGainCurve(
+            config = unstabilized,
+            velocityPxS = 620f,
+            angleDeg = 4f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.2f,
+            prevDeltaUpPx = 0f
+        )
+        val smoothF1 = TouchCurveEngine.sampleGainCurve(
+            config = stabilized,
+            velocityPxS = 620f,
+            angleDeg = 4f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.2f,
+            prevDeltaUpPx = 0f
+        )
+        assertTrue(
+            "Smooth first-shot ramp must tame explosive opening gain (${smoothF1.gainY} < ${rawF1.gainY})",
+            smoothF1.gainY < rawF1.gainY
+        )
+
+        // 3. Reversal cap while firing limits extreme whiplash reversal to <= 22.0x
+        val rawRev = TouchCurveEngine.sampleGainCurve(
+            config = unstabilized,
+            velocityPxS = 300f,
+            isDownwardGloo = true,
+            isContinuousReversal = true
+        )
+        val cappedRev = TouchCurveEngine.sampleGainCurve(
+            config = stabilized,
+            velocityPxS = 300f,
+            isDownwardGloo = true,
+            isContinuousReversal = true
+        )
+        assertTrue("Unstabilized reversal > 80x", rawRev.gainY >= 80f)
+        assertTrue("Stabilizer must cap continuous reversal <= 22.0x (got ${cappedRev.gainY})", cappedRev.gainY <= 22.01f)
+
+        // 4. Scope 2X/4X is 100% isolated from Hip-Fire 1.5s Stabilizer!
+        val scopeRaw = TouchCurveEngine.sampleGainCurve(
+            config = unstabilized,
+            velocityPxS = 640f,
+            angleDeg = 6f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            isScopeShot = true,
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 1.5f
+        )
+        val scopeWithStab = TouchCurveEngine.sampleGainCurve(
+            config = stabilized,
+            velocityPxS = 640f,
+            angleDeg = 6f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            isScopeShot = true,
+            deltaUpPx = 3.0f,
+            prevDeltaUpPx = 1.5f
+        )
+        assertEquals("Scope 2X/4X gainY must be 100% unaffected by HipfireStabilizer", scopeRaw.gainY, scopeWithStab.gainY, 0.0001f)
+        assertEquals("Scope 2X/4X gainX must be 100% unaffected by HipfireStabilizer", scopeRaw.gainX, scopeWithStab.gainX, 0.0001f)
+
+        // 5. Reference 1.5s decay curve, C¹ timeline continuity, and clean Non-Firing Calibration helpers
+        assertEquals(1.0f, TouchCurveEngine.referenceHipfireDecayT(0L), 0.0001f)
+        assertEquals(0.5f, TouchCurveEngine.referenceHipfireDecayT(750L), 0.0001f)
+        assertEquals(0.0f, TouchCurveEngine.referenceHipfireDecayT(1500L), 0.0001f)
+        assertEquals(0.0f, TouchCurveEngine.referenceHipfireDecayT(2000L), 0.0001f)
+
+        assertEquals(
+            "Swipes <= 12px deadzone must produce 0° turn in non-firing calibration",
+            0f,
+            TouchCurveEngine.estimateNonFiringTurnDeg(12f, 2.6f),
+            0.0001f
+        )
+        assertTrue(
+            "Swipes > 12px deadzone must yield positive estimated turn angle",
+            TouchCurveEngine.estimateNonFiringTurnDeg(112f, 2.0f) > 5f
+        )
+        assertTrue(TouchCurveEngine.evaluateBurstCadence(380L, 450).contains("Burst đẹp"))
+        assertTrue(TouchCurveEngine.evaluateBurstCadence(1650L, 450).contains("Quá 1.5s"))
+
+        val (gainTimeline, decayTimeline) = TouchCurveEngine.generateDecayTimelineCurve(stabilized, steps = 40)
+        assertEquals(41, gainTimeline.size)
+        assertEquals(41, decayTimeline.size)
+        assertEquals(100f, decayTimeline.first().second, 0.01f)
+        assertEquals(0f, decayTimeline.last().second, 0.01f)
+        assertTrue(gainTimeline.all { (_, g) -> g.isFinite() && g > 0f })
+
+        // 6. Conflict diagnostics emit all 3 practical notices cleanly
+        val spikyCfg = EngineConfig(
+            breakBoost = 4.20f,
+            downBoostMax = 35f,
+            hipfireStabilizer = HipfireStabilizerConfig(enabled = false)
+        )
+        val spikyWarnings = TouchCurveEngine.evaluateConflicts(spikyCfg).map { it.id }
+        assertTrue("Must warn on high F1 spike when stabilizer is off", "high_f1_spike_conflict" in spikyWarnings)
+        assertTrue("Must warn on high reversal whiplash when stabilizer is off", "turbo_reversal_whiplash" in spikyWarnings)
+
+        val stabWarnings = TouchCurveEngine.evaluateConflicts(stabilized).map { it.id }
+        assertFalse("Stabilizer ON must clear high_f1_spike_conflict", "high_f1_spike_conflict" in stabWarnings)
+        assertFalse("Stabilizer ON must clear turbo_reversal_whiplash", "turbo_reversal_whiplash" in stabWarnings)
+        assertTrue("Stabilizer ON + Scope ON must show scope_unverified_notice", "scope_unverified_notice" in stabWarnings)
+    }
+
+    @Test
+    fun rootExclusiveHeadshotProAndApexPresetValidate() {
+        // 1. Default execution mode MUST fail-closed to NO_ROOT until uid=0 is verified
+        val defaultUi = UiSettings()
+        assertEquals(DeviceExecutionMode.NO_ROOT, defaultUi.executionMode)
+
+        // 2. Preset #7 ROOT_HEADSHOT_APEX enables RootHeadshotPro & emits exact 57 numeric daemon keys (59 total)
+        val apex = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
+        assertTrue("ROOT_HEADSHOT_APEX must enable rootHeadshotPro", apex.rootHeadshotPro.enabled)
+        assertTrue(apex.rootHeadshotPro.autoTiltComp)
+        assertTrue(apex.rootHeadshotPro.pressureBoost)
+        assertTrue(apex.rootHeadshotPro.verticalCorridorLock)
+        assertTrue(apex.rootHeadshotPro.evdevZeroSlopPoll)
+        assertTrue(apex.rootHeadshotPro.antiChestDropLock)
+
+        val pairs = TouchCurveEngine.buildRealDaemonNumericPairs(apex)
+        assertEquals("Daemon must preserve exact 57 numeric keys (59 total)", 57, pairs.size)
+        val map = pairs.toMap()
+        assertEquals("1", map["auto_tilt"])
+        assertEquals("6.5", map["tilt_deg"])
+        assertTrue("pressure_gain must be boosted >= 0.40", (map["pressure_gain"]?.toFloat() ?: 0f) >= 0.40f)
+        assertEquals("1", map["vel_low_px"])
+        assertEquals("1", map["opt_vel_corridor"])
+        assertEquals("1", map["opt_soft_brake"])
+        assertTrue("sustain_down_damp must lock chest drop <= 0.26", (map["sustain_down_damp"]?.toFloat() ?: 1f) <= 0.26f)
+        assertTrue(pairs.all { (_, v) -> !v.contains("NaN") && !v.contains("Infinity") })
+
+        // 3. Root Headshot Pro lifts F1 drag & tightens vertical corridor X-axis vs Root Pro OFF
+        val apexOff = apex.copy(rootHeadshotPro = apex.rootHeadshotPro.copy(enabled = false))
+        val f1RootOn = TouchCurveEngine.sampleGainCurve(
+            config = apex,
+            velocityPxS = 460f,
+            angleDeg = 4f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.2f,
+            prevDeltaUpPx = 0.2f
+        )
+        val f1RootOff = TouchCurveEngine.sampleGainCurve(
+            config = apexOff,
+            velocityPxS = 460f,
+            angleDeg = 4f,
+            travelPx = 10f,
+            elapsedMs = 15L,
+            deltaUpPx = 3.2f,
+            prevDeltaUpPx = 0.2f
+        )
+        assertTrue("Root Pro F1 lift (${f1RootOn.gainY}) must exceed Root Pro OFF (${f1RootOff.gainY})", f1RootOn.gainY > f1RootOff.gainY)
+        assertTrue("Root Pro F1 kick (${f1RootOn.additiveKickPx}) must exceed Root Pro OFF (${f1RootOff.additiveKickPx})", f1RootOn.additiveKickPx > f1RootOff.additiveKickPx)
+        assertTrue("Vertical corridor must tighten straight-up X jitter (${f1RootOn.gainX} < ${f1RootOff.gainX})", f1RootOn.gainX < f1RootOff.gainX)
+
+        // 4. 100% Scope 2X/4X isolation preserved!
+        val scopeOn = TouchCurveEngine.sampleGainCurve(
+            config = apex,
+            velocityPxS = 640f,
+            angleDeg = 6f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            isScopeShot = true
+        )
+        val scopeOff = TouchCurveEngine.sampleGainCurve(
+            config = apexOff,
+            velocityPxS = 640f,
+            angleDeg = 6f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            isScopeShot = true
+        )
+        assertEquals("Scope 2X/4X gainY must remain 100% isolated from RootHeadshotPro", scopeOff.gainY, scopeOn.gainY, 0.0001f)
+        assertEquals("Scope 2X/4X gainX must remain 100% isolated from RootHeadshotPro", scopeOff.gainX, scopeOn.gainX, 0.0001f)
+
+        // 5. Shell command injects pointer_speed 7 only in Root mode
+        val rootCmd = TouchCurveEngine.generateShellCommand(apex, isRootMode = true)
+        val nonRootCmd = TouchCurveEngine.generateShellCommand(apex, isRootMode = false)
+        assertTrue("Root mode shell command must include pointer_speed 7", rootCmd.contains("settings put system pointer_speed 7"))
+        assertFalse("Non-Root shell command must not inject Root pointer_speed", nonRootCmd.contains("settings put system pointer_speed 7"))
     }
 }
