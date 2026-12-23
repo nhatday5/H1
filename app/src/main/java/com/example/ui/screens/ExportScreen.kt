@@ -71,6 +71,7 @@ import com.example.ui.components.CreatorBylinePill
 import com.example.ui.theme.CockpitWellSurface
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
+import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
 import com.example.ui.theme.TextOnAccentDark
 import com.example.ui.theme.TextPrimaryDark
@@ -85,6 +86,7 @@ fun ExportScreen(
     onSetTargetDpi: (Int) -> Unit,
     onToggleFps120: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
+    onResetDeviceToStock: () -> Unit,
     onLogAction: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -93,7 +95,8 @@ fun ExportScreen(
     val cfg = uiState.config
     val isRootMode = uiState.uiSettings.executionMode == DeviceExecutionMode.ROOT
     val confText = remember(cfg) { TouchCurveEngine.generateConfText(cfg) }
-    val shellCommand = remember(cfg) { TouchCurveEngine.generateShellCommand(cfg) }
+    val shellCommand = remember(cfg, isRootMode) { TouchCurveEngine.generateShellCommand(cfg, isRootMode = isRootMode) }
+    val stockResetCommand = remember(isRootMode) { TouchCurveEngine.generateStockResetCommand(isRootMode = isRootMode) }
     val noRootAdbCommand = remember(cfg) { NoRootSensitivityAdvisor.generateNoRootAdbCommand(cfg) }
     val noRootRec = remember(cfg) { NoRootSensitivityAdvisor.compute(cfg) }
 
@@ -145,6 +148,76 @@ fun ExportScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        // 1-Tap Full Stock Device Reset Card (DPI + Pointer Speed + Daemon OFF)
+        item(key = "stock_device_reset_card") {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("export_stock_reset_card"),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.2.dp, StatusWarnAmber.copy(alpha = 0.72f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Khôi Phục Độ Nhạy & DPI Gốc Máy (1 Chạm)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusWarnAmber
+                    )
+                    Text(
+                        text = "Tắt toàn bộ tăng nhạy, trả `wm density reset` và `pointer_speed 0` về đúng gốc nhà sản xuất. Ở chế độ Root, app còn cài Guard tự hoàn nguyên nếu bạn gỡ app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = stockResetCommand,
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusWarnAmber,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CockpitWellSurface)
+                            .padding(10.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onResetDeviceToStock,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_reset_stock_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusWarnAmber)
+                        ) {
+                            Text("Reset Về Gốc Máy", color = TextOnAccentDark, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                copyToClipboard(context, "touchswitch_stock_reset", stockResetCommand)
+                                onLogAction("Đã chép lệnh Reset độ nhạy & DPI gốc máy")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("copy_stock_reset_cmd_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, StatusWarnAmber.copy(alpha = 0.65f))
+                        ) {
+                            Text("Chép lệnh Reset", color = StatusWarnAmber)
+                        }
+                    }
+                }
             }
         }
 
@@ -560,7 +633,7 @@ fun ExportScreen(
                         }
                     }
 
-                    // Optional DPI (com.garena.ffvn 120..640) + FPS 120 controls for 98-auto-dpi.sh
+                    // Optional DPI (0 = Stock Device DPI, or 320..640) + FPS 120 controls for 98-auto-dpi.sh
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -568,29 +641,29 @@ fun ExportScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "DPI game com.garena.ffvn (120–640)",
+                                text = "DPI game com.garena.ffvn",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (d.targetDpi == 480) "480 (Mặc định)" else "${d.targetDpi} DPI",
+                                text = if (d.targetDpi == 0) "Giữ nguyên gốc máy (Khuyên dùng)" else "${d.targetDpi} DPI",
                                 fontFamily = MonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TelemetryCyan
+                                color = if (d.targetDpi == 0) StatusPassGreen else TelemetryCyan
                             )
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(480, 520, 560, 600).forEach { dpiPreset ->
+                            listOf(0, 420, 460, 500).forEach { dpiPreset ->
                                 val selected = d.targetDpi == dpiPreset
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSetTargetDpi(dpiPreset) },
                                     label = {
                                         Text(
-                                            text = "$dpiPreset",
+                                            text = if (dpiPreset == 0) "Gốc máy" else "$dpiPreset",
                                             fontFamily = MonoFontFamily,
                                             style = MaterialTheme.typography.labelSmall
                                         )
@@ -599,8 +672,8 @@ fun ExportScreen(
                                         .weight(1f)
                                         .testTag("dpi_chip_$dpiPreset"),
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = TelemetryCyan.copy(alpha = 0.22f),
-                                        selectedLabelColor = TelemetryCyan
+                                        selectedContainerColor = (if (dpiPreset == 0) StatusPassGreen else TelemetryCyan).copy(alpha = 0.22f),
+                                        selectedLabelColor = if (dpiPreset == 0) StatusPassGreen else TelemetryCyan
                                     )
                                 )
                             }

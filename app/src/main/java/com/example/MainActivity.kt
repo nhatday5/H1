@@ -252,6 +252,8 @@ private fun TouchSwitchTabContent(
             onSelectMode = viewModel::selectMode,
             onSelectDaemonPreset = viewModel::selectDaemonCombatPreset,
             onApplySteadySprayTier = viewModel::applySteadySprayTier,
+            onApplyMediumMode = viewModel::applyMediumSensitivityMode,
+            onResetDeviceToStock = viewModel::resetDeviceToStockSensitivity,
             onApplyHyperBoost = viewModel::applyHyperSensitivityBoost,
             onToggleCloseRange = viewModel::toggleCloseRangeEnabled,
             onApplyCloseRangeTier = viewModel::applyCloseRangeTier,
@@ -332,6 +334,7 @@ private fun TouchSwitchTabContent(
             onSetTargetDpi = viewModel::setTargetDpi,
             onToggleFps120 = viewModel::toggleFps120,
             onApplyRootNow = viewModel::applyCurrentConfigToRootNow,
+            onResetDeviceToStock = viewModel::resetDeviceToStockSensitivity,
             onLogAction = viewModel::logExportAction
         )
     }

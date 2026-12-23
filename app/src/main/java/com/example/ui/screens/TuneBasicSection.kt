@@ -108,6 +108,8 @@ fun LazyListScope.tuneBasicSection(
     onRequestRootAndEnterMode: () -> Unit,
     onSelectDaemonPreset: (DaemonCombatPreset) -> Unit,
     onApplySteadySprayTier: (SteadySprayTier) -> Unit,
+    onApplyMediumMode: () -> Unit,
+    onResetDeviceToStock: () -> Unit,
     onApplyHyperBoost: () -> Unit,
     onToggleCloseRange: (Boolean) -> Unit,
     onApplyCloseRangeTier: (CloseRangeTier) -> Unit,
@@ -370,6 +372,67 @@ fun LazyListScope.tuneBasicSection(
                     )
                 }
             }
+
+            // Safety status line: app-scoped uninstall rollback + stock DPI indicator
+            val dpiLabel = if (cfg.daemon.targetDpi == 0) "DPI Gốc máy" else "DPI ${cfg.daemon.targetDpi}"
+            Text(
+                text = if (isRootMode) {
+                    "Chỉ áp dụng khi cài app (tự hoàn nguyên khi gỡ) · $dpiLabel"
+                } else {
+                    "An toàn không can thiệp sâu hệ thống · $dpiLabel"
+                },
+                fontFamily = MonoFontFamily,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (cfg.daemon.targetDpi == 0) StatusPassGreen else StatusWarnAmber
+            )
+
+            // 1-Tap Safety Bar: Medium Sensitivity Mode + Full Reset to Stock Device Sensitivity & DPI
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val isMediumActive = cfg.enabled && cfg.daemon.activePreset == DaemonCombatPreset.MEDIUM_BALANCED
+                OutlinedButton(
+                    onClick = onApplyMediumMode,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("apply_medium_mode_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        width = if (isMediumActive) 1.5.dp else 1.dp,
+                        color = if (isMediumActive) StatusPassGreen else TelemetryCyan.copy(alpha = 0.7f)
+                    )
+                ) {
+                    Text(
+                        text = "Nhạy Trung Bình",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isMediumActive) StatusPassGreen else TelemetryCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onResetDeviceToStock,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("reset_device_stock_button"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.2.dp, StatusWarnAmber.copy(alpha = 0.85f))
+                ) {
+                    Text(
+                        text = "Reset Gốc Máy",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = StatusWarnAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 
@@ -436,6 +499,8 @@ fun LazyListScope.tuneBasicSection(
                     val selected = d.activePreset == preset
                     val isLockedPreset = preset == DaemonCombatPreset.ROOT_HEADSHOT_APEX && !isRootMode
                     val presetIcon = when (preset) {
+                        DaemonCombatPreset.MEDIUM_BALANCED -> Icons.Rounded.VerifiedUser
+                        DaemonCombatPreset.DEVICE_STOCK -> Icons.Rounded.Refresh
                         DaemonCombatPreset.ROOT_HEADSHOT_APEX -> if (isLockedPreset) Icons.Rounded.Lock else Icons.Rounded.AutoAwesome
                         DaemonCombatPreset.SMG_STEADY_SPRAY -> Icons.Rounded.Bolt
                         DaemonCombatPreset.SCOPE_2X_4X -> Icons.Rounded.ZoomIn
@@ -445,6 +510,8 @@ fun LazyListScope.tuneBasicSection(
                         DaemonCombatPreset.PURE_STABILIZER -> Icons.Rounded.Shield
                     }
                     val cardAccent = when (preset) {
+                        DaemonCombatPreset.MEDIUM_BALANCED -> StatusPassGreen
+                        DaemonCombatPreset.DEVICE_STOCK -> StatusWarnAmber
                         DaemonCombatPreset.ROOT_HEADSHOT_APEX -> if (isLockedPreset) StatusWarnAmber else StatusPassGreen
                         DaemonCombatPreset.SMG_STEADY_SPRAY -> primary
                         DaemonCombatPreset.SCOPE_2X_4X -> ScopeAccentPurple
@@ -534,7 +601,7 @@ fun LazyListScope.tuneBasicSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Synced v8 3-tier segmented bar (Đầm tay < 8.40 | Cân bằng 8.40..12.50 | Siêu mạnh > 12.50) — 48dp touch height!
+            // 4-tier sensitivity bar (Trung bình <= 3.4 | Đầm 3.4..5.9 | Cân bằng 5.9..9.8 | Mạnh > 9.8) — 48dp touch height!
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -546,9 +613,10 @@ fun LazyListScope.tuneBasicSection(
             ) {
                 SteadySprayTier.entries.forEach { tier ->
                     val isMatch = when (tier) {
-                        SteadySprayTier.DAM -> cfg.gMid < 8.40f
-                        SteadySprayTier.CAN_BANG -> cfg.gMid in 8.40f..12.50f
-                        SteadySprayTier.SIEU_MANH -> cfg.gMid > 12.50f
+                        SteadySprayTier.TRUNG_BINH -> cfg.gMid <= 3.40f
+                        SteadySprayTier.DAM -> cfg.gMid > 3.40f && cfg.gMid <= 5.90f
+                        SteadySprayTier.CAN_BANG -> cfg.gMid > 5.90f && cfg.gMid <= 9.80f
+                        SteadySprayTier.SIEU_MANH -> cfg.gMid > 9.80f
                     }
                     Box(
                         modifier = Modifier
@@ -567,9 +635,11 @@ fun LazyListScope.tuneBasicSection(
                     ) {
                         Text(
                             text = tier.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isMatch) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isMatch) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isMatch) TextPrimaryDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -801,7 +871,7 @@ fun LazyListScope.tuneBasicSection(
                         color = StatusWarnAmber
                     )
                     Text(
-                        text = "• Auto-Tilt xoay trục cung ngón cái tự nhiên thành đường kéo thẳng\n• Đọc áp lực chạm thô evdev (ABS_MT_PRESSURE) kích nổ viên 1\n• Xóa vùng chết xuống 1px + mở tối đa pointer_speed=7 hệ thống\n• Hành lang khóa rung ngang khi kéo đầu + Phanh êm chống tụt ngực",
+                        text = "• Auto-Tilt xoay trục cung ngón cái tự nhiên thành đường kéo thẳng\n• Đọc áp lực chạm thô evdev (ABS_MT_PRESSURE) hỗ trợ lên đầu êm\n• Giữ nguyên DPI gốc máy & tốc độ con trỏ gốc (không ép quá nhạy)\n• Tự hoàn nguyên toàn bộ hệ thống về gốc ngay khi gỡ cài đặt app",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

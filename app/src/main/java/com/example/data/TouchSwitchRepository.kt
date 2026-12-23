@@ -43,7 +43,7 @@ private val Context.touchSwitchDataStore: DataStore<Preferences> by preferencesD
 )
 
 data class PersistedAppState(
-    val config: EngineConfig = EngineConfig(),
+    val config: EngineConfig = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED),
     val maxCaps: Map<String, Float> = SliderCatalog.allSpecs.associate { it.key to it.defaultMax },
     val uiSettings: UiSettings = UiSettings(),
     val profiles: List<SavedProfile> = defaultProfiles(),
@@ -52,20 +52,44 @@ data class PersistedAppState(
     companion object {
         fun defaultProfiles(): List<SavedProfile> = listOf(
             SavedProfile(
+                id = "preset_medium_balanced",
+                name = "Nhạy Trung Bình · Êm Chuẩn (Khuyên Dùng)",
+                timestamp = "DPI gốc máy · Êm",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
+            ),
+            SavedProfile(
+                id = "preset_device_stock",
+                name = "Độ Nhạy & DPI Gốc Máy (Tắt Tăng Nhạy)",
+                timestamp = "Khôi phục 100% gốc",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.DEVICE_STOCK)
+            ),
+            SavedProfile(
+                id = "preset_root_headshot_apex",
+                name = "Root Kéo Đầu Êm · Apex (Độc Quyền Root)",
+                timestamp = "Evdev 1px · DPI gốc",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
+            ),
+            SavedProfile(
+                id = "preset_pure_stabilizer_1500ms",
+                name = "Ổn Định Thực Chiến · Input Thuần 1.5s",
+                timestamp = "Mượt · 0% nổ F1",
+                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.PURE_STABILIZER)
+            ),
+            SavedProfile(
                 id = "preset_daemon_smg_steady",
-                name = "Tiểu Liên Chuẩn v8 + 2X Siêu Nhẹ (MP40/UMP)",
-                timestamp = "Đề xuất Cockpit Pro",
+                name = "Tiểu Liên Mạnh v8 (MP40/UMP)",
+                timestamp = "Nhạy cao · 59 khóa",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.SMG_STEADY_SPRAY)
             ),
             SavedProfile(
                 id = "preset_daemon_scope_2x4x",
-                name = "Ống Ngắm 2X/4X Siêu Nhẹ Toàn Dải (24x→54x)",
-                timestamp = "Siêu nhẹ 2X/4X",
+                name = "Ống Ngắm 2X/4X Nhẹ Toàn Dải",
+                timestamp = "Nhẹ 2X/4X",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.SCOPE_2X_4X)
             ),
             SavedProfile(
                 id = "preset_daemon_moving_allround",
-                name = "Toàn Diện v8 · Bám Địch Chạy Thẳng + Chéo",
+                name = "Toàn Diện v8 · Bám Địch Chạy Chéo",
                 timestamp = "59 khóa thật",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MOVING_ALLROUND)
             ),
@@ -77,21 +101,9 @@ data class PersistedAppState(
             ),
             SavedProfile(
                 id = "preset_1357_core",
-                name = "Gốc 13:57 Đầm Tay + Keo Siêu Tốc",
+                name = "Gốc 13:57 Đầm Tay + Keo Nhanh",
                 timestamp = "Chuẩn an toàn",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.STOCK_1357)
-            ),
-            SavedProfile(
-                id = "preset_pure_stabilizer_1500ms",
-                name = "Ổn Định Thực Chiến · Input Thuần 1.5s",
-                timestamp = "Mượt · 0% nổ F1",
-                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.PURE_STABILIZER)
-            ),
-            SavedProfile(
-                id = "preset_root_headshot_apex",
-                name = "Root Siêu Kéo Đầu · Apex (Độc Quyền Root)",
-                timestamp = "Evdev 1px · Auto-Tilt",
-                config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
             )
         )
     }
@@ -120,7 +132,7 @@ class TouchSwitchRepository(private val context: Context) {
         val defaultCaps = SliderCatalog.allSpecs.associate { it.key to it.defaultMax }
         val rawConfigJson = prefs[Keys.ENGINE_CONFIG_JSON]
         val (config, wasMigrated) = rawConfigJson?.let { decodeConfigWithMigrationFlag(it) }
-            ?: (EngineConfig() to false)
+            ?: (DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED) to false)
         val maxCaps = if (wasMigrated) {
             defaultCaps
         } else {
@@ -210,7 +222,7 @@ class TouchSwitchRepository(private val context: Context) {
     }
 
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
-        put("daemonSyncVersion", 10)
+        put("daemonSyncVersion", 11)
         put("enabled", c.enabled)
         put("mode", c.mode.key)
         put("weaponPreset", c.weaponPreset.key)
@@ -381,15 +393,16 @@ class TouchSwitchRepository(private val context: Context) {
             put("verticalCorridorLock", rp.verticalCorridorLock)
             put("evdevZeroSlopPoll", rp.evdevZeroSlopPoll)
             put("antiChestDropLock", rp.antiChestDropLock)
+            put("boostPointerSpeed", rp.boostPointerSpeed)
         })
     }
 
     private fun decodeConfigWithMigrationFlag(jsonStr: String): Pair<EngineConfig, Boolean> = try {
         val obj = JSONObject(jsonStr)
         val ver = obj.optInt("daemonSyncVersion", 1)
-        decodeConfigObj(obj) to (ver < 10)
+        decodeConfigObj(obj) to (ver < 11)
     } catch (_: Exception) {
-        EngineConfig() to false
+        DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED) to false
     }
 
     private fun decodeConfigObj(obj: JSONObject): EngineConfig {
@@ -562,46 +575,59 @@ class TouchSwitchRepository(private val context: Context) {
         val rootHeadshotPro = if (rpObj != null) {
             com.example.model.RootHeadshotProConfig(
                 enabled = rpObj.optBoolean("enabled", false),
-                headPowerLevel = rpObj.optDouble("headPowerLevel", 0.78).toFloat().coerceIn(0.15f, 1.00f),
+                headPowerLevel = rpObj.optDouble("headPowerLevel", 0.55).toFloat().coerceIn(0.15f, 1.00f),
                 autoTiltComp = rpObj.optBoolean("autoTiltComp", true),
-                tiltCompDeg = rpObj.optDouble("tiltCompDeg", 6.5).toFloat().coerceIn(0f, 14f),
+                tiltCompDeg = rpObj.optDouble("tiltCompDeg", 5.0).toFloat().coerceIn(0f, 14f),
                 pressureBoost = rpObj.optBoolean("pressureBoost", true),
-                pressureGainLevel = rpObj.optDouble("pressureGainLevel", 0.55).toFloat().coerceIn(0f, 1.20f),
+                pressureGainLevel = rpObj.optDouble("pressureGainLevel", 0.35).toFloat().coerceIn(0f, 1.20f),
                 verticalCorridorLock = rpObj.optBoolean("verticalCorridorLock", true),
                 evdevZeroSlopPoll = rpObj.optBoolean("evdevZeroSlopPoll", true),
-                antiChestDropLock = rpObj.optBoolean("antiChestDropLock", true)
+                antiChestDropLock = rpObj.optBoolean("antiChestDropLock", true),
+                boostPointerSpeed = rpObj.optBoolean("boostPointerSpeed", false)
             )
         } else com.example.model.RootHeadshotProConfig()
 
         val dObj = obj.optJSONObject("daemon")
-        val savedDpi = dObj?.optInt("targetDpi", 480)?.coerceIn(120, 640) ?: 480
+        val rawDpi = dObj?.optInt("targetDpi", 0) ?: 0
+        val savedDpi = if (rawDpi == 0) 0 else rawDpi.coerceIn(320, 640)
         val savedFps120 = dObj?.optBoolean("fps120", false) ?: false
 
         val daemonSyncVer = obj.optInt("daemonSyncVersion", 1)
-        if (daemonSyncVer < 10) {
-            // Auto-migrate v1..v9 configs cleanly back to proven v8 Hipfire + Ultra-Light Scope 2X/4X + A/B Lab
-            // while preserving user's calibrated Fire/Scope HUD coords, Quick-Scope, DPI/FPS!
-            return DaemonPresetFactory.buildConfig(
-                preset = DaemonCombatPreset.SMG_STEADY_SPRAY,
+        if (daemonSyncVer < 11) {
+            // Auto-migrate legacy overly-sensitive configs (< v11) to calm Medium Balanced + Stock Device DPI (0),
+            // preserving user's calibrated Fire & Scope HUD coordinates!
+            val calmBase = DaemonPresetFactory.buildConfig(
+                preset = DaemonCombatPreset.MEDIUM_BALANCED,
                 preserveFireZone = fireZone,
-                preserveScopeConfig = scopeConfig,
                 preserveGestureGate = GestureGateConfig(),
-                preserveCloseRange = CloseRangeHeadConfig(),
                 preserveQuickScope = quickScope,
-                preserveSteadyClimb = SteadyClimbMacroConfig(enabled = steadyClimb.enabled),
+                preserveSteadyClimb = SteadyClimbMacroConfig(enabled = false),
                 preserveFormulaSelection = formulaSelection,
                 preserveHipfireStabilizer = hipfireStabilizer,
-                preserveRootHeadshotPro = rootHeadshotPro,
+                preserveRootHeadshotPro = rootHeadshotPro.copy(
+                    headPowerLevel = rootHeadshotPro.headPowerLevel.coerceAtMost(0.55f),
+                    boostPointerSpeed = false
+                ),
                 preserveAutoApplyRoot = true,
-                preserveDpi = savedDpi,
-                preserveFps120 = savedFps120
+                preserveDpi = 0,
+                preserveFps120 = false
+            )
+            return calmBase.copy(
+                scopeConfig = calmBase.scopeConfig.copy(
+                    enabled = scopeConfig.enabled,
+                    zoneCenterX = scopeConfig.zoneCenterX,
+                    zoneCenterY = scopeConfig.zoneCenterY,
+                    zoneRadius = scopeConfig.zoneRadius,
+                    zeroGateTrigger = scopeConfig.zeroGateTrigger,
+                    autoOffOnGloo = scopeConfig.autoOffOnGloo
+                )
             )
         }
 
         val daemon = if (dObj != null) {
-            val presetKey = dObj.optString("activePreset", DaemonCombatPreset.SMG_STEADY_SPRAY.key)
+            val presetKey = dObj.optString("activePreset", DaemonCombatPreset.MEDIUM_BALANCED.key)
             val activePreset = DaemonCombatPreset.entries.find { it.key == presetKey }
-                ?: DaemonCombatPreset.SMG_STEADY_SPRAY
+                ?: DaemonCombatPreset.MEDIUM_BALANCED
             val def = DaemonSyncConfig()
             DaemonSyncConfig(
                 activePreset = activePreset,

@@ -20,6 +20,7 @@ import com.example.model.SteadySprayTier
 import com.example.model.UiSettings
 import com.example.model.UnifiedTuningMapper
 import com.example.overlay.EvdevCoordMapper
+import com.example.overlay.RootDaemonSync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -809,10 +810,63 @@ class TouchCurveEngineTest {
         assertEquals("Scope 2X/4X gainY must remain 100% isolated from RootHeadshotPro", scopeOff.gainY, scopeOn.gainY, 0.0001f)
         assertEquals("Scope 2X/4X gainX must remain 100% isolated from RootHeadshotPro", scopeOff.gainX, scopeOn.gainX, 0.0001f)
 
-        // 5. Shell command injects pointer_speed 7 only in Root mode
-        val rootCmd = TouchCurveEngine.generateShellCommand(apex, isRootMode = true)
+        // 5. Default Root Apex keeps stock DPI (0 -> wm density reset) and does NOT force pointer_speed 7 unless opted-in
+        assertEquals(0, apex.daemon.targetDpi)
+        assertFalse(apex.rootHeadshotPro.boostPointerSpeed)
+        val rootCmdDefault = TouchCurveEngine.generateShellCommand(apex, isRootMode = true)
         val nonRootCmd = TouchCurveEngine.generateShellCommand(apex, isRootMode = false)
-        assertTrue("Root mode shell command must include pointer_speed 7", rootCmd.contains("settings put system pointer_speed 7"))
+        assertTrue("Default Root mode with targetDpi=0 must reset screen density to stock", rootCmdDefault.contains("wm density reset"))
+        assertFalse("Default Root mode must NOT force pointer_speed 7", rootCmdDefault.contains("settings put system pointer_speed 7"))
         assertFalse("Non-Root shell command must not inject Root pointer_speed", nonRootCmd.contains("settings put system pointer_speed 7"))
+
+        val apexPtrBoost = apex.copy(rootHeadshotPro = apex.rootHeadshotPro.copy(boostPointerSpeed = true))
+        val rootCmdOptIn = TouchCurveEngine.generateShellCommand(apexPtrBoost, isRootMode = true)
+        assertTrue("Opt-in boostPointerSpeed=true in Root mode injects pointer_speed 7", rootCmdOptIn.contains("settings put system pointer_speed 7"))
+    }
+
+    @Test
+    fun mediumModeStockResetAndUninstallGuardValidate() {
+        // 1. MEDIUM_BALANCED preset is genuinely calm & controllable with stock DPI (0)
+        val med = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
+        assertTrue(med.enabled)
+        assertTrue("MEDIUM_BALANCED gMid must be calm <= 3.0x (got ${med.gMid})", med.gMid <= 3.0f)
+        assertTrue("MEDIUM_BALANCED camGainHigh must be calm <= 1.25x (got ${med.camGainHigh})", med.camGainHigh <= 1.25f)
+        assertEquals("MEDIUM_BALANCED must keep stock DPI (0)", 0, med.daemon.targetDpi)
+        assertEquals(57, TouchCurveEngine.buildRealDaemonNumericPairs(med).size)
+
+        // Verify 4-tier ordering: TRUNG_BINH < DAM < CAN_BANG < SIEU_MANH
+        val tMid = DaemonPresetFactory.applySteadySprayTier(med, SteadySprayTier.TRUNG_BINH)
+        val tDam = DaemonPresetFactory.applySteadySprayTier(med, SteadySprayTier.DAM)
+        val tCan = DaemonPresetFactory.applySteadySprayTier(med, SteadySprayTier.CAN_BANG)
+        val tMax = DaemonPresetFactory.applySteadySprayTier(med, SteadySprayTier.SIEU_MANH)
+        assertTrue(tMid.gMid < tDam.gMid && tDam.gMid < tCan.gMid && tCan.gMid < tMax.gMid)
+        assertEquals(0, tMid.daemon.targetDpi)
+
+        // 2. DEVICE_STOCK preset completely turns off acceleration & resets gains to 1.00x + stock DPI (0)
+        val stock = DaemonPresetFactory.buildConfig(DaemonCombatPreset.DEVICE_STOCK)
+        assertFalse("DEVICE_STOCK must disable engine", stock.enabled)
+        assertEquals(1.00f, stock.gMid, 0.001f)
+        assertEquals(1.00f, stock.camGainHigh, 0.001f)
+        assertEquals(0, stock.daemon.targetDpi)
+
+        // 3. Stock reset commands restore DPI and pointer_speed=0 for both Root and No-Root
+        val rootResetCmd = TouchCurveEngine.generateStockResetCommand(isRootMode = true)
+        assertTrue(rootResetCmd.contains("accel off"))
+        assertTrue(rootResetCmd.contains("wm density reset"))
+        assertTrue(rootResetCmd.contains("settings put system pointer_speed 0"))
+
+        val adbResetCmd = TouchCurveEngine.generateStockResetCommand(isRootMode = false)
+        assertTrue(adbResetCmd.contains("wm density reset"))
+        assertTrue(adbResetCmd.contains("pointer_speed 0"))
+
+        // 4. Root self-cleaning uninstall guard monitors packageName, rolls back daemon + DPI + pointer_speed, and deletes itself
+        val guard = RootDaemonSync.buildUninstallGuardScript("com.aistudio.touchswitch.kxrpqm")
+        assertTrue(guard.startsWith("#!/system/bin/sh"))
+        assertTrue(guard.contains("PKG=\"com.aistudio.touchswitch.kxrpqm\""))
+        assertTrue(guard.contains("pm path"))
+        assertTrue(guard.contains("accel off"))
+        assertTrue(guard.contains("wm density reset"))
+        assertTrue(guard.contains("settings put system pointer_speed"))
+        assertTrue(guard.contains("rm -f"))
     }
 }

@@ -59,7 +59,7 @@ import kotlin.math.round
 data class TouchSwitchUiState(
     val isLoaded: Boolean = false,
     val selectedTab: MainTab = MainTab.TUNE,
-    val config: EngineConfig = EngineConfig(),
+    val config: EngineConfig = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED),
     val maxCaps: Map<String, Float> = SliderCatalog.allSpecs.associate { it.key to it.defaultMax },
     val uiSettings: UiSettings = UiSettings(),
     val profiles: List<SavedProfile> = PersistedAppState.defaultProfiles(),
@@ -70,8 +70,8 @@ data class TouchSwitchUiState(
     val showFullScreenCalibrator: Boolean = false,
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
-        "[Root 59-Key] Tự động nạp thẳng qua Root vào 98-auto-dpi.sh (enabled=1)",
-        "[Cockpit Pro] Nền v8 (g_mid 9.6x · sấy 26x) + Ống Ngắm 2X/4X Siêu Nhạy (22x→48x) + 5 Đấu A/B"
+        "[An Toàn] Tự hoàn nguyên độ nhạy & DPI gốc máy ngay khi gỡ app",
+        "[Nhạy Trung Bình] Nền êm 2.40x · DPI giữ nguyên gốc máy (0) · Có nút Reset 1 chạm"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -119,13 +119,13 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 if (persisted.wasAutoMigrated && !handledV8Migration) {
                     handledV8Migration = true
-                    appendLog("[Cockpit Pro] Đã đồng bộ nền v8 + Ống Ngắm 2X/4X Siêu Nhạy · giữ nguyên tọa độ HUD!")
+                    appendLog("[Cân Bằng v11] Đã hạ về Nhạy Trung Bình (2.40x) + DPI Gốc Máy · giữ nguyên tọa độ HUD!")
                     viewModelScope.launch {
                         repository.saveConfig(persisted.config)
                         repository.saveMaxCaps(persisted.maxCaps)
                     }
                     if (safeMode == DeviceExecutionMode.ROOT && persisted.config.daemon.autoApplyDaemonRoot) {
-                        scheduleRootAutoApply(persisted.config, "Cockpit Pro")
+                        scheduleRootAutoApply(persisted.config, "Nhạy Trung Bình")
                     }
                 }
             }
@@ -236,14 +236,23 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectDaemonCombatPreset(preset: DaemonCombatPreset) {
+        if (preset == DaemonCombatPreset.DEVICE_STOCK) {
+            resetDeviceToStockSensitivity()
+            return
+        }
         val isRootGranted = _uiState.value.daemonRootStatus.rootAvailable == true
         val isRootMode = _uiState.value.uiSettings.executionMode == DeviceExecutionMode.ROOT && isRootGranted
         if (preset == DaemonCombatPreset.ROOT_HEADSHOT_APEX && !isRootMode) {
-            showToast("Preset Root Siêu Kéo Đầu chỉ khả dụng khi máy đã cấp Root (uid=0) và đang ở Chế độ Root!")
+            showToast("Preset Root Kéo Đầu chỉ khả dụng khi máy đã cấp Root (uid=0) và đang ở Chế độ Root!")
             return
         }
         val cur = _uiState.value.config
-        val built = DaemonPresetFactory.buildConfig(
+        val targetDpi = if (preset == DaemonCombatPreset.MEDIUM_BALANCED || preset == DaemonCombatPreset.ROOT_HEADSHOT_APEX) {
+            0
+        } else {
+            cur.daemon.targetDpi
+        }
+        val builtRaw = DaemonPresetFactory.buildConfig(
             preset = preset,
             preserveFireZone = cur.fireZone,
             preserveScopeConfig = cur.scopeConfig,
@@ -255,9 +264,23 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             preserveHipfireStabilizer = cur.hipfireStabilizer,
             preserveRootHeadshotPro = cur.rootHeadshotPro,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
-            preserveDpi = cur.daemon.targetDpi,
+            preserveDpi = targetDpi,
             preserveFps120 = cur.daemon.fps120
         )
+        val built = if (preset == DaemonCombatPreset.MEDIUM_BALANCED) {
+            builtRaw.copy(
+                scopeConfig = builtRaw.scopeConfig.copy(
+                    enabled = cur.scopeConfig.enabled,
+                    zoneCenterX = cur.scopeConfig.zoneCenterX,
+                    zoneCenterY = cur.scopeConfig.zoneCenterY,
+                    zoneRadius = cur.scopeConfig.zoneRadius,
+                    zeroGateTrigger = cur.scopeConfig.zeroGateTrigger,
+                    autoOffOnGloo = cur.scopeConfig.autoOffOnGloo
+                )
+            )
+        } else {
+            builtRaw
+        }
         val caps = _uiState.value.maxCaps.toMutableMap()
         var capsChanged = false
         for (spec in SliderCatalog.allSpecs) {
@@ -625,6 +648,64 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun applyMediumSensitivityMode() {
+        selectDaemonCombatPreset(DaemonCombatPreset.MEDIUM_BALANCED)
+    }
+
+    /**
+     * 1-tap full reset back to stock device sensitivity & stock DPI (0):
+     * - Disables TouchSwitch acceleration (all gains -> 1.00x, DPI -> 0).
+     * - If device has Root (uid=0), immediately runs `98-auto-dpi.sh accel off`,
+     *   `wm density reset`, restores original `pointer_speed`, and cleans up the guard script.
+     */
+    fun resetDeviceToStockSensitivity() {
+        rootAutoApplyJob?.cancel()
+        val cur = _uiState.value.config
+        val stockRaw = DaemonPresetFactory.buildConfig(
+            preset = DaemonCombatPreset.DEVICE_STOCK,
+            preserveFireZone = cur.fireZone,
+            preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
+            preserveDpi = 0,
+            preserveFps120 = false
+        )
+        val stockConfig = stockRaw.copy(
+            scopeConfig = stockRaw.scopeConfig.copy(
+                zoneCenterX = cur.scopeConfig.zoneCenterX,
+                zoneCenterY = cur.scopeConfig.zoneCenterY,
+                zoneRadius = cur.scopeConfig.zoneRadius
+            )
+        )
+        OverlayRuntimeBridge.syncConfigFromApp(stockConfig)
+        _uiState.update {
+            it.copy(
+                config = stockConfig,
+                conflicts = TouchCurveEngine.evaluateConflicts(stockConfig)
+            )
+        }
+        appendLog("[Reset Gốc Máy] Đã tắt tăng nhạy (1.00x) & đặt DPI về gốc máy (0)")
+        viewModelScope.launch {
+            repository.saveConfig(stockConfig)
+            val appPkg = getApplication<Application>().packageName
+            val hasRoot = _uiState.value.daemonRootStatus.rootAvailable == true || RootDaemonSync.verifyRootGranted()
+            if (hasRoot) {
+                _uiState.update {
+                    it.copy(
+                        daemonRootStatus = it.daemonRootStatus.copy(
+                            isApplying = true,
+                            statusSummary = "Đang khôi phục độ nhạy & DPI gốc máy qua Root..."
+                        )
+                    )
+                }
+                val status = RootDaemonSync.resetDeviceToStockDefaults(appPkg)
+                _uiState.update { it.copy(daemonRootStatus = status) }
+                appendLog("[Root Reset] ${status.statusSummary}")
+                showToast("Đã khôi phục 100% độ nhạy & DPI gốc của máy!")
+            } else {
+                showToast("Đã đưa về Độ Nhạy & DPI Gốc Máy (tắt tăng nhạy). Xem tab Xuất để chạy lệnh ADB nếu từng chỉnh DPI.")
+            }
+        }
+    }
+
     fun applyCurrentConfigToRootNow() {
         if (_uiState.value.daemonRootStatus.rootAvailable != true) {
             showToast("Chưa cấp quyền Root (uid=0) · Không thể nạp 98-auto-dpi.sh!")
@@ -632,17 +713,18 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         val cfg = _uiState.value.config
+        val appPkg = getApplication<Application>().packageName
         rootAutoApplyJob?.cancel()
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     daemonRootStatus = it.daemonRootStatus.copy(
                         isApplying = true,
-                        statusSummary = "Đang nạp 59 khóa vào 98-auto-dpi.sh qua Root..."
+                        statusSummary = "Đang nạp cấu hình vào Kernel (kèm Guard tự hoàn nguyên khi gỡ app)..."
                     )
                 )
             }
-            val status = RootDaemonSync.applyConfigToDaemon(cfg, cfg.daemon.activePreset.label)
+            val status = RootDaemonSync.applyConfigToDaemon(cfg, cfg.daemon.activePreset.label, appPkg)
             _uiState.update { it.copy(daemonRootStatus = status) }
             if (status.rootAvailable != true) {
                 updateUiSettings { it.copy(executionMode = DeviceExecutionMode.NO_ROOT) }
@@ -653,6 +735,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun scheduleRootAutoApply(cfg: EngineConfig, reason: String) {
+        val appPkg = getApplication<Application>().packageName
         rootAutoApplyJob?.cancel()
         rootAutoApplyJob = viewModelScope.launch {
             delay(350L)
@@ -664,7 +747,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 )
             }
-            val status = RootDaemonSync.applyConfigToDaemon(cfg, reason)
+            val status = RootDaemonSync.applyConfigToDaemon(cfg, reason, appPkg)
             _uiState.update { it.copy(daemonRootStatus = status) }
             appendLog("[Root Auto] ${status.statusSummary}")
         }
@@ -710,8 +793,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setTargetDpi(dpi: Int) {
-        val clamped = dpi.coerceIn(120, 640)
-        mutateConfig("DPI com.garena.ffvn -> $clamped") {
+        val clamped = if (dpi <= 0) 0 else dpi.coerceIn(320, 640)
+        val label = if (clamped == 0) "Giữ nguyên DPI gốc máy (wm density reset)" else "DPI com.garena.ffvn -> $clamped"
+        mutateConfig(label) {
             it.copy(daemon = it.daemon.copy(targetDpi = clamped))
         }
     }
@@ -834,22 +918,27 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun resetToDefaultBaseline() {
         val cur = _uiState.value.config
-        val resetConfig = DaemonPresetFactory.buildConfig(
-            preset = DaemonCombatPreset.SMG_STEADY_SPRAY,
+        val resetRaw = DaemonPresetFactory.buildConfig(
+            preset = DaemonCombatPreset.MEDIUM_BALANCED,
             preserveFireZone = cur.fireZone,
-            preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
-            preserveCloseRange = cur.closeRange,
             preserveQuickScope = cur.quickScope,
-            preserveSteadyClimb = cur.steadyClimb,
             preserveFormulaSelection = cur.formulaSelection,
             preserveHipfireStabilizer = cur.hipfireStabilizer.copy(enabled = false),
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
-            preserveDpi = cur.daemon.targetDpi,
-            preserveFps120 = cur.daemon.fps120
+            preserveDpi = 0,
+            preserveFps120 = false
         )
-        mutateConfig("Khôi phục chuẩn nền bản cũ v8") { resetConfig }
-        showToast("Đã khôi phục chuẩn nền bản cũ v8")
+        val resetConfig = resetRaw.copy(
+            scopeConfig = resetRaw.scopeConfig.copy(
+                enabled = cur.scopeConfig.enabled,
+                zoneCenterX = cur.scopeConfig.zoneCenterX,
+                zoneCenterY = cur.scopeConfig.zoneCenterY,
+                zoneRadius = cur.scopeConfig.zoneRadius
+            )
+        )
+        mutateConfig("Khôi phục chuẩn Nhạy Trung Bình (2.40x · DPI gốc máy)") { resetConfig }
+        showToast("Đã khôi phục chuẩn Nhạy Trung Bình · DPI gốc máy")
     }
 
     fun openFullScreenCalibrator(open: Boolean, target: CalibrationTarget = _uiState.value.calibrationTarget) {

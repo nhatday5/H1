@@ -1407,16 +1407,38 @@ object TouchCurveEngine {
             "sh /data/adb/service.d/98-auto-dpi.sh tune $numericArgs",
             "sh /data/adb/service.d/98-auto-dpi.sh accel ${if (config.enabled) "on" else "off"}"
         )
-        if (d.targetDpi in 120..640 && d.targetDpi != 480) {
+        // targetDpi == 0 means KEEP STOCK DEVICE DPI (never force high DPI!)
+        if (d.targetDpi in 320..640) {
             cmds += "sh /data/adb/service.d/98-auto-dpi.sh set com.garena.ffvn ${d.targetDpi}"
+        } else if (isRootMode) {
+            cmds += "wm density reset"
         }
         if (d.fps120) {
             cmds += "sh /data/adb/service.d/98-auto-dpi.sh fps 120"
         }
-        if (isRootMode && config.rootHeadshotPro.enabled && config.rootHeadshotPro.evdevZeroSlopPoll) {
+        // Only boost Android pointer_speed if user explicitly enabled it; otherwise keep stock (0)
+        if (isRootMode && config.rootHeadshotPro.enabled && config.rootHeadshotPro.boostPointerSpeed) {
             cmds += "settings put system pointer_speed 7"
         }
         return cmds.joinToString(" && ")
+    }
+
+    /**
+     * Complete 1-tap rollback command returning the device to 100% factory stock touch sensitivity,
+     * stock pointer speed (0), and stock physical DPI (`wm density reset`).
+     */
+    fun generateStockResetCommand(isRootMode: Boolean): String = if (isRootMode) {
+        listOf(
+            "if [ -f /data/adb/service.d/98-auto-dpi.sh ]; then sh /data/adb/service.d/98-auto-dpi.sh accel off; sh /data/adb/service.d/98-auto-dpi.sh tune g_mid=1.00 gain_y_base=1.00 gain_x=1.00 gain_y_down=1.00 down_boost_max=1.00 break_boost=0.00 cushion_gain=1.00 brake_gain=1.00 sustain_up_gain=1.00 sustain_up_clamp=1.00 cam_gain_low=1.00 cam_gain_high=1.00 cam_y_low=1.00 cam_y_high=1.00 gain_y_max=1.50; fi",
+            "wm density reset",
+            "settings put system pointer_speed 0"
+        ).joinToString(" && ")
+    } else {
+        buildString {
+            appendLine("# Khôi phục 100% DPI & Tốc độ con trỏ gốc của máy (ADB / Shizuku):")
+            appendLine("adb shell wm density reset")
+            append("adb shell settings put system pointer_speed 0")
+        }
     }
 
     fun fmt(value: Float, decimals: Int = 2): String =

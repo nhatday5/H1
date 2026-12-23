@@ -318,31 +318,35 @@ object NoRootSensitivityAdvisor {
 
     fun compute(cfg: EngineConfig): NoRootSensitivityRecommendation {
         val m = UnifiedTuningMapper.snapshot(cfg)
-        // Free Fire OB44+ uses 0..200 sensitivity scale!
-        val general = (158 + (m.liftAndSustainPct * 0.24f) + (m.f1CloseHeadPct * 0.14f)).roundToInt().coerceIn(145, 200)
-        val redDot = (154 + (m.f1CloseHeadPct * 0.22f) + (m.liftAndSustainPct * 0.20f)).roundToInt().coerceIn(140, 200)
-        // Scope 2X & 4X now directly driven by dedicated Master Slider #5!
-        val scope2x = (162 + (m.scopeUltraLightPct * 0.36f)).roundToInt().coerceIn(155, 200)
-        val scope4x = (154 + (m.scopeUltraLightPct * 0.42f)).roundToInt().coerceIn(148, 200)
-        val sniper = (92 + (m.scopeUltraLightPct * 0.28f) + (m.strafeTrackPct * 0.14f)).roundToInt().coerceIn(80, 145)
-        val freeLook = (120 + (m.glooReflexPct * 0.50f)).roundToInt().coerceIn(110, 180)
+        // Free Fire OB44+ uses 0..200 sensitivity scale — balanced so it never overspins!
+        val general = (128 + (m.liftAndSustainPct * 0.34f) + (m.f1CloseHeadPct * 0.12f)).roundToInt().coerceIn(115, 195)
+        val redDot = (126 + (m.f1CloseHeadPct * 0.24f) + (m.liftAndSustainPct * 0.26f)).roundToInt().coerceIn(115, 195)
+        val scope2x = (135 + (m.scopeUltraLightPct * 0.45f)).roundToInt().coerceIn(125, 198)
+        val scope4x = (130 + (m.scopeUltraLightPct * 0.48f)).roundToInt().coerceIn(120, 198)
+        val sniper = (82 + (m.scopeUltraLightPct * 0.28f) + (m.strafeTrackPct * 0.14f)).roundToInt().coerceIn(75, 140)
+        val freeLook = (105 + (m.glooReflexPct * 0.45f)).roundToInt().coerceIn(95, 165)
 
-        val fireButtonPct = (56 - (m.f1CloseHeadPct * 0.08f) - (m.liftAndSustainPct * 0.07f)).roundToInt().coerceIn(40, 58)
-        val smallestWidthDp = (460 + (m.liftAndSustainPct * 0.85f) + (m.scopeUltraLightPct * 0.45f)).roundToInt().coerceIn(440, 600)
+        val fireButtonPct = (55 - (m.f1CloseHeadPct * 0.06f) - (m.liftAndSustainPct * 0.05f)).roundToInt().coerceIn(44, 58)
+        // Conservative Smallest Width close to stock phone DPI (392..448dp — never absurdly high!)
+        val smallestWidthDp = (392 + (m.liftAndSustainPct * 0.36f) + (m.scopeUltraLightPct * 0.18f)).roundToInt().coerceIn(392, 448)
 
         val tip = when (cfg.daemon.activePreset) {
+            DaemonCombatPreset.MEDIUM_BALANCED ->
+                "Chế độ Nhạy Trung Bình: GIỮ NGUYÊN DPI gốc của máy (không cần tăng DPI), chỉ chỉnh độ nhạy trong game khoảng $general / $redDot để bắn êm chắc tay."
+            DaemonCombatPreset.DEVICE_STOCK ->
+                "Mặc Định Gốc Máy: giữ nguyên 100% DPI gốc & tốc độ con trỏ mặc định (0) của điện thoại."
             DaemonCombatPreset.ROOT_HEADSHOT_APEX ->
-                "Root Siêu Kéo Đầu · Apex chỉ mở khóa khi máy có Root (uid=0) để chạy Auto-Tilt 6.5°, Áp lực evdev F1 và Hành lang đầu 1px."
+                "Root Kéo Đầu Chuẩn · Apex chỉ mở khóa khi có Root (uid=0), giữ nguyên DPI gốc máy & tự hoàn nguyên nếu xóa app."
             DaemonCombatPreset.SMG_STEADY_SPRAY ->
-                "Chuẩn v8: đặt Nút Bắn $fireButtonPct%, hất dứt khoát ngay khung hình đầu để Viên 1 tách ngực, giữ tay kéo đều suốt băng MP40/UMP."
+                "Nhạy cao v8: đặt Nút Bắn $fireButtonPct%, hất dứt khoát ngay khung hình đầu để Viên 1 tách ngực."
             DaemonCombatPreset.SCOPE_2X_4X ->
-                "Ống Ngắm Siêu Nhẹ: đặt Ống ngắm 2X = $scope2x · 4X = $scope4x trong game để bật ống lên kéo nhẹ tênh toàn dải."
+                "Ống Ngắm 2X/4X: đặt Ống ngắm 2X = $scope2x · 4X = $scope4x trong game để bật ống lên kéo mượt toàn dải."
             DaemonCombatPreset.SHOTGUN_JDRAG ->
                 "Đặt Nút Bắn $fireButtonPct%, vuốt nhẹ chữ J hướng theo chiều địch chạy để viên M1887 ăn ngay đầu ở cự ly gần."
             DaemonCombatPreset.PURE_STABILIZER ->
-                "Ổn Định 1.5s: đo cảm giác xoay cam chuẩn trong tab Vùng nút (chế độ KHÔNG bắn) rồi giữ nhịp loạt ngắn ${cfg.hipfireStabilizer.burstTargetMs}ms để reset 1.5s gọn."
+                "Ổn Định 1.5s: đo cảm giác xoay cam chuẩn trong tab Vùng nút (chế độ KHÔNG bắn) rồi giữ nhịp loạt ngắn ${cfg.hipfireStabilizer.burstTargetMs}ms."
             else ->
-                "Chỉnh Độ rộng nhỏ nhất (Smallest Width) = ${smallestWidthDp}dp trong Tùy chọn nhà phát triển và kéo Tốc độ con trỏ lên tối đa."
+                "Ưu tiên giữ nguyên DPI gốc của máy; chỉ đổi Smallest Width nhẹ lên ${smallestWidthDp}dp nếu thấy quá chậm."
         }
 
         return NoRootSensitivityRecommendation(
@@ -354,22 +358,23 @@ object NoRootSensitivityAdvisor {
             freeLook = freeLook,
             fireButtonPct = fireButtonPct,
             recommendedSmallestWidthDp = smallestWidthDp,
-            pointerSpeedText = "Tối đa (100% / +7)",
+            pointerSpeedText = "Mặc định máy (0) · Không ép Max",
             playStyleTip = tip
         )
     }
 
     fun generateNoRootAdbCommand(cfg: EngineConfig): String {
-        val rec = compute(cfg)
-        val dpi = cfg.daemon.targetDpi.coerceIn(320, 640)
+        val dpi = cfg.daemon.targetDpi
         return buildString {
-            appendLine("# Lệnh Không Root (chạy qua ADB PC hoặc Shizuku/Brevent — KHÔNG cần su)")
-            appendLine("adb shell settings put system pointer_speed 7")
-            appendLine("adb shell wm density $dpi")
-            appendLine("# Khôi phục mật độ màn hình gốc khi chơi xong:")
-            append("adb shell wm density reset")
-            appendLine()
-            append("# Hoặc đặt Độ rộng nhỏ nhất (Smallest Width) thủ công: ${rec.recommendedSmallestWidthDp} dp")
+            appendLine("# Khôi phục 100% DPI & Tốc độ con trỏ gốc của máy (ADB / Shizuku):")
+            appendLine("adb shell wm density reset")
+            appendLine("adb shell settings put system pointer_speed 0")
+            if (dpi in 320..640) {
+                appendLine("# Nếu muốn thử DPI tùy chọn ($dpi):")
+                append("adb shell wm density $dpi")
+            } else {
+                append("# Đang chọn GIỮ NGUYÊN DPI GỐC CỦA MÁY (không ép tăng DPI)")
+            }
         }
     }
 }
