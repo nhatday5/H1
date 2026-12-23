@@ -16,6 +16,7 @@ import com.example.model.SustainControlAlgo
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -116,8 +117,99 @@ object TouchCurveEngine {
     const val HIP_DECAY_WINDOW_MS = 1500.0f
     const val HIP_FRAME_MS = 33L
     const val HIP_AUX_RESET_MS = 175L
+    const val HEAD_CENTER_OFFSET_M = 0.275f
+    const val PITCH_MIN_DEG = -90.0f
+    const val PITCH_MAX_DEG = 75.0f
+    const val ROTATION_LAG_TICK_MS = 33.0f
+
+    data class AdaptiveDistanceProfile(
+        val liftMult: Float,
+        val kickMult: Float,
+        val zoneLabel: String,
+        val targetAngleDeg: Float
+    )
 
     private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
+
+    /**
+     * Pure trigonometry: vertical pitch angle (degrees) needed to climb 0.275m from chest/center to head
+     * at a given distance in meters (~3.15° at 5m, ~1.58° at 10m, ~0.63° at 25m).
+     */
+    fun headLiftAngleDeg(distanceMeters: Float): Float {
+        val safeDist = distanceMeters.finiteOr(10f).coerceIn(1.5f, 120f)
+        return Math.toDegrees(atan((HEAD_CENTER_OFFSET_M / safeDist).toDouble())).toFloat()
+    }
+
+    /**
+     * Clamps simulated vertical pitch angle strictly within realistic vertical bounds [-90°, +75°].
+     */
+    fun clampPitchDeg(pitchDeg: Float): Float =
+        pitchDeg.finiteOr(0f).coerceIn(PITCH_MIN_DEG, PITCH_MAX_DEG)
+
+    /**
+     * Automatic C¹ continuous velocity/acceleration distance adaptation (ZERO manual buttons, ZERO background polling):
+     * - Gentle micro-drag (< 280 px/s, far ~25m / 0.63°): calm anti-overshoot damping (~0.88x)
+     * - Decisive medium drag (300..620 px/s, mid ~10m / 1.58°): strong headshot lift (~1.12x)
+     * - Explosive close flick (> 620 px/s, close ~5m / 3.15°): peak chest-break lift (~1.26x)
+     * Smoothly tapers back toward 1.00x once inside sustained Bullet #2+ spray so head hold stays clean.
+     */
+    fun computeAdaptiveDistanceProfile(
+        velocityPxS: Float,
+        accelJumpPx: Float,
+        travelPx: Float,
+        elapsedMs: Long,
+        enabled: Boolean
+    ): AdaptiveDistanceProfile {
+        if (!enabled) {
+            return AdaptiveDistanceProfile(1.0f, 1.0f, "", 0f)
+        }
+        val safeVel = velocityPxS.finiteOr(0f).coerceAtLeast(0f)
+        val safeAccel = accelJumpPx.finiteOr(0f).coerceAtLeast(0f)
+        val safeTravel = travelPx.finiteOr(0f).coerceAtLeast(0f)
+        val effectiveSpeed = safeVel + safeAccel * 38f
+
+        val midBlend = smoothstep(220f, 440f, effectiveSpeed)
+        val closeBlend = smoothstep(520f, 860f, effectiveSpeed)
+
+        // Prioritizes strong Mid 10m (1.12x) & Close 5m (1.26x) lift while keeping Far 25m calm (0.88x)
+        val rawLift = 0.88f + (1.12f - 0.88f) * midBlend + (1.26f - 1.12f) * closeBlend
+        val rawKick = 0.72f + (1.12f - 0.72f) * midBlend + (1.28f - 1.12f) * closeBlend
+
+        // 0.275m chest-to-head vertical climb matters during initial pull; tapers cleanly in sustained spray
+        val sustainTaper = smoothstep(48f, 82f, safeTravel) * smoothstep(55f, 85f, elapsedMs.coerceAtLeast(0L).toFloat())
+        val climbRelevance = (1f - sustainTaper).coerceIn(0f, 1f)
+
+        val effLift = 1.0f + (rawLift - 1.0f) * climbRelevance
+        val effKick = 1.0f + (rawKick - 1.0f) * climbRelevance
+
+        val (label, angleDeg) = when {
+            closeBlend >= 0.45f -> "Gần ~5m (3.15°)" to headLiftAngleDeg(5f)
+            midBlend >= 0.45f -> "Trung ~10m (1.58°)" to headLiftAngleDeg(10f)
+            else -> "Xa ~25m (0.63°)" to headLiftAngleDeg(25f)
+        }
+        return AdaptiveDistanceProfile(
+            liftMult = effLift.coerceIn(0.84f, 1.30f),
+            kickMult = effKick.coerceIn(0.68f, 1.32f),
+            zoneLabel = label,
+            targetAngleDeg = angleDeg
+        )
+    }
+
+    /**
+     * Pure input-layer 1-tick (~33ms) phase-lead compensation for rapid rotations/flicks (Hip-Fire ONLY).
+     */
+    fun computePhaseLead33msBoost(
+        velocityPxS: Float,
+        accelJumpPx: Float,
+        enabled: Boolean
+    ): Float {
+        if (!enabled) return 1.0f
+        val safeVel = velocityPxS.finiteOr(0f).coerceAtLeast(0f)
+        val safeAccel = accelJumpPx.finiteOr(0f).coerceAtLeast(0f)
+        val speedW = smoothstep(260f, 980f, safeVel)
+        val accelW = smoothstep(0.6f, 3.8f, safeAccel)
+        return (1.0f + 0.08f * speedW + 0.07f * accelW).coerceIn(1.0f, 1.16f)
+    }
 
     /**
      * Reference continuous-fire pull decay curve: t = 1 - min(elapsedMs / 1500, 1).
@@ -964,6 +1056,24 @@ object TouchCurveEngine {
             }
         }
 
+        // Automatic 0.275m Velocity-Adaptive Distance Curve + 1-Tick 33ms Phase-Lead (Hip-Fire ONLY; 100% isolated from Scope 2X/4X!)
+        val adaptiveDist = computeAdaptiveDistanceProfile(
+            velocityPxS = vyEff,
+            accelJumpPx = f1AccelJump,
+            travelPx = travelPx,
+            elapsedMs = elapsedMs,
+            enabled = config.enabled && hs.adaptiveDistanceCurve
+        )
+        val phaseLead33 = computePhaseLead33msBoost(
+            velocityPxS = velocityPxS,
+            accelJumpPx = f1AccelJump,
+            enabled = config.enabled && hs.phaseLead33msEnabled
+        )
+        if (config.enabled && (hs.adaptiveDistanceCurve || hs.phaseLead33msEnabled)) {
+            gainY *= (adaptiveDist.liftMult * phaseLead33)
+            effCrKickPx *= (adaptiveDist.kickMult * (1f + (phaseLead33 - 1f) * 0.5f))
+        }
+
         if (hasCapCorridor) {
             gainY = min(gainY, max(config.driveCapMax, d.gainYMax))
         }
@@ -988,9 +1098,15 @@ object TouchCurveEngine {
             d.gainX + (targetX - d.gainX) * moveWeight
         }
 
+        val finalGainX = if (config.enabled && hs.phaseLead33msEnabled && !hipStraightMicro) {
+            gainX * (1f + (phaseLead33 - 1f) * 0.75f)
+        } else {
+            gainX
+        }
+
         return GainSample(
             gainY = gainY.coerceIn(0.40f, 5000.0f),
-            gainX = gainX.coerceIn(0.35f, 45.00f),
+            gainX = finalGainX.coerceIn(0.35f, 45.00f),
             phaseLabel = phaseLabel,
             additiveKickPx = effCrKickPx
         )
@@ -1284,10 +1400,14 @@ object TouchCurveEngine {
             sel.sustainAlgo == SustainControlAlgo.SLIDING_MODE_PD -> (d.brakeRatio * 0.92f).coerceIn(0.65f, 1.00f)
             else -> d.brakeRatio
         }
+        val adaptiveActive = config.enabled && hs.adaptiveDistanceCurve
+        val phaseLeadActive = config.enabled && hs.phaseLead33msEnabled
         val filterCutoffMult = (if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.28f else 1.0f) *
-            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.35f else 1.0f)
+            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.35f else 1.0f) *
+            (if (phaseLeadActive) 1.16f else 1.0f)
         val filterBetaMult = (if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.35f else 1.0f) *
-            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.40f else 1.0f)
+            (if (rp.enabled && rp.evdevZeroSlopPoll) 1.40f else 1.0f) *
+            (if (phaseLeadActive) 1.18f else 1.0f)
 
         val effGMid = (config.gMid * stabScale * rootLiftMult).coerceIn(0.50f, 55.00f)
         val effBreakBoost = when {
@@ -1316,9 +1436,13 @@ object TouchCurveEngine {
         } else d.gainYDown
 
         val effKSlope = (d.kSlope + 0.22f * crFactor + baseSlopeBonus + 0.35f * rpPower).coerceAtMost(5.00f)
-        val effLeadGain = (d.leadGain + 0.55f * rpPower).coerceAtMost(6.00f)
-        val effLeadMax = (d.leadMax + 0.35f * crFactor + luGreLeadBonus + 0.50f * rpPower).coerceAtMost(6.50f)
-        val effCushionClose = if (cr.enabled) (d.cushionPxClose + cr.snapKickPx * 0.85f).coerceAtMost(1400f) else d.cushionPxClose
+        val effLeadGain = (d.leadGain + 0.55f * rpPower + if (phaseLeadActive) 0.32f else 0f).coerceAtMost(6.00f)
+        val effLeadMax = (d.leadMax + 0.35f * crFactor + luGreLeadBonus + 0.50f * rpPower + if (phaseLeadActive) 0.25f else 0f).coerceAtMost(6.50f)
+        val effCushionFar = if (adaptiveActive) (d.cushionPxFar * 0.90f).coerceIn(110f, 900f) else d.cushionPxFar
+        val baseCushionClose = if (cr.enabled) (d.cushionPxClose + cr.snapKickPx * 0.85f).coerceAtMost(1400f) else d.cushionPxClose
+        val effCushionClose = if (adaptiveActive) (baseCushionClose * 1.10f).coerceAtMost(1450f) else baseCushionClose
+        val effHeadFar = if (adaptiveActive) (d.headPxFar * 0.90f).coerceIn(180f, 1200f) else d.headPxFar
+        val effHeadClose = if (adaptiveActive) (d.headPxClose * 1.12f).coerceAtMost(1650f) else d.headPxClose
         val effVelLow = if (rp.enabled && rp.evdevZeroSlopPoll) {
             1f
         } else {
@@ -1375,11 +1499,11 @@ object TouchCurveEngine {
             "j_unhook_px" to fmt(d.jUnhookPx, 1),
             "j_span_px" to fmt(d.jSpanPx, 1),
             "pressure_gain" to fmt(effPressureGain),
-            "cushion_px_far" to fmt(d.cushionPxFar, 1),
+            "cushion_px_far" to fmt(effCushionFar, 1),
             "cushion_px_close" to fmt(effCushionClose, 1),
             "cushion_gain" to fmt(effCushionGain),
-            "head_px_far" to fmt(d.headPxFar, 1),
-            "head_px_close" to fmt(d.headPxClose, 1),
+            "head_px_far" to fmt(effHeadFar, 1),
+            "head_px_close" to fmt(effHeadClose, 1),
             "brake_ratio" to fmt(slidingBrakeRatio),
             "brake_gain" to fmt(effBrakeGain),
             "brake_min_out_px" to fmt(d.brakeMinOutPx, 1),

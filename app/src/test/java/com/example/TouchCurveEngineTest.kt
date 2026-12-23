@@ -926,4 +926,134 @@ class TouchCurveEngineTest {
         assertTrue(TouchCurveEngine.evaluateBurstCadence(25L, 450).contains("33ms"))
         assertTrue(TouchCurveEngine.evaluateBurstCadence(320L, 450).contains("175ms"))
     }
+
+    @Test
+    fun adaptive0275mDistanceCurveAndPhaseLead33msValidate() {
+        // 1. Exact 0.275m head-vs-center angular geometry & safe pitch clamp [-90°, +75°]
+        assertEquals(3.15f, TouchCurveEngine.headLiftAngleDeg(5f), 0.05f)
+        assertEquals(1.58f, TouchCurveEngine.headLiftAngleDeg(10f), 0.05f)
+        assertEquals(0.63f, TouchCurveEngine.headLiftAngleDeg(25f), 0.05f)
+        assertEquals(-90f, TouchCurveEngine.clampPitchDeg(-120f), 0.001f)
+        assertEquals(75f, TouchCurveEngine.clampPitchDeg(110f), 0.001f)
+        assertEquals(0f, TouchCurveEngine.clampPitchDeg(Float.NaN), 0.001f)
+
+        // 2. Automatic velocity-adaptive curve without manual distance buttons:
+        //    same config smoothly gives Close(5m) > Mid(10m) > Far(25m) on bullet #1 lift
+        val slowFar = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 180f,
+            accelJumpPx = 0.5f,
+            travelPx = 12f,
+            elapsedMs = 30L,
+            enabled = true
+        )
+        val midRange = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 460f,
+            accelJumpPx = 2.0f,
+            travelPx = 16f,
+            elapsedMs = 28L,
+            enabled = true
+        )
+        val fastClose = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 860f,
+            accelJumpPx = 4.5f,
+            travelPx = 22f,
+            elapsedMs = 24L,
+            enabled = true
+        )
+        assertTrue("Close 5m flick mult (${fastClose.liftMult}) must exceed Mid 10m (${midRange.liftMult})",
+            fastClose.liftMult > midRange.liftMult)
+        assertTrue("Mid 10m drag mult (${midRange.liftMult}) must exceed Far 25m (${slowFar.liftMult})",
+            midRange.liftMult > slowFar.liftMult)
+        assertTrue("Far 25m slow drag should gently calm (< 1.0x, got ${slowFar.liftMult})",
+            slowFar.liftMult < 1.0f)
+        assertTrue("Close 5m target angle must exceed Far 25m",
+            fastClose.targetAngleDeg > slowFar.targetAngleDeg)
+
+        // 3. 1-Tick 33ms phase-lead boosts rapid flick response and adjusts real daemon lead/1€ keys while preserving exact 57 numeric keys
+        val baseCfg = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
+        val withBoth = baseCfg.copy(
+            hipfireStabilizer = baseCfg.hipfireStabilizer.copy(
+                adaptiveDistanceCurve = true,
+                phaseLead33msEnabled = true
+            )
+        )
+        val withoutPhaseLead = withBoth.copy(
+            hipfireStabilizer = withBoth.hipfireStabilizer.copy(phaseLead33msEnabled = false)
+        )
+        val withoutBoth = withBoth.copy(
+            hipfireStabilizer = withBoth.hipfireStabilizer.copy(
+                adaptiveDistanceCurve = false,
+                phaseLead33msEnabled = false
+            )
+        )
+
+        val flickWithLead = TouchCurveEngine.sampleGainCurve(
+            config = withBoth,
+            velocityPxS = 780f,
+            angleDeg = 4f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            deltaUpPx = 14f
+        )
+        val flickNoLead = TouchCurveEngine.sampleGainCurve(
+            config = withoutPhaseLead,
+            velocityPxS = 780f,
+            angleDeg = 4f,
+            travelPx = 18f,
+            elapsedMs = 24L,
+            deltaUpPx = 14f
+        )
+        assertTrue("33ms phase-lead must lift rapid flick gainY (${flickWithLead.gainY} > ${flickNoLead.gainY})",
+            flickWithLead.gainY > flickNoLead.gainY)
+
+        val pairsWithBoth = TouchCurveEngine.buildRealDaemonNumericPairs(withBoth)
+        val pairsWithoutBoth = TouchCurveEngine.buildRealDaemonNumericPairs(withoutBoth)
+        assertEquals(57, pairsWithBoth.size)
+        assertEquals(57, pairsWithoutBoth.size)
+        val mapWith = pairsWithBoth.toMap()
+        val mapWithout = pairsWithoutBoth.toMap()
+        assertTrue("33ms phase-lead must increase real daemon lead_gain",
+            (mapWith["lead_gain"]?.toFloat() ?: 0f) > (mapWithout["lead_gain"]?.toFloat() ?: 0f))
+        assertTrue("33ms phase-lead must increase real daemon euro_beta",
+            (mapWith["euro_beta"]?.toFloat() ?: 0f) > (mapWithout["euro_beta"]?.toFloat() ?: 0f))
+
+        // 4. 100% Scope 2X/4X isolation (identical output regardless of hip-fire adaptive / 33ms flags)
+        val scopeOn = TouchCurveEngine.sampleGainCurve(
+            config = withBoth,
+            velocityPxS = 620f,
+            angleDeg = 6f,
+            travelPx = 20f,
+            elapsedMs = 24L,
+            deltaUpPx = 12f,
+            isScopeShot = true
+        )
+        val scopeOff = TouchCurveEngine.sampleGainCurve(
+            config = withoutBoth,
+            velocityPxS = 620f,
+            angleDeg = 6f,
+            travelPx = 20f,
+            elapsedMs = 24L,
+            deltaUpPx = 12f,
+            isScopeShot = true
+        )
+        assertEquals(scopeOn.gainY, scopeOff.gainY, 0.0001f)
+        assertEquals(scopeOn.gainX, scopeOff.gainX, 0.0001f)
+
+        // 5. DEVICE_STOCK cleanly turns both new hip-fire helpers OFF + NaN/Inf safety
+        val stock = DaemonPresetFactory.buildConfig(DaemonCombatPreset.DEVICE_STOCK)
+        assertFalse(stock.hipfireStabilizer.adaptiveDistanceCurve)
+        assertFalse(stock.hipfireStabilizer.phaseLead33msEnabled)
+
+        val nanProfile = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = Float.NaN,
+            accelJumpPx = Float.NEGATIVE_INFINITY,
+            travelPx = Float.POSITIVE_INFINITY,
+            elapsedMs = -10L,
+            enabled = true
+        )
+        assertTrue(nanProfile.liftMult.isFinite() && nanProfile.liftMult > 0f)
+        assertTrue(nanProfile.targetAngleDeg.isFinite())
+        val nanLead = TouchCurveEngine.computePhaseLead33msBoost(Float.NaN, Float.POSITIVE_INFINITY, true)
+        assertTrue(nanLead.isFinite() && nanLead >= 1.0f)
+    }
 }

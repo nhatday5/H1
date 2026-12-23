@@ -554,6 +554,32 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun toggleAdaptiveDistanceCurve(enabled: Boolean) {
+        mutateConfig("Cân Cự Ly Tự Động 0.275m -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(adaptiveDistanceCurve = enabled))
+        }
+        showToast(
+            if (enabled) {
+                "ĐÃ BẬT Cân Cự Ly Tự Động: Xa 0.63° êm · Trung 1.58° & Gần 3.15° bứt mạnh"
+            } else {
+                "Đã tắt Cân Cự Ly Tự Động 0.275m"
+            }
+        )
+    }
+
+    fun togglePhaseLead33ms(enabled: Boolean) {
+        mutateConfig("Bù Trễ Xoay 1 Nhịp 33ms -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(phaseLead33msEnabled = enabled))
+        }
+        showToast(
+            if (enabled) {
+                "ĐÃ BẬT Bù Trễ 1 Nhịp 33ms (Giảm trễ lia nhanh · 0 chạy ngầm)"
+            } else {
+                "Đã tắt Bù Trễ 1 Nhịp 33ms"
+            }
+        )
+    }
+
     private fun applyUnifiedTransform(logEntry: String, transform: (EngineConfig) -> EngineConfig) {
         val updated = transform(_uiState.value.config)
         val caps = _uiState.value.maxCaps.toMutableMap()
@@ -1290,6 +1316,22 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             travelPx = travelPx,
             effectiveGain = gainSample.gainX
         )
+        val rawLiftDeg = TouchCurveEngine.estimateNonFiringTurnDeg(
+            travelPx = (-dyPx).coerceAtLeast(0f),
+            effectiveGain = gainSample.gainY
+        )
+        val estLiftDeg = TouchCurveEngine.clampPitchDeg(rawLiftDeg)
+        val adaptiveTag = if (!isCalibNonFiring && !gateEval.isScopeShotActive && gateEval.dualGateActive && cfg.hipfireStabilizer.adaptiveDistanceCurve) {
+            TouchCurveEngine.computeAdaptiveDistanceProfile(
+                velocityPxS = velocityPxS,
+                accelJumpPx = (lastDeltaUpPx - prevDeltaUpPx).coerceAtLeast(0f),
+                travelPx = travelPx,
+                elapsedMs = hookElapsedMs,
+                enabled = true
+            ).zoneLabel
+        } else {
+            ""
+        }
 
         // Auto-exit Scope Mode on fast Gloo Reversal (confirmed user rule)
         val nextScopeActive = if (scopeWasActive && gateEval.isGlooDownBypass && cfg.scopeConfig.autoOffOnGloo) {
@@ -1315,6 +1357,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     angleDeg = effAngleDeg,
                     durationMs = effectiveDurationMs,
                     estimatedTurnDeg = estTurnDeg,
+                    estimatedLiftDeg = estLiftDeg,
+                    adaptiveRangeTag = adaptiveTag,
                     isNonFiringCalibration = isCalibNonFiring,
                     referenceDecayT = refDecayT,
                     burstCoachLabel = burstCoach,

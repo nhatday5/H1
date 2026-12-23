@@ -524,6 +524,39 @@ fun FireZoneScreen(
                                 )
                             }
                         }
+
+                        // Live Automatic 0.275m Distance Zone & Clamped Pitch Lift Telemetry (Hip-Fire only)
+                        if (!eval.isScopeShotActive && sb.hasData && sb.adaptiveRangeTag.isNotBlank()) {
+                            val zoneColor = when {
+                                sb.adaptiveRangeTag.contains("Gần") -> StatusWarnAmber
+                                sb.adaptiveRangeTag.contains("Trung") -> StatusPassGreen
+                                else -> TelemetryCyan
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CockpitWellSurface)
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = sb.adaptiveRangeTag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = zoneColor,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "+${TouchCurveEngine.fmt(sb.estimatedLiftDeg, 2)}° · 33ms",
+                                    fontFamily = MonoFontFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = zoneColor
+                                )
+                            }
+                        }
                     }
                 }
             }

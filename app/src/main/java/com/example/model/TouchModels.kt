@@ -1291,7 +1291,9 @@ data class HipfireStabilizerConfig(
     val smooth1500msTransition: Boolean = true,
     val limitReversalWhileFiring: Boolean = true,
     val burstTargetMs: Int = 450,
-    val nonFiringCalibrationMode: Boolean = false
+    val nonFiringCalibrationMode: Boolean = false,
+    val adaptiveDistanceCurve: Boolean = true,
+    val phaseLead33msEnabled: Boolean = true
 )
 
 /**
@@ -1597,6 +1599,8 @@ data class SandboxTelemetry(
     val angleDeg: Float = 0f,
     val durationMs: Long = 0L,
     val estimatedTurnDeg: Float = 0f,
+    val estimatedLiftDeg: Float = 0f,
+    val adaptiveRangeTag: String = "",
     val isNonFiringCalibration: Boolean = false,
     val referenceDecayT: Float = 1.0f,
     val burstCoachLabel: String = "",
@@ -1775,7 +1779,11 @@ object DaemonPresetFactory {
             quickScope = preserveQuickScope.copy(quickScopeArmed = false),
             steadyClimb = preserveSteadyClimb.copy(enabled = false),
             formulaSelection = preserveFormulaSelection,
-            hipfireStabilizer = preserveHipfireStabilizer.copy(enabled = false),
+            hipfireStabilizer = preserveHipfireStabilizer.copy(
+                enabled = false,
+                adaptiveDistanceCurve = false,
+                phaseLead33msEnabled = false
+            ),
             rootHeadshotPro = RootHeadshotProConfig(enabled = false, boostPointerSpeed = false),
             daemon = DaemonSyncConfig(
                 activePreset = preset,
@@ -2277,7 +2285,9 @@ object DaemonPresetFactory {
                 smooth1500msTransition = true,
                 limitReversalWhileFiring = true,
                 burstTargetMs = preserveHipfireStabilizer.burstTargetMs,
-                nonFiringCalibrationMode = preserveHipfireStabilizer.nonFiringCalibrationMode
+                nonFiringCalibrationMode = preserveHipfireStabilizer.nonFiringCalibrationMode,
+                adaptiveDistanceCurve = preserveHipfireStabilizer.adaptiveDistanceCurve,
+                phaseLead33msEnabled = preserveHipfireStabilizer.phaseLead33msEnabled
             ),
             daemon = DaemonSyncConfig(
                 activePreset = preset,

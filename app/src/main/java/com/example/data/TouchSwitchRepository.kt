@@ -382,6 +382,8 @@ class TouchSwitchRepository(private val context: Context) {
             put("limitReversalWhileFiring", hs.limitReversalWhileFiring)
             put("burstTargetMs", hs.burstTargetMs)
             put("nonFiringCalibrationMode", hs.nonFiringCalibrationMode)
+            put("adaptiveDistanceCurve", hs.adaptiveDistanceCurve)
+            put("phaseLead33msEnabled", hs.phaseLead33msEnabled)
         })
         put("rootHeadshotPro", JSONObject().apply {
             val rp = c.rootHeadshotPro
@@ -573,7 +575,9 @@ class TouchSwitchRepository(private val context: Context) {
                 smooth1500msTransition = hsObj.optBoolean("smooth1500msTransition", true),
                 limitReversalWhileFiring = hsObj.optBoolean("limitReversalWhileFiring", true),
                 burstTargetMs = hsObj.optInt("burstTargetMs", 450).coerceIn(250, 1200),
-                nonFiringCalibrationMode = hsObj.optBoolean("nonFiringCalibrationMode", false)
+                nonFiringCalibrationMode = hsObj.optBoolean("nonFiringCalibrationMode", false),
+                adaptiveDistanceCurve = hsObj.optBoolean("adaptiveDistanceCurve", true),
+                phaseLead33msEnabled = hsObj.optBoolean("phaseLead33msEnabled", true)
             )
         } else HipfireStabilizerConfig()
 

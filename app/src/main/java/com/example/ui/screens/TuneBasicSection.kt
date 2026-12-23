@@ -132,6 +132,8 @@ fun LazyListScope.tuneBasicSection(
     onToggleSmoothFirstShotRamp: (Boolean) -> Unit,
     onToggleSmooth1500msTransition: (Boolean) -> Unit,
     onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
+    onToggleAdaptiveDistanceCurve: (Boolean) -> Unit,
+    onTogglePhaseLead33ms: (Boolean) -> Unit,
     onUpdateBurstTargetMs: (Int) -> Unit,
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleSteadyClimb: (Boolean) -> Unit,
@@ -680,6 +682,190 @@ fun LazyListScope.tuneBasicSection(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+        }
+    }
+
+    // 2.0 Automatic Velocity-Adaptive 0.275m Head-Angle Curve & 1-Tick 33ms Rotation Phase-Lead (Zero Manual Buttons · Zero Stutter)
+    item(key = "basic_adaptive_0275_card") {
+        val hf = cfg.hipfireStabilizer
+        val bothActive = hf.adaptiveDistanceCurve && hf.phaseLead33msEnabled
+        val anyActive = hf.adaptiveDistanceCurve || hf.phaseLead33msEnabled
+
+        GamingGlassCard(
+            modifier = Modifier.testTag("basic_adaptive_0275_card"),
+            accentBorder = when {
+                bothActive -> StatusPassGreen
+                anyActive -> TelemetryCyan
+                else -> null
+            },
+            contentPadding = 14.dp
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (anyActive) StatusPassGreen.copy(alpha = 0.14f)
+                            else CockpitPillSurface
+                        )
+                        .border(
+                            1.dp,
+                            if (anyActive) StatusPassGreen.copy(alpha = 0.55f) else GlassBorderSubtle,
+                            RoundedCornerShape(10.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MyLocation,
+                        contentDescription = "Cân cự ly tự động 0.275m",
+                        tint = if (anyActive) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tự Thích Nghi Cự Ly 0.275m & Bù Trễ 33ms",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Địch xa gần tự biến đổi theo tốc độ vuốt · 0 nút bấm · Tách 2X",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Switch 1: Automatic 0.275m head-angle adaptation
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CockpitWellSurface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Cân Cự Ly Tự Động 0.275m",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hf.adaptiveDistanceCurve) StatusPassGreen else TextPrimaryDark
+                    )
+                    Text(
+                        text = "Vuốt nhẹ giữ êm tầm xa · Vuốt nhanh bật mạnh tầm 5–10m",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hf.adaptiveDistanceCurve,
+                    onCheckedChange = onToggleAdaptiveDistanceCurve,
+                    modifier = Modifier.testTag("adaptive_distance_0275_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TextOnAccentDark,
+                        checkedTrackColor = StatusPassGreen
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Switch 2: 1-tick 33ms rotation phase-lead
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CockpitWellSurface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Bù Trễ Xoay 1 Nhịp 33ms",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hf.phaseLead33msEnabled) TelemetryCyan else TextPrimaryDark
+                    )
+                    Text(
+                        text = "Đẩy nhẹ pha xoay & mở băng thông 1€ khi flick gắt",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hf.phaseLead33msEnabled,
+                    onCheckedChange = onTogglePhaseLead33ms,
+                    modifier = Modifier.testTag("phase_lead_33ms_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TextOnAccentDark,
+                        checkedTrackColor = TelemetryCyan
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Read-only 3-zone geometric angle visual bar (0 manual switching needed)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    Triple("Xa ~25m", "0.63° · Êm", TelemetryCyan),
+                    Triple("Trung ~10m", "1.58° · Mạnh", StatusPassGreen),
+                    Triple("Gần ~5m", "3.15° · Bứt", StatusWarnAmber)
+                ).forEach { (zoneTitle, angleText, zoneColor) ->
+                    val alpha = if (hf.adaptiveDistanceCurve) 1f else 0.42f
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(zoneColor.copy(alpha = 0.10f * alpha))
+                            .border(
+                                1.dp,
+                                zoneColor.copy(alpha = 0.35f * alpha),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = zoneTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = zoneColor.copy(alpha = alpha),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = angleText,
+                            fontFamily = MonoFontFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = TextPrimaryDark.copy(alpha = 0.85f * alpha),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
