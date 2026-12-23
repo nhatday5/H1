@@ -134,6 +134,7 @@ fun LazyListScope.tuneBasicSection(
     onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
     onToggleAdaptiveDistanceCurve: (Boolean) -> Unit,
     onTogglePhaseLead33ms: (Boolean) -> Unit,
+    onToggleCloseOvershootGuard: (Boolean) -> Unit,
     onUpdateBurstTargetMs: (Int) -> Unit,
     onToggleQuickScopeArmed: (Boolean) -> Unit,
     onToggleSteadyClimb: (Boolean) -> Unit,
@@ -690,13 +691,13 @@ fun LazyListScope.tuneBasicSection(
     // 2.0 Automatic Velocity-Adaptive 0.275m Head-Angle Curve & 1-Tick 33ms Rotation Phase-Lead (Zero Manual Buttons · Zero Stutter)
     item(key = "basic_adaptive_0275_card") {
         val hf = cfg.hipfireStabilizer
-        val bothActive = hf.adaptiveDistanceCurve && hf.phaseLead33msEnabled
-        val anyActive = hf.adaptiveDistanceCurve || hf.phaseLead33msEnabled
+        val allActive = hf.adaptiveDistanceCurve && hf.phaseLead33msEnabled && hf.closeOvershootGuardEnabled
+        val anyActive = hf.adaptiveDistanceCurve || hf.phaseLead33msEnabled || hf.closeOvershootGuardEnabled
 
         GamingGlassCard(
             modifier = Modifier.testTag("basic_adaptive_0275_card"),
             accentBorder = when {
-                bothActive -> StatusPassGreen
+                allActive -> StatusPassGreen
                 anyActive -> TelemetryCyan
                 else -> null
             },
@@ -822,6 +823,43 @@ fun LazyListScope.tuneBasicSection(
                 )
             }
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Switch 3: Close-Range Bullet #1 Anti-Overshoot Soft Ceiling + Post-Overpull Follow-Up Assist
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CockpitWellSurface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "Chống Vụt Đầu Tầm Gần & Bù Viên Sau",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hf.closeOvershootGuardEnabled) StatusWarnAmber else TextPrimaryDark
+                    )
+                    Text(
+                        text = "Khóa trần mềm F1 khi kéo gắt + trợ lực giữ đầu nếu hụt tay sau",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hf.closeOvershootGuardEnabled,
+                    onCheckedChange = onToggleCloseOvershootGuard,
+                    modifier = Modifier.testTag("close_overshoot_guard_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = TextOnAccentDark,
+                        checkedTrackColor = StatusWarnAmber
+                    )
+                )
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Read-only 3-zone geometric angle visual bar (0 manual switching needed)
@@ -830,11 +868,11 @@ fun LazyListScope.tuneBasicSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    Triple("Xa ~25m", "0.63° · Êm", TelemetryCyan),
-                    Triple("Trung ~10m", "1.58° · Mạnh", StatusPassGreen),
-                    Triple("Gần ~5m", "3.15° · Bứt", StatusWarnAmber)
+                    Triple("Xa ~25m", "0.63° · Êm · Nhanh", TelemetryCyan),
+                    Triple("Trung ~10m", "1.58° · Chuẩn", StatusPassGreen),
+                    Triple("Gần ~5m", "3.15° · Khóa trần", StatusWarnAmber)
                 ).forEach { (zoneTitle, angleText, zoneColor) ->
-                    val alpha = if (hf.adaptiveDistanceCurve) 1f else 0.42f
+                    val alpha = if (hf.adaptiveDistanceCurve || hf.closeOvershootGuardEnabled) 1f else 0.42f
                     Column(
                         modifier = Modifier
                             .weight(1f)

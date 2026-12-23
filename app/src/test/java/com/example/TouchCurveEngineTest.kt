@@ -1056,4 +1056,133 @@ class TouchCurveEngineTest {
         val nanLead = TouchCurveEngine.computePhaseLead33msBoost(Float.NaN, Float.POSITIVE_INFINITY, true)
         assertTrue(nanLead.isFinite() && nanLead >= 1.0f)
     }
+
+    @Test
+    fun closeRangeOvershootGuardAndCalmedFarPlateauValidate() {
+        val baseCfg = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
+        val guardedCfg = baseCfg.copy(
+            hipfireStabilizer = baseCfg.hipfireStabilizer.copy(
+                adaptiveDistanceCurve = true,
+                phaseLead33msEnabled = true,
+                closeOvershootGuardEnabled = true
+            )
+        )
+        val unguardedCfg = guardedCfg.copy(
+            hipfireStabilizer = guardedCfg.hipfireStabilizer.copy(closeOvershootGuardEnabled = false)
+        )
+
+        // 1. Close-Range Bullet #1 Soft Head-Height Ceiling stops violent fast + tall over-flicks from flying over the head
+        val violentGuarded = TouchCurveEngine.sampleGainCurve(
+            config = guardedCfg,
+            velocityPxS = 1650f,
+            angleDeg = 4f,
+            travelPx = 56f,
+            elapsedMs = 26L,
+            deltaUpPx = 22f
+        )
+        val violentUnguarded = TouchCurveEngine.sampleGainCurve(
+            config = unguardedCfg,
+            velocityPxS = 1650f,
+            angleDeg = 4f,
+            travelPx = 56f,
+            elapsedMs = 26L,
+            deltaUpPx = 22f
+        )
+        assertTrue("Guarded violent close flick gainY (${violentGuarded.gainY}) must be strictly clamped below unguarded (${violentUnguarded.gainY})",
+            violentGuarded.gainY < violentUnguarded.gainY)
+
+        // Also verify active F1 snap-kick impulse is clamped once swipe climbs into the ceiling zone (32px, 1450 px/s)
+        val kickGuarded = TouchCurveEngine.sampleGainCurve(
+            config = guardedCfg,
+            velocityPxS = 1450f,
+            angleDeg = 4f,
+            travelPx = 32f,
+            elapsedMs = 22L,
+            deltaUpPx = 18f
+        )
+        val kickUnguarded = TouchCurveEngine.sampleGainCurve(
+            config = unguardedCfg,
+            velocityPxS = 1450f,
+            angleDeg = 4f,
+            travelPx = 32f,
+            elapsedMs = 22L,
+            deltaUpPx = 18f
+        )
+        assertTrue("Guarded close over-flick gainY at 32px (${kickGuarded.gainY}) must be clamped below unguarded (${kickUnguarded.gainY})",
+            kickGuarded.gainY < kickUnguarded.gainY)
+        assertTrue("Guarded close over-flick F1 kick (${kickGuarded.additiveKickPx}) must be clamped below unguarded (${kickUnguarded.additiveKickPx})",
+            kickGuarded.additiveKickPx < kickUnguarded.additiveKickPx)
+
+        // 2. Post-Overpull Follow-Up Recovery Assist boosts follow-up shots when thumb stalls after a tall drag
+        val stallGuarded = TouchCurveEngine.sampleGainCurve(
+            config = guardedCfg,
+            velocityPxS = 210f,
+            angleDeg = 5f,
+            travelPx = 64f,
+            elapsedMs = 110L,
+            deltaUpPx = 1.2f,
+            prevDeltaUpPx = 3.5f
+        )
+        val stallUnguarded = TouchCurveEngine.sampleGainCurve(
+            config = unguardedCfg,
+            velocityPxS = 210f,
+            angleDeg = 5f,
+            travelPx = 64f,
+            elapsedMs = 110L,
+            deltaUpPx = 1.2f,
+            prevDeltaUpPx = 3.5f
+        )
+        assertTrue("Post-overpull follow-up recovery must boost stalled bullets #2+ (${stallGuarded.gainY} > ${stallUnguarded.gainY})",
+            stallGuarded.gainY > stallUnguarded.gainY)
+
+        // 3. Calmed forgiving Far ~25m plateau (much lower overshoot, soft compression on slight over-pull, crisp early lock)
+        val farCalm = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 180f, accelJumpPx = 0.4f, travelPx = 10f, elapsedMs = 30L, enabled = true
+        )
+        val farOverpull = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 200f, accelJumpPx = 0.4f, travelPx = 28f, elapsedMs = 26L, enabled = true
+        )
+        val farEarlyLock = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 180f, accelJumpPx = 0.4f, travelPx = 10f, elapsedMs = 10L, enabled = true
+        )
+        val midKeep = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 460f, accelJumpPx = 2.0f, travelPx = 16f, elapsedMs = 28L, enabled = true
+        )
+        val closeKeep = TouchCurveEngine.computeAdaptiveDistanceProfile(
+            velocityPxS = 860f, accelJumpPx = 4.5f, travelPx = 22f, elapsedMs = 24L, enabled = true
+        )
+        assertTrue("Far ~25m must be genuinely calmed (< 0.72x, got ${farCalm.liftMult})", farCalm.liftMult < 0.72f)
+        assertTrue("Far slight over-pull must compress further (${farOverpull.liftMult} < ${farCalm.liftMult})", farOverpull.liftMult < farCalm.liftMult)
+        assertTrue("Far slow drag must lock crisply on early tick (${farEarlyLock.liftMult} > ${farCalm.liftMult})", farEarlyLock.liftMult > farCalm.liftMult)
+        assertEquals("Mid ~10m lift must remain preserved (~1.12x)", 1.12f, midKeep.liftMult, 0.04f)
+        assertEquals("Close ~5m lift must remain preserved (~1.26x)", 1.26f, closeKeep.liftMult, 0.04f)
+
+        // 4. 100% Scope 2X/4X isolation, exact 57 numeric daemon keys, opt_soft_brake=1, DEVICE_STOCK OFF, NaN safety
+        val scopeGuarded = TouchCurveEngine.sampleGainCurve(
+            config = guardedCfg, velocityPxS = 1500f, angleDeg = 5f, travelPx = 54f, elapsedMs = 25L, isScopeShot = true
+        )
+        val scopeUnguarded = TouchCurveEngine.sampleGainCurve(
+            config = unguardedCfg, velocityPxS = 1500f, angleDeg = 5f, travelPx = 54f, elapsedMs = 25L, isScopeShot = true
+        )
+        assertEquals(scopeGuarded.gainY, scopeUnguarded.gainY, 0.0001f)
+        assertEquals(scopeGuarded.gainX, scopeUnguarded.gainX, 0.0001f)
+
+        val pairs = TouchCurveEngine.buildRealDaemonNumericPairs(guardedCfg)
+        assertEquals(57, pairs.size)
+        assertEquals("1", pairs.toMap()["opt_soft_brake"])
+
+        val stock = DaemonPresetFactory.buildConfig(DaemonCombatPreset.DEVICE_STOCK)
+        assertFalse(stock.hipfireStabilizer.closeOvershootGuardEnabled)
+
+        val nanGuard = TouchCurveEngine.computeCloseOvershootGuard(
+            velocityPxS = Float.NaN,
+            travelPx = Float.POSITIVE_INFINITY,
+            elapsedMs = -5L,
+            baseCurveGain = Float.NaN,
+            isDecelerating = true,
+            enabled = true
+        )
+        assertTrue(nanGuard.ceilingMult.isFinite() && nanGuard.ceilingMult > 0f)
+        assertTrue(nanGuard.followUpAssistMult.isFinite() && nanGuard.followUpAssistMult >= 1.0f)
+    }
 }

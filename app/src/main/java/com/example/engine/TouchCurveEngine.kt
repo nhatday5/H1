@@ -146,12 +146,21 @@ object TouchCurveEngine {
     fun clampPitchDeg(pitchDeg: Float): Float =
         pitchDeg.finiteOr(0f).coerceIn(PITCH_MIN_DEG, PITCH_MAX_DEG)
 
+    data class CloseOvershootGuardResult(
+        val ceilingMult: Float,
+        val kickClampMult: Float,
+        val followUpAssistMult: Float,
+        val maxEffectiveRatePxS: Float,
+        val statusLabel: String
+    )
+
     /**
      * Automatic C¹ continuous velocity/acceleration distance adaptation (ZERO manual buttons, ZERO background polling):
-     * - Gentle micro-drag (< 280 px/s, far ~25m / 0.63°): calm anti-overshoot damping (~0.88x)
-     * - Decisive medium drag (300..620 px/s, mid ~10m / 1.58°): strong headshot lift (~1.12x)
-     * - Explosive close flick (> 620 px/s, close ~5m / 3.15°): peak chest-break lift (~1.26x)
-     * Smoothly tapers back toward 1.00x once inside sustained Bullet #2+ spray so head hold stays clean.
+     * - Slow Far drag (< 280 px/s, ~25m / 0.63°): calm forgiving plateau (~0.62x) with crisp early lock & soft over-pull compression
+     *   so slight excess slow drag still lands cleanly on the head without requiring tiny micro-nudges.
+     * - Medium drag (300..620 px/s, ~10m / 1.58°): preserves proven strong headshot lift (~1.12x).
+     * - Fast Close flick (> 620 px/s, ~5m / 3.15°): preserves peak chest-break lift (~1.26x) with a longer climb duration
+     *   so close targets get the full vertical climb before settling into head-hold.
      */
     fun computeAdaptiveDistanceProfile(
         velocityPxS: Float,
@@ -166,17 +175,34 @@ object TouchCurveEngine {
         val safeVel = velocityPxS.finiteOr(0f).coerceAtLeast(0f)
         val safeAccel = accelJumpPx.finiteOr(0f).coerceAtLeast(0f)
         val safeTravel = travelPx.finiteOr(0f).coerceAtLeast(0f)
+        val safeElapsed = elapsedMs.coerceAtLeast(0L).toFloat()
         val effectiveSpeed = safeVel + safeAccel * 38f
 
-        val midBlend = smoothstep(220f, 440f, effectiveSpeed)
+        // Wider forgiving Far plateau (< 265 px/s stays calm; 265..470 transitions smoothly to Mid 10m; 520..860 to Close 5m)
+        val midBlend = smoothstep(265f, 470f, effectiveSpeed)
         val closeBlend = smoothstep(520f, 860f, effectiveSpeed)
+        val farWeight = (1f - midBlend).coerceIn(0f, 1f)
 
-        // Prioritizes strong Mid 10m (1.12x) & Close 5m (1.26x) lift while keeping Far 25m calm (0.88x)
-        val rawLift = 0.88f + (1.12f - 0.88f) * midBlend + (1.26f - 1.12f) * closeBlend
-        val rawKick = 0.72f + (1.12f - 0.72f) * midBlend + (1.28f - 1.12f) * closeBlend
+        // Keeps Mid 10m (1.12x) & Close 5m (1.26x) unchanged while calming Far 25m (0.62x) to eliminate long-range sky overshoot
+        val baseFarLift = 0.62f
+        val baseFarKick = 0.38f
+        val farPlateauDamp = 1f / (1f + smoothstep(12f, 44f, safeTravel) * 0.34f * farWeight)
+        // Slow Far drags engage crisply on opening frames (fast lock) before immediately settling into calm anti-overshoot plateau
+        val farFastLockLead = 1f + 0.09f * farWeight * (1f - smoothstep(12f, 30f, safeElapsed))
 
-        // 0.275m chest-to-head vertical climb matters during initial pull; tapers cleanly in sustained spray
-        val sustainTaper = smoothstep(48f, 82f, safeTravel) * smoothstep(55f, 85f, elapsedMs.coerceAtLeast(0L).toFloat())
+        val rawLift = (baseFarLift + (1.12f - baseFarLift) * midBlend + (1.26f - 1.12f) * closeBlend) *
+            farPlateauDamp * farFastLockLead
+        val rawKick = (baseFarKick + (1.12f - baseFarKick) * midBlend + (1.28f - 1.12f) * closeBlend) *
+            farPlateauDamp
+
+        // Distance-aware climb timing: Far slow drags settle faster (20..42px / 22..46ms), Close fast flicks hold climb longer (56..90px / 62..96ms)
+        val taperTravelStart = 20f + 22f * midBlend + 14f * closeBlend
+        val taperTravelEnd = 42f + 28f * midBlend + 20f * closeBlend
+        val taperMsStart = 22f + 24f * midBlend + 16f * closeBlend
+        val taperMsEnd = 46f + 30f * midBlend + 20f * closeBlend
+
+        val sustainTaper = smoothstep(taperTravelStart, taperTravelEnd, safeTravel) *
+            smoothstep(taperMsStart, taperMsEnd, safeElapsed)
         val climbRelevance = (1f - sustainTaper).coerceIn(0f, 1f)
 
         val effLift = 1.0f + (rawLift - 1.0f) * climbRelevance
@@ -185,13 +211,75 @@ object TouchCurveEngine {
         val (label, angleDeg) = when {
             closeBlend >= 0.45f -> "Gần ~5m (3.15°)" to headLiftAngleDeg(5f)
             midBlend >= 0.45f -> "Trung ~10m (1.58°)" to headLiftAngleDeg(10f)
-            else -> "Xa ~25m (0.63°)" to headLiftAngleDeg(25f)
+            else -> "Xa ~25m (0.63° · Êm)" to headLiftAngleDeg(25f)
         }
         return AdaptiveDistanceProfile(
-            liftMult = effLift.coerceIn(0.84f, 1.30f),
-            kickMult = effKick.coerceIn(0.68f, 1.32f),
+            liftMult = effLift.coerceIn(0.46f, 1.30f),
+            kickMult = effKick.coerceIn(0.28f, 1.32f),
             zoneLabel = label,
             targetAngleDeg = angleDeg
+        )
+    }
+
+    /**
+     * Close-Range Bullet #1 Anti-Overshoot Ceiling + Post-Overpull Follow-Up Assist (Hip-Fire ONLY, 100% isolated from Scope 2X/4X):
+     * 1. Soft Head-Height Ceiling: keeps normal Mid/Close drags completely untouched (1.00x), but when a close flick is
+     *    violently fast (> 820 px/s) and/or excessively tall (> 26..62px), smoothly compresses excess vertical lift with a
+     *    logarithmic head ceiling so bullet #1 stops right on the head band instead of flying past the top of the skull.
+     * 2. Post-Overpull Follow-Up Assist: if a tall pull loses thumb momentum into follow-up bullets (elapsed 38..360ms,
+     *    travel >= 34px, speed stalling or decelerating), smoothly adds +10%..+28% recovery lift so bullets #2+ stay locked on head.
+     */
+    fun computeCloseOvershootGuard(
+        velocityPxS: Float,
+        travelPx: Float,
+        elapsedMs: Long,
+        baseCurveGain: Float,
+        isDecelerating: Boolean,
+        enabled: Boolean
+    ): CloseOvershootGuardResult {
+        if (!enabled) {
+            return CloseOvershootGuardResult(1.0f, 1.0f, 1.0f, 0f, "")
+        }
+        val safeVel = velocityPxS.finiteOr(0f).coerceAtLeast(0f)
+        val safeTravel = travelPx.finiteOr(0f).coerceAtLeast(0f)
+        val safeElapsed = elapsedMs.coerceAtLeast(0L).toFloat()
+        val safeBase = baseCurveGain.finiteOr(1f).coerceIn(0.5f, 120f)
+
+        // Stage 1: Extreme close over-flick detection — engages once swipe climbs past chest-break (> 22px)
+        // with excessive speed and/or height ("vừa nhanh vừa cao"), preserving full monotonic F1 launch on short swipes!
+        val heightGate = smoothstep(22f, 42f, safeTravel)
+        val speedExcess = ((safeVel - 780f) / 580f).coerceAtLeast(0f)
+        val tallClosePull = smoothstep(26f, 60f, safeTravel) * smoothstep(460f, 800f, safeVel)
+        val earlyWindow = 1f - smoothstep(75f, 130f, safeElapsed)
+        val overpullScore = heightGate * (speedExcess * 0.85f + tallClosePull * 1.05f) * (0.45f + 0.55f * earlyWindow)
+
+        val ceilingMult = (1f / (1f + overpullScore * 0.95f)).coerceIn(0.42f, 1.00f)
+        val kickClampMult = (1f / (1f + overpullScore * 1.35f)).coerceIn(0.28f, 1.00f)
+
+        // Logarithmic output-rate ceiling during fast+tall close over-flicks so violent pulls saturate right on head height
+        val maxEffectiveRatePxS = if (overpullScore >= 0.14f && safeVel > 820f) {
+            safeBase * 1240f * (1f + 0.14f * ln(1.0 + overpullScore.toDouble()).toFloat())
+        } else {
+            0f
+        }
+
+        // Stage 2: Post-overpull follow-up recovery boost when tall drag stalls into bullets #2–#6
+        val heightFactor = smoothstep(34f, 76f, safeTravel)
+        val stallFactor = (1f - smoothstep(200f, 540f, safeVel)) * (if (isDecelerating) 1.0f else 0.78f)
+        val followWindow = smoothstep(36f, 64f, safeElapsed) * (1f - smoothstep(260f, 420f, safeElapsed))
+        val followUpAssistMult = (1f + 0.28f * heightFactor * stallFactor * followWindow).coerceIn(1.00f, 1.28f)
+
+        val status = when {
+            overpullScore >= 0.20f -> "Trần Chống Vụt F1 · Dừng Đúng Tầm Đầu"
+            followUpAssistMult >= 1.04f -> "Trợ Lực Bù Hụt Viên Sau (+${((followUpAssistMult - 1f) * 100f).toInt()}%)"
+            else -> ""
+        }
+        return CloseOvershootGuardResult(
+            ceilingMult = ceilingMult,
+            kickClampMult = kickClampMult,
+            followUpAssistMult = followUpAssistMult,
+            maxEffectiveRatePxS = maxEffectiveRatePxS,
+            statusLabel = status
         )
     }
 
@@ -1074,6 +1162,27 @@ object TouchCurveEngine {
             effCrKickPx *= (adaptiveDist.kickMult * (1f + (phaseLead33 - 1f) * 0.5f))
         }
 
+        // Close-Range Bullet #1 Anti-Overshoot Ceiling + Post-Overpull Follow-Up Assist (Hip-Fire ONLY; 100% isolated from Scope 2X/4X)
+        val closeGuard = computeCloseOvershootGuard(
+            velocityPxS = vyEff,
+            travelPx = travelPx,
+            elapsedMs = elapsedMs,
+            baseCurveGain = baseCurve,
+            isDecelerating = isDecelerating,
+            enabled = config.enabled && hs.closeOvershootGuardEnabled
+        )
+        if (config.enabled && hs.closeOvershootGuardEnabled) {
+            gainY *= (closeGuard.ceilingMult * closeGuard.followUpAssistMult)
+            effCrKickPx *= closeGuard.kickClampMult
+            if (closeGuard.maxEffectiveRatePxS > 0f && vyEff > 820f) {
+                val cappedGain = (closeGuard.maxEffectiveRatePxS / vyEff.coerceAtLeast(1f)).coerceAtLeast(baseCurve * 0.85f)
+                gainY = min(gainY, cappedGain)
+            }
+            if (closeGuard.statusLabel.isNotBlank() && !hs.enabled) {
+                phaseLabel = closeGuard.statusLabel
+            }
+        }
+
         if (hasCapCorridor) {
             gainY = min(gainY, max(config.driveCapMax, d.gainYMax))
         }
@@ -1378,8 +1487,12 @@ object TouchCurveEngine {
         val bounds = computeFireBounds(config)
         val rpPower = if (rp.enabled) rp.headPowerLevel.coerceIn(0.15f, 1.00f) else 0f
 
+        val adaptiveActive = config.enabled && hs.adaptiveDistanceCurve
+        val phaseLeadActive = config.enabled && hs.phaseLead33msEnabled
+        val closeGuardActive = config.enabled && hs.closeOvershootGuardEnabled
+
         val optDriveCap = if (d.optDriveCap || hs.enabled || (config.mode == EngineMode.CUSTOM && CustomModuleId.CAP_CORRIDOR in config.activeModules)) 1 else 0
-        val optSoftBrake = if (d.optSoftBrake || hs.enabled || (rp.enabled && rp.antiChestDropLock) || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
+        val optSoftBrake = if (d.optSoftBrake || hs.enabled || closeGuardActive || (rp.enabled && rp.antiChestDropLock) || (config.mode == EngineMode.CUSTOM && CustomModuleId.HEAD_BRAKE_PRO in config.activeModules)) 1 else 0
         val optVelCorridor = if (d.optVelCorridor || (rp.enabled && rp.verticalCorridorLock)) 1 else 0
 
         // Project Close-Range F1 + A/B Formula Duel + Hipfire Stabilizer + Root Headshot Pro cleanly onto exact 59 real daemon keys!
@@ -1395,13 +1508,16 @@ object TouchCurveEngine {
         val rootLiftMult = if (rp.enabled && !hs.enabled) 1.0f + 0.18f * rpPower else 1.0f
         val baseSlopeBonus = if (sel.baseCurveAlgo == BaseCurveAlgo.NATURAL_JUMP) 0.55f else 0f
         val luGreLeadBonus = if (sel.f1BreakAlgo == F1BreakAlgo.LUGRE_DYNAMIC) 0.42f else 0f
-        val slidingBrakeRatio = when {
+        val baseSlidingBrakeRatio = when {
             rp.enabled && rp.antiChestDropLock -> (d.brakeRatio * 0.90f).coerceIn(0.75f, 0.95f)
             sel.sustainAlgo == SustainControlAlgo.SLIDING_MODE_PD -> (d.brakeRatio * 0.92f).coerceIn(0.65f, 1.00f)
             else -> d.brakeRatio
         }
-        val adaptiveActive = config.enabled && hs.adaptiveDistanceCurve
-        val phaseLeadActive = config.enabled && hs.phaseLead33msEnabled
+        val slidingBrakeRatio = if (closeGuardActive) {
+            (baseSlidingBrakeRatio * 0.92f).coerceIn(0.62f, 0.94f)
+        } else {
+            baseSlidingBrakeRatio
+        }
         val filterCutoffMult = (if (sel.filterAlgo == SignalFilterAlgo.ALPHA_BETA_GAMMA) 1.28f else 1.0f) *
             (if (rp.enabled && rp.evdevZeroSlopPoll) 1.35f else 1.0f) *
             (if (phaseLeadActive) 1.16f else 1.0f)
@@ -1438,11 +1554,14 @@ object TouchCurveEngine {
         val effKSlope = (d.kSlope + 0.22f * crFactor + baseSlopeBonus + 0.35f * rpPower).coerceAtMost(5.00f)
         val effLeadGain = (d.leadGain + 0.55f * rpPower + if (phaseLeadActive) 0.32f else 0f).coerceAtMost(6.00f)
         val effLeadMax = (d.leadMax + 0.35f * crFactor + luGreLeadBonus + 0.50f * rpPower + if (phaseLeadActive) 0.25f else 0f).coerceAtMost(6.50f)
-        val effCushionFar = if (adaptiveActive) (d.cushionPxFar * 0.90f).coerceIn(110f, 900f) else d.cushionPxFar
+        val effCushionFar = if (adaptiveActive) (d.cushionPxFar * 0.78f).coerceIn(95f, 900f) else d.cushionPxFar
         val baseCushionClose = if (cr.enabled) (d.cushionPxClose + cr.snapKickPx * 0.85f).coerceAtMost(1400f) else d.cushionPxClose
         val effCushionClose = if (adaptiveActive) (baseCushionClose * 1.10f).coerceAtMost(1450f) else baseCushionClose
-        val effHeadFar = if (adaptiveActive) (d.headPxFar * 0.90f).coerceIn(180f, 1200f) else d.headPxFar
-        val effHeadClose = if (adaptiveActive) (d.headPxClose * 1.12f).coerceAtMost(1650f) else d.headPxClose
+        val effHeadFar = if (adaptiveActive) (d.headPxFar * 0.80f).coerceIn(150f, 1200f) else d.headPxFar
+        val effHeadClose = if (adaptiveActive) {
+            val closeMult = if (closeGuardActive) 1.04f else 1.12f
+            (d.headPxClose * closeMult).coerceAtMost(1650f)
+        } else d.headPxClose
         val effVelLow = if (rp.enabled && rp.evdevZeroSlopPoll) {
             1f
         } else {

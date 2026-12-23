@@ -1293,7 +1293,8 @@ data class HipfireStabilizerConfig(
     val burstTargetMs: Int = 450,
     val nonFiringCalibrationMode: Boolean = false,
     val adaptiveDistanceCurve: Boolean = true,
-    val phaseLead33msEnabled: Boolean = true
+    val phaseLead33msEnabled: Boolean = true,
+    val closeOvershootGuardEnabled: Boolean = true
 )
 
 /**
@@ -1601,6 +1602,7 @@ data class SandboxTelemetry(
     val estimatedTurnDeg: Float = 0f,
     val estimatedLiftDeg: Float = 0f,
     val adaptiveRangeTag: String = "",
+    val closeGuardStatusTag: String = "",
     val isNonFiringCalibration: Boolean = false,
     val referenceDecayT: Float = 1.0f,
     val burstCoachLabel: String = "",
@@ -1782,7 +1784,8 @@ object DaemonPresetFactory {
             hipfireStabilizer = preserveHipfireStabilizer.copy(
                 enabled = false,
                 adaptiveDistanceCurve = false,
-                phaseLead33msEnabled = false
+                phaseLead33msEnabled = false,
+                closeOvershootGuardEnabled = false
             ),
             rootHeadshotPro = RootHeadshotProConfig(enabled = false, boostPointerSpeed = false),
             daemon = DaemonSyncConfig(
@@ -2287,7 +2290,8 @@ object DaemonPresetFactory {
                 burstTargetMs = preserveHipfireStabilizer.burstTargetMs,
                 nonFiringCalibrationMode = preserveHipfireStabilizer.nonFiringCalibrationMode,
                 adaptiveDistanceCurve = preserveHipfireStabilizer.adaptiveDistanceCurve,
-                phaseLead33msEnabled = preserveHipfireStabilizer.phaseLead33msEnabled
+                phaseLead33msEnabled = preserveHipfireStabilizer.phaseLead33msEnabled,
+                closeOvershootGuardEnabled = preserveHipfireStabilizer.closeOvershootGuardEnabled
             ),
             daemon = DaemonSyncConfig(
                 activePreset = preset,

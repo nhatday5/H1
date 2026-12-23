@@ -415,9 +415,9 @@ object FormulaGuideCatalog {
             increaseWhen = "Tăng Độ Nhạy Kéo Tổng hoặc Bật Đầu Viên 1 nếu muốn tâm bay lên đầu nhanh hơn.",
             decreaseWhen = "Giảm nhẹ hoặc chọn 'Nhạy Trung Bình' nếu thấy kéo hơi lướt qua đỉnh đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("Cân Cự Ly Tự Động 0.275m (atan(0.275/d))", "Biến thiên mượt C¹ theo tốc độ vuốt: vuốt chậm (Xa ~25m / 0.63°) êm chống lố; vuốt vừa (Trung ~10m / 1.58°) bật mạnh; flick nhanh (Gần ~5m / 3.15°) tách ngực tối đa."),
+                FormulaKeyExplainer("Chống Vụt Đầu Tầm Gần & Bù Viên Sau", "Khóa trần mềm logarit ngay tầm đầu khi kéo quá nhanh + quá cao ở tầm gần để không vụt qua đỉnh đầu; nếu sau đó tay bị hụt đà sẽ tự cộng +10%..+28% trợ lực giữ đầu cho các viên sau."),
+                FormulaKeyExplainer("Cân Cự Ly Tự Động 0.275m (Xa êm · Gần/Trung giữ nguyên)", "Tầm gần 5m và trung 10m giữ nguyên độ bứt mạnh và nhịp leo dài hơn; tầm xa 25m dịu mạnh (~0.62x) kèm nền nén rộng bắt nhịp nhanh ngay lúc vuốt chậm nên không cần nhích quá nhỏ mà lỡ hơi quá lực vẫn nằm gọn trong đầu."),
                 FormulaKeyExplainer("Bù Trễ Xoay 1 Nhịp 33ms", "Tăng nhẹ phase-lead và băng thông bộ lọc 1€ khi vuốt xoay nhanh giúp giảm cảm giác trễ 1 khung hình mà vẫn giữ kẹp góc pitch an toàn [-90°, +75°]."),
-                FormulaKeyExplainer("LuGre Viên 1 & Sliding-PD Viên 2–15", "Bứt ma sát gọn ở khung đầu rồi tự rút mượt về lực bám đầu ổn định khi sấy băng dài, không tụt tâm về ngực."),
                 FormulaKeyExplainer("Bỏ hoàn toàn tính toán tay trái", "Không đọc hay nhân chia theo nút di chuyển/nhảy giúp loại bỏ 100% hiện tượng khựng thao tác.")
             )
         ),

@@ -276,6 +276,7 @@ private fun TouchSwitchTabContent(
             onToggleLimitReversalWhileFiring = viewModel::toggleLimitReversalWhileFiring,
             onToggleAdaptiveDistanceCurve = viewModel::toggleAdaptiveDistanceCurve,
             onTogglePhaseLead33ms = viewModel::togglePhaseLead33ms,
+            onToggleCloseOvershootGuard = viewModel::toggleCloseOvershootGuard,
             onUpdateBurstTargetMs = viewModel::updateBurstTargetMs,
             onToggleFloatingCircle = viewModel::toggleFloatingQuickScopeCircle,
             onToggleAutoApplyRoot = viewModel::toggleAutoApplyDaemonRoot,

@@ -384,6 +384,7 @@ class TouchSwitchRepository(private val context: Context) {
             put("nonFiringCalibrationMode", hs.nonFiringCalibrationMode)
             put("adaptiveDistanceCurve", hs.adaptiveDistanceCurve)
             put("phaseLead33msEnabled", hs.phaseLead33msEnabled)
+            put("closeOvershootGuardEnabled", hs.closeOvershootGuardEnabled)
         })
         put("rootHeadshotPro", JSONObject().apply {
             val rp = c.rootHeadshotPro
@@ -577,7 +578,8 @@ class TouchSwitchRepository(private val context: Context) {
                 burstTargetMs = hsObj.optInt("burstTargetMs", 450).coerceIn(250, 1200),
                 nonFiringCalibrationMode = hsObj.optBoolean("nonFiringCalibrationMode", false),
                 adaptiveDistanceCurve = hsObj.optBoolean("adaptiveDistanceCurve", true),
-                phaseLead33msEnabled = hsObj.optBoolean("phaseLead33msEnabled", true)
+                phaseLead33msEnabled = hsObj.optBoolean("phaseLead33msEnabled", true),
+                closeOvershootGuardEnabled = hsObj.optBoolean("closeOvershootGuardEnabled", true)
             )
         } else HipfireStabilizerConfig()
 

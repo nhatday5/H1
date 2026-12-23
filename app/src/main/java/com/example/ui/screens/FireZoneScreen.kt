@@ -557,6 +557,27 @@ fun FireZoneScreen(
                                 )
                             }
                         }
+
+                        if (!eval.isScopeShotActive && sb.hasData && sb.closeGuardStatusTag.isNotBlank()) {
+                            val isRecovery = sb.closeGuardStatusTag.contains("Bù Hụt")
+                            val guardColor = if (isRecovery) StatusPassGreen else StatusWarnAmber
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(guardColor.copy(alpha = 0.12f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = sb.closeGuardStatusTag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = guardColor
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -580,6 +580,19 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    fun toggleCloseOvershootGuard(enabled: Boolean) {
+        mutateConfig("Chống Vụt Viên Đầu Tầm Gần & Bù Hụt Viên Sau -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(hipfireStabilizer = it.hipfireStabilizer.copy(closeOvershootGuardEnabled = enabled))
+        }
+        showToast(
+            if (enabled) {
+                "ĐÃ BẬT Chống Vụt Đầu Tầm Gần: Trần mềm F1 + Trợ lực bù hụt viên sau"
+            } else {
+                "Đã tắt Chống Vụt Đầu Tầm Gần"
+            }
+        )
+    }
+
     private fun applyUnifiedTransform(logEntry: String, transform: (EngineConfig) -> EngineConfig) {
         val updated = transform(_uiState.value.config)
         val caps = _uiState.value.maxCaps.toMutableMap()
@@ -1333,6 +1346,19 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             ""
         }
 
+        val closeGuardTag = if (!isCalibNonFiring && !gateEval.isScopeShotActive && gateEval.dualGateActive && cfg.hipfireStabilizer.closeOvershootGuardEnabled) {
+            TouchCurveEngine.computeCloseOvershootGuard(
+                velocityPxS = velocityPxS,
+                travelPx = travelPx,
+                elapsedMs = hookElapsedMs,
+                baseCurveGain = cfg.gMid,
+                isDecelerating = lastDeltaUpPx < prevDeltaUpPx,
+                enabled = true
+            ).statusLabel
+        } else {
+            ""
+        }
+
         // Auto-exit Scope Mode on fast Gloo Reversal (confirmed user rule)
         val nextScopeActive = if (scopeWasActive && gateEval.isGlooDownBypass && cfg.scopeConfig.autoOffOnGloo) {
             false
@@ -1359,6 +1385,7 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     estimatedTurnDeg = estTurnDeg,
                     estimatedLiftDeg = estLiftDeg,
                     adaptiveRangeTag = adaptiveTag,
+                    closeGuardStatusTag = closeGuardTag,
                     isNonFiringCalibration = isCalibNonFiring,
                     referenceDecayT = refDecayT,
                     burstCoachLabel = burstCoach,
