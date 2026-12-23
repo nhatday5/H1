@@ -10,6 +10,9 @@ import com.example.model.EngineMode
 import com.example.model.F1BreakAlgo
 import com.example.model.FormulaDuelId
 import com.example.model.GainSample
+import com.example.model.JumpPhase
+import com.example.model.Kinematic3DConfig
+import com.example.model.Kinematic3DState
 import com.example.model.ScopeOpticalAlgo
 import com.example.model.SignalFilterAlgo
 import com.example.model.SustainControlAlgo
@@ -42,6 +45,15 @@ data class DuelCurveComparison(
     val peakA: Float,
     val peakB: Float,
     val deltaBadge: String
+)
+
+/**
+ * 3D Spatial Jump & Movement compensation output (Hip-Fire ONLY — never applied to Scope 2X/4X).
+ */
+data class Kinematic3DResult(
+    val gainYMult: Float,
+    val gainXMult: Float,
+    val phaseNote: String
 )
 
 /**
@@ -114,6 +126,10 @@ object TouchCurveEngine {
     const val HIP_REF_DEADZONE_PX = 12.0f
     const val HIP_REF_FOV_DEG = 60.0f
     const val HIP_DECAY_WINDOW_MS = 1500.0f
+    const val HIP_FRAME_MS = 33L
+    const val HIP_AUX_RESET_MS = 175L
+
+    private fun Float.finiteOr(fallback: Float): Float = if (isFinite()) this else fallback
 
     /**
      * Reference continuous-fire pull decay curve: t = 1 - min(elapsedMs / 1500, 1).
@@ -126,19 +142,171 @@ object TouchCurveEngine {
      * Clean angular rotation estimate when calibrating WITHOUT firing (subtracts ~12px deadzone).
      */
     fun estimateNonFiringTurnDeg(travelPx: Float, effectiveGain: Float): Float {
-        val activePx = (travelPx - HIP_REF_DEADZONE_PX).coerceAtLeast(0f)
+        val safeTravel = travelPx.finiteOr(0f)
+        val safeGain = effectiveGain.finiteOr(1f)
+        val activePx = (safeTravel - HIP_REF_DEADZONE_PX).coerceAtLeast(0f)
         // Normalize virtual swipe units relative to 10px input unit scale
-        return (activePx / 10f) * effectiveGain.coerceIn(0.5f, 20f) * HIP_REF_DEG_PER_UNIT
+        return (activePx / 10f) * safeGain.coerceIn(0.5f, 20f) * HIP_REF_DEG_PER_UNIT
     }
 
     /**
-     * Evaluates burst/tap rhythm relative to the 1.5s continuous-fire decay window.
+     * Evaluates burst/tap rhythm relative to the 1.5s continuous-fire decay window and ~175ms reset pause.
      */
     fun evaluateBurstCadence(durationMs: Long, targetBurstMs: Int): String = when {
         durationMs <= 0L -> "Sẵn sàng đo nhịp"
-        durationMs <= targetBurstMs.toLong() -> "Burst đẹp (${durationMs}ms ≤ ${targetBurstMs}ms) · Reset 1.5s gọn"
-        durationMs < 1500L -> "Đang giữ cò (${durationMs}ms · t≈${(referenceHipfireDecayT(durationMs) * 100f).toInt()}%) · Nhả cò sớm để giữ nhịp"
+        durationMs <= HIP_FRAME_MS -> "Khung mở đầu (${durationMs}ms ≤ 33ms) · Giữ mượt để tránh nổ tâm"
+        durationMs <= targetBurstMs.toLong() -> "Burst đẹp (${durationMs}ms ≤ ${targetBurstMs}ms) · Nghỉ ~${HIP_AUX_RESET_MS}ms để reset gọn"
+        durationMs < 1500L -> "Đang giữ cò (${durationMs}ms · t≈${(referenceHipfireDecayT(durationMs) * 100f).toInt()}%) · Nhả ~${HIP_AUX_RESET_MS}ms để giữ nhịp"
         else -> "Quá 1.5s (${durationMs}ms · t=0%) · 100% đường cong tay"
+    }
+
+    /**
+     * Classifies 3D Jump phase from elapsed milliseconds since the Jump button was pressed:
+     * - 0..ascentWindowMs (260ms): ASCENT (rising — damp upward lift to prevent flying over head)
+     * - ascent..descentWindowMs (540ms): DESCENT (falling under gravity — boost lift to fix heavy aim)
+     * - descent..landingWindowMs (720ms): LANDING (feet just hit ground — crisp headshot window)
+     * - > landingWindowMs or <= 0: GROUNDED
+     */
+    fun classifyJumpPhase(elapsedSinceJumpMs: Long, cfg: Kinematic3DConfig): JumpPhase = when {
+        elapsedSinceJumpMs <= 0L || elapsedSinceJumpMs > cfg.landingWindowMs.toLong() -> JumpPhase.GROUNDED
+        elapsedSinceJumpMs <= cfg.ascentWindowMs.toLong() -> JumpPhase.ASCENT
+        elapsedSinceJumpMs <= cfg.descentWindowMs.toLong() -> JumpPhase.DESCENT
+        else -> JumpPhase.LANDING
+    }
+
+    /**
+     * Resolves effective 3D movement direction with airborne ballistic jump inertia:
+     * - While GROUNDED or LANDING: releasing Move Joystick immediately resets to (0, 0) = standing still.
+     * - While AIRBORNE (ASCENT / DESCENT): if Move Joystick is released BEFORE the jump finishes,
+     *   retains the last held direction (latchedJumpDirX, latchedJumpDirY) as the jump trajectory until landing.
+     */
+    fun resolveEffective3DMoveVector(
+        jumpPhase: JumpPhase,
+        isMoveFingerDown: Boolean,
+        liveMoveX: Float,
+        liveMoveY: Float,
+        latchedJumpDirX: Float,
+        latchedJumpDirY: Float
+    ): Pair<Float, Float> {
+        val cleanLiveX = if (abs(liveMoveX) < 0.08f) 0f else liveMoveX.coerceIn(-1f, 1f)
+        val cleanLiveY = if (abs(liveMoveY) < 0.08f) 0f else liveMoveY.coerceIn(-1f, 1f)
+        val airborne = jumpPhase == JumpPhase.ASCENT || jumpPhase == JumpPhase.DESCENT
+        if (isMoveFingerDown) {
+            return cleanLiveX to cleanLiveY
+        }
+        return if (airborne) {
+            val lx = if (abs(latchedJumpDirX) < 0.08f) 0f else latchedJumpDirX.coerceIn(-1f, 1f)
+            val ly = if (abs(latchedJumpDirY) < 0.08f) 0f else latchedJumpDirY.coerceIn(-1f, 1f)
+            lx to ly
+        } else {
+            // Grounded or landed with Move Joystick released -> standing still (0, 0)
+            0f to 0f
+        }
+    }
+
+    /**
+     * Computes 3D spatial jump + movement vector compensation for Hip-Fire ONLY.
+     * Releasing Move Joystick on the ground resets to (0, 0) = standing still;
+     * releasing Move Joystick mid-jump keeps the last release direction as the jump trajectory until landing.
+     */
+    fun compute3DKinematicModifiers(
+        state: Kinematic3DState,
+        cfg: Kinematic3DConfig,
+        dragAngleDeg: Float = 0f,
+        dragDirX: Float = 0f
+    ): Kinematic3DResult {
+        if (!cfg.enabled) return Kinematic3DResult(1f, 1f, "")
+
+        val (effMoveX, effMoveY) = resolveEffective3DMoveVector(
+            jumpPhase = state.jumpPhase,
+            isMoveFingerDown = state.isMoveHeld,
+            liveMoveX = state.moveDirX,
+            liveMoveY = state.moveDirY,
+            latchedJumpDirX = state.latchedJumpDirX,
+            latchedJumpDirY = state.latchedJumpDirY
+        )
+        val isMoving = effMoveX != 0f || effMoveY != 0f
+        val airborne = state.jumpPhase == JumpPhase.ASCENT || state.jumpPhase == JumpPhase.DESCENT
+
+        if (state.jumpPhase == JumpPhase.GROUNDED && !isMoving) {
+            return Kinematic3DResult(1f, 1f, "")
+        }
+
+        // 1) Vertical 3D jump elevation physics
+        var gainYMult = when (state.jumpPhase) {
+            JumpPhase.ASCENT -> {
+                // Rising momentum already lifts aim vertically; damp upward gain (extra damp on sideways jump to avoid overshooting at mid/far range)
+                val baseDamp = cfg.ascentDamp.coerceIn(0.55f, 1.00f)
+                val sideJumpStabilize = 1f - 0.12f * abs(effMoveX)
+                baseDamp * sideJumpStabilize
+            }
+            JumpPhase.DESCENT -> {
+                // Falling downward under gravity makes crosshair feel heavy; boost vertical lift to match standing feel
+                cfg.descentLiftBoost.coerceIn(1.00f, 1.55f)
+            }
+            JumpPhase.LANDING -> {
+                // Feet just touched ground: optimal low-resistance headshot window, keep crisp without over-flicking
+                cfg.landingPrecisionScale.coerceIn(0.80f, 1.15f)
+            }
+            JumpPhase.GROUNDED -> 1.00f
+        }
+
+        // 2) 3D Forward/Backward depth momentum (moveDirY < 0 = moving forward/closing; > 0 = moving backward/opening)
+        val fbComp = cfg.forwardBackComp.coerceIn(0f, 0.35f)
+        if (effMoveY < 0f) {
+            // Moving toward enemy: target expands vertically → gentle lift assist
+            gainYMult *= (1f + fbComp * (-effMoveY) * 0.65f)
+        } else if (effMoveY > 0f) {
+            // Backing away from enemy: target shrinks vertically → damp lift so shots don't fly over head
+            gainYMult *= (1f - fbComp * effMoveY * 0.75f)
+        }
+
+        // 3) 3D Lateral strafe & sideways jump horizontal parallax compensation
+        val paraComp = cfg.strafeParallaxComp.coerceIn(0f, 0.70f)
+        var gainXMult = 1.0f
+        if (effMoveX != 0f) {
+            val align = effMoveX * dragDirX
+            when {
+                align > 0.05f -> {
+                    // Dragging in the SAME direction as lateral jump/strafe → damp X so bullets don't overshoot horizontally past head
+                    gainXMult = 1f - paraComp * abs(effMoveX) * (if (airborne) 0.70f else 0.35f)
+                }
+                align < -0.05f -> {
+                    // Counter-dragging opposite to jump/strafe → boost X slightly to catch back onto head
+                    gainXMult = 1f + paraComp * abs(effMoveX) * (if (airborne) 0.50f else 0.32f)
+                }
+                else -> {
+                    // Straight upward drag while strafing/side-jumping: lightly stabilize lateral spill
+                    gainXMult = 1f - paraComp * abs(effMoveX) * (if (airborne) 0.30f else 0.15f)
+                    if (airborne && dragAngleDeg < 18f) {
+                        gainYMult *= (1f - 0.05f * abs(effMoveX))
+                    }
+                }
+            }
+        }
+
+        val moveTag = when {
+            effMoveX < -0.25f -> "Chạy Trái"
+            effMoveX > 0.25f -> "Chạy Phải"
+            effMoveY < -0.25f -> "Tiến"
+            effMoveY > 0.25f -> "Lùi"
+            else -> ""
+        }
+        val phaseNote = buildString {
+            if (state.jumpPhase != JumpPhase.GROUNDED) {
+                append(state.jumpPhase.shortTag)
+            }
+            if (moveTag.isNotEmpty()) {
+                if (isNotEmpty()) append(" + ")
+                append(moveTag)
+            }
+        }
+
+        return Kinematic3DResult(
+            gainYMult = gainYMult.coerceIn(0.50f, 1.70f),
+            gainXMult = gainXMult.coerceIn(0.45f, 1.55f),
+            phaseNote = phaseNote
+        )
     }
 
     fun isPointInZone(
@@ -467,11 +635,22 @@ object TouchCurveEngine {
         prevDeltaUpPx: Float = 0f,
         cumulativeOutUpPx: Float = -1f,
         turnRateDeg: Float = 0f,
-        luGreBristleZ: Float = -1f
+        luGreBristleZ: Float = -1f,
+        kinematic3D: Kinematic3DState = Kinematic3DState(),
+        dragDirX: Float = 0f
     ): GainSample {
         if (!config.enabled) {
             return GainSample(1.0f, 1.0f, "Tắt")
         }
+
+        // Strict NaN / Infinity guard on all touch-input scalars (e.g. 0-angle or 0-dt micro frames)
+        val velocityPxS = velocityPxS.finiteOr(0f).coerceAtLeast(0f)
+        val angleDeg = angleDeg.finiteOr(0f)
+        val travelPx = travelPx.finiteOr(0f).coerceAtLeast(0f)
+        val deltaUpPx = deltaUpPx.finiteOr(0f)
+        val prevDeltaUpPx = prevDeltaUpPx.finiteOr(0f)
+        val turnRateDeg = turnRateDeg.finiteOr(0f)
+        val dragDirX = dragDirX.finiteOr(0f).coerceIn(-1f, 1f)
 
         val hs = config.hipfireStabilizer
 
@@ -884,17 +1063,21 @@ object TouchCurveEngine {
                 firingScale
             }
 
-            if (hs.smoothFirstShotRamp && elapsedMs < 180L) {
-                // Smoothly tame opening spike relative to baseCurve so gain ramps instead of exploding after frame 0
-                val ramp = 0.25f + 0.75f * smoothstep(20f, 165f, elapsedMs.toFloat())
+            if (hs.smoothFirstShotRamp && elapsedMs < HIP_AUX_RESET_MS) {
+                // Smoothly tame opening 0..33ms tick and ramp cleanly up to ~175ms to prevent frame-2 overshoot
+                val ramp = if (elapsedMs <= HIP_FRAME_MS) {
+                    0.22f
+                } else {
+                    0.22f + 0.78f * smoothstep(HIP_FRAME_MS.toFloat(), HIP_AUX_RESET_MS.toFloat(), elapsedMs.toFloat())
+                }
                 val stableFloor = baseCurve * transitionScale
                 val spikeExcess = (gainY - stableFloor).coerceAtLeast(0f)
                 gainY = stableFloor + spikeExcess * ramp * 0.45f
                 effCrKickPx *= (ramp * 0.35f)
                 phaseLabel = "Ổn định F1 · Ramp mượt (${elapsedMs}ms)"
             } else {
-                // Blend smoothly toward stable tracking curve to prevent abrupt step-jump at 1500ms
-                val smoothTarget = baseCurve * (1.0f + 0.28f * smoothstep(200f, 1500f, elapsedMs.toFloat()))
+                // Blend smoothly across 175ms -> 1500ms so sensitivity stays consistent as continuous-fire progresses
+                val smoothTarget = baseCurve * (1.0f + 0.28f * smoothstep(HIP_AUX_RESET_MS.toFloat(), HIP_DECAY_WINDOW_MS, elapsedMs.toFloat()))
                 val blendedGain = gainY * transitionScale
                 gainY = if (hs.smooth1500msTransition) {
                     blendedGain * 0.65f + smoothTarget * 0.35f
@@ -969,11 +1152,26 @@ object TouchCurveEngine {
             d.gainX + (targetX - d.gainX) * moveWeight
         }
 
+        // 3D Spatial Jump + Movement Compensation (HIP-FIRE ONLY — 100% isolated from Scope 2X/4X)
+        val k3d = compute3DKinematicModifiers(
+            state = kinematic3D,
+            cfg = config.kinematic3D,
+            dragAngleDeg = absAngle,
+            dragDirX = dragDirX
+        )
+        val finalHipGainY = (gainY * k3d.gainYMult).coerceIn(0.40f, 5000.0f)
+        val finalHipGainX = (gainX * k3d.gainXMult).coerceIn(0.35f, 45.00f)
+        val finalHipLabel = if (k3d.phaseNote.isNotEmpty()) {
+            "$phaseLabel · 3D[${k3d.phaseNote}]"
+        } else {
+            phaseLabel
+        }
+
         return GainSample(
-            gainY = gainY.coerceIn(0.40f, 5000.0f),
-            gainX = gainX.coerceIn(0.35f, 45.00f),
-            phaseLabel = phaseLabel,
-            additiveKickPx = effCrKickPx
+            gainY = finalHipGainY,
+            gainX = finalHipGainX,
+            phaseLabel = finalHipLabel,
+            additiveKickPx = effCrKickPx * k3d.gainYMult.coerceIn(0.75f, 1.25f)
         )
     }
 
@@ -1321,7 +1519,12 @@ object TouchCurveEngine {
         val effSustainDownDamp = if (rp.enabled && rp.antiChestDropLock) {
             min(d.sustainDownDamp, (0.28f - 0.08f * rpPower)).coerceIn(0.16f, 0.35f)
         } else d.sustainDownDamp
-        val effConePower = if (rp.enabled) min(d.conePower, 0.10f).coerceAtLeast(0.05f) else d.conePower
+        val k3dActive = config.kinematic3D.enabled
+        val effConePower = when {
+            rp.enabled -> min(d.conePower, 0.10f).coerceAtLeast(0.05f)
+            k3dActive -> min(d.conePower, 0.12f).coerceAtLeast(0.05f)
+            else -> d.conePower
+        }
         val effSustainDelay = if (rp.enabled && rp.evdevZeroSlopPoll) min(d.sustainDelayS, 0.01f) else d.sustainDelayS
 
         return listOf(
@@ -1388,9 +1591,10 @@ object TouchCurveEngine {
     fun generateConfText(config: EngineConfig): String {
         val sb = StringBuilder()
         val sel = config.formulaSelection
-        val rpTag = if (config.rootHeadshotPro.enabled) " | ROOT-PRO ${(config.rootHeadshotPro.headPowerLevel * 100f).toInt()}%" else ""
+        val rpTag = if (config.rootHeadshotPro.enabled) " | ROOT-APEX ${(config.rootHeadshotPro.headPowerLevel * 100f).toInt()}%" else ""
+        val k3dTag = if (config.kinematic3D.enabled) " | 3D-JUMP-MOVE" else ""
         sb.appendLine("# TouchSwitch Cockpit Pro (by @nhatday05) — /data/adb/touch_accel.conf")
-        sb.appendLine("# Khớp 100% 59 khóa thật · Nền v8 + 2X Siêu Nhạy$rpTag · A/B: ${sel.baseCurveAlgo.shortTag} | ${sel.f1BreakAlgo.shortTag} | ${sel.scopeAlgo.shortTag} | ${sel.sustainAlgo.shortTag} | ${sel.filterAlgo.shortTag}")
+        sb.appendLine("# Khớp 100% 59 khóa thật · Công Thức Thống Nhất 3D + 2X Độc Lập$k3dTag$rpTag · ${sel.baseCurveAlgo.shortTag} + ${sel.f1BreakAlgo.shortTag} + ${sel.sustainAlgo.shortTag}")
         sb.appendLine("enabled=${if (config.enabled) 1 else 0}")
         sb.appendLine("mode=${config.mode.key}")
         buildRealDaemonNumericPairs(config).forEach { (k, v) ->

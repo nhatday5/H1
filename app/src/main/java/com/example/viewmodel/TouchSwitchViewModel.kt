@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.net.Uri
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PersistedAppState
@@ -10,11 +11,9 @@ import com.example.engine.LuGreBristleState
 import com.example.engine.TouchCurveEngine
 import com.example.model.AccentTheme
 import com.example.model.BackgroundStyle
-import com.example.model.BaseCurveAlgo
 import com.example.model.CalibrationTarget
 import com.example.model.CloseRangeTier
 import com.example.model.ConflictWarning
-import com.example.model.CrosshairStyle
 import com.example.model.CustomModuleId
 import com.example.model.DaemonCombatPreset
 import com.example.model.DaemonPresetFactory
@@ -22,22 +21,21 @@ import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
 import com.example.model.F1BreakAlgo
-import com.example.model.FormulaDuelId
 import com.example.model.GainSample
+import com.example.model.JumpPhase
+import com.example.model.Kinematic3DState
 import com.example.model.MainTab
 import com.example.model.SandboxPoint
 import com.example.model.SandboxTelemetry
 import com.example.model.SavedProfile
-import com.example.model.ScopeOpticalAlgo
 import com.example.model.ScopeRangePreset
-import com.example.model.SignalFilterAlgo
 import com.example.model.SliderCatalog
 import com.example.model.SteadySprayTier
-import com.example.model.SustainControlAlgo
 import com.example.model.UiSettings
 import com.example.model.UnifiedTuningMapper
 import com.example.model.WeaponPreset
 import com.example.overlay.DaemonRootStatus
+import com.example.overlay.FloatingQuickScopeService
 import com.example.overlay.OverlayRuntimeBridge
 import com.example.overlay.OverlayRuntimeState
 import com.example.overlay.RootDaemonSync
@@ -66,12 +64,13 @@ data class TouchSwitchUiState(
     val conflicts: List<ConflictWarning> = emptyList(),
     val sandbox: SandboxTelemetry = SandboxTelemetry(),
     val sandboxScopeActive: Boolean = false,
+    val sandboxKinematic3D: Kinematic3DState = Kinematic3DState(),
     val hudGuideUri: Uri? = null,
     val showFullScreenCalibrator: Boolean = false,
     val calibrationTarget: CalibrationTarget = CalibrationTarget.FIRE_BUTTON,
     val commandLogs: List<String> = listOf(
         "[An Toàn] Tự hoàn nguyên độ nhạy & DPI gốc máy ngay khi gỡ app",
-        "[Nhạy Trung Bình] Nền êm 2.40x · DPI giữ nguyên gốc máy (0) · Có nút Reset 1 chạm"
+        "[Thống Nhất 3D] Bù nhảy 3D & Di chuyển (thả nút = đứng im) · 2X/4X độc lập 16.5x · DPI gốc"
     ),
     val showSettingsDialog: Boolean = false,
     val showModulePickerDialog: Boolean = false,
@@ -134,6 +133,12 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             OverlayRuntimeBridge.state.collect { rt ->
                 _uiState.update { it.copy(overlayRuntime = rt) }
+            }
+        }
+
+        OverlayRuntimeBridge.onQuickScopeToggleFromOverlay = { armed ->
+            mutateConfig("Nút tròn nổi -> ${if (armed) "XANH (BẬT Tự 2X Viên 1)" else "ĐỎ (TẮT Tự 2X)"}", triggerRootSync = false) {
+                it.copy(quickScope = it.quickScope.copy(quickScopeArmed = armed))
             }
         }
 
@@ -255,6 +260,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val builtRaw = DaemonPresetFactory.buildConfig(
             preset = preset,
             preserveFireZone = cur.fireZone,
+            preserveMoveZone = cur.moveZone,
+            preserveJumpZone = cur.jumpZone,
+            preserveKinematic3D = cur.kinematic3D,
             preserveScopeConfig = cur.scopeConfig,
             preserveGestureGate = cur.gestureGate,
             preserveCloseRange = cur.closeRange,
@@ -476,58 +484,106 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun selectFormulaDuelOption(duelId: FormulaDuelId, useOptionB: Boolean) {
-        val label: String
-        val updated = _uiState.value.config.let { cfg ->
-            val fs = cfg.formulaSelection
-            when (duelId) {
-                FormulaDuelId.BASE_CURVE -> {
-                    val algo = if (useOptionB) BaseCurveAlgo.NATURAL_JUMP else BaseCurveAlgo.SYNC_TANH
-                    label = "Đấu #01 Nền -> ${algo.label}"
-                    cfg.copy(
-                        mode = EngineMode.CUSTOM,
-                        activeModules = cfg.activeModules + CustomModuleId.SYNC_TANH,
-                        formulaSelection = fs.copy(baseCurveAlgo = algo)
-                    )
-                }
-                FormulaDuelId.F1_BREAK -> {
-                    val algo = if (useOptionB) F1BreakAlgo.LUGRE_DYNAMIC else F1BreakAlgo.STRIBECK_JERK
-                    label = "Đấu #02 Phá ngực F1 -> ${algo.label}"
-                    cfg.copy(
-                        closeRange = cfg.closeRange.copy(enabled = true),
-                        formulaSelection = fs.copy(f1BreakAlgo = algo)
-                    )
-                }
-                FormulaDuelId.SCOPE_OPTICAL -> {
-                    val algo = if (useOptionB) ScopeOpticalAlgo.MONITOR_DIST_178 else ScopeOpticalAlgo.INVERSE_FOV_ROCKET
-                    label = "Đấu #03 Ống ngắm 2X/4X -> ${algo.label}"
-                    cfg.copy(
-                        scopeConfig = cfg.scopeConfig.copy(enabled = true),
-                        formulaSelection = fs.copy(scopeAlgo = algo)
-                    )
-                }
-                FormulaDuelId.SUSTAIN_CONTROL -> {
-                    val algo = if (useOptionB) SustainControlAlgo.SLIDING_MODE_PD else SustainControlAlgo.INVERSE_VELOCITY
-                    label = "Đấu #04 Giữ đầu & Sấy -> ${algo.label}"
-                    cfg.copy(formulaSelection = fs.copy(sustainAlgo = algo))
-                }
-                FormulaDuelId.SIGNAL_FILTER -> {
-                    val algo = if (useOptionB) SignalFilterAlgo.ALPHA_BETA_GAMMA else SignalFilterAlgo.ONE_EURO_ADAPTIVE
-                    label = "Đấu #05 Lọc tín hiệu -> ${algo.label}"
-                    cfg.copy(
-                        mode = EngineMode.CUSTOM,
-                        activeModules = cfg.activeModules + CustomModuleId.EURO_FILTER,
-                        formulaSelection = fs.copy(filterAlgo = algo)
-                    )
-                }
-            }
+    fun toggleKinematic3DEnabled(enabled: Boolean) {
+        mutateConfig("Công thức Bù Nhảy 3D & Di Chuyển (Hip-Fire) -> ${if (enabled) "BẬT" else "TẮT"}") {
+            it.copy(kinematic3D = it.kinematic3D.copy(enabled = enabled))
         }
-        applyConfigWithAutoCaps(
-            updated = updated,
-            logEntry = "[Đấu A/B] $label",
-            toast = "Đã chọn $label",
-            rootReason = label
-        )
+        showToast(if (enabled) "ĐÃ BẬT: Bù Nhảy 3D (Lên/Rơi/Chạm đất) & Di Chuyển (2X độc lập)" else "Đã tắt Bù Nhảy 3D & Di Chuyển")
+    }
+
+    fun updateKinematic3D(
+        ascentDamp: Float = _uiState.value.config.kinematic3D.ascentDamp,
+        descentLiftBoost: Float = _uiState.value.config.kinematic3D.descentLiftBoost,
+        landingPrecisionScale: Float = _uiState.value.config.kinematic3D.landingPrecisionScale,
+        strafeParallaxComp: Float = _uiState.value.config.kinematic3D.strafeParallaxComp,
+        forwardBackComp: Float = _uiState.value.config.kinematic3D.forwardBackComp
+    ) {
+        mutateConfig(null) { cfg ->
+            cfg.copy(
+                kinematic3D = cfg.kinematic3D.copy(
+                    enabled = true,
+                    ascentDamp = (round(ascentDamp.coerceIn(0.55f, 1.00f) * 50f) / 50f),
+                    descentLiftBoost = (round(descentLiftBoost.coerceIn(1.00f, 1.55f) * 50f) / 50f),
+                    landingPrecisionScale = (round(landingPrecisionScale.coerceIn(0.80f, 1.15f) * 50f) / 50f),
+                    strafeParallaxComp = (round(strafeParallaxComp.coerceIn(0f, 0.70f) * 50f) / 50f),
+                    forwardBackComp = (round(forwardBackComp.coerceIn(0f, 0.35f) * 50f) / 50f)
+                )
+            )
+        }
+    }
+
+    fun setSandboxJumpPhase(phase: JumpPhase) {
+        _uiState.update { state ->
+            val cur = state.sandboxKinematic3D
+            val becomingAirborne = phase == JumpPhase.ASCENT || phase == JumpPhase.DESCENT
+            val nextLatchedX = when {
+                becomingAirborne && cur.isMoveHeld && (cur.moveDirX != 0f || cur.moveDirY != 0f) -> cur.moveDirX
+                becomingAirborne -> cur.latchedJumpDirX
+                else -> 0f
+            }
+            val nextLatchedY = when {
+                becomingAirborne && cur.isMoveHeld && (cur.moveDirX != 0f || cur.moveDirY != 0f) -> cur.moveDirY
+                becomingAirborne -> cur.latchedJumpDirY
+                else -> 0f
+            }
+            state.copy(
+                sandboxKinematic3D = cur.copy(
+                    jumpPhase = phase,
+                    latchedJumpDirX = nextLatchedX,
+                    latchedJumpDirY = nextLatchedY
+                )
+            )
+        }
+    }
+
+    fun setSandboxMoveVector(dirX: Float, dirY: Float) {
+        val cleanX = if (abs(dirX) < 0.08f) 0f else dirX.coerceIn(-1f, 1f)
+        val cleanY = if (abs(dirY) < 0.08f) 0f else dirY.coerceIn(-1f, 1f)
+        val held = cleanX != 0f || cleanY != 0f
+        _uiState.update { state ->
+            val cur = state.sandboxKinematic3D
+            val airborne = cur.jumpPhase == JumpPhase.ASCENT || cur.jumpPhase == JumpPhase.DESCENT
+            val nextLatchedX = when {
+                held -> cleanX
+                airborne -> if (cur.latchedJumpDirX != 0f || cur.latchedJumpDirY != 0f) cur.latchedJumpDirX else cur.moveDirX
+                else -> 0f
+            }
+            val nextLatchedY = when {
+                held -> cleanY
+                airborne -> if (cur.latchedJumpDirX != 0f || cur.latchedJumpDirY != 0f) cur.latchedJumpDirY else cur.moveDirY
+                else -> 0f
+            }
+            state.copy(
+                sandboxKinematic3D = cur.copy(
+                    moveDirX = cleanX,
+                    moveDirY = cleanY,
+                    isMoveHeld = held,
+                    latchedJumpDirX = nextLatchedX,
+                    latchedJumpDirY = nextLatchedY
+                )
+            )
+        }
+    }
+
+    fun toggleFloatingQuickScopeCircle(enabled: Boolean) {
+        val ctx = getApplication<Application>().applicationContext
+        if (enabled) {
+            if (!Settings.canDrawOverlays(ctx)) {
+                showToast("Hãy cấp quyền 'Hiển thị trên ứng dụng khác' rồi bấm bật lại Nút Tròn Đỏ/Xanh!")
+                return
+            }
+            FloatingQuickScopeService.start(ctx)
+            mutateConfig("Nút Tròn Nổi Đỏ/Xanh (2X Viên 1) -> BẬT", triggerRootSync = false) {
+                it.copy(quickScope = it.quickScope.copy(floatingCircleEnabled = true))
+            }
+            showToast("Đã hiện Nút Tròn Nổi: Đỏ = Tắt · Xanh = Bật tự 2X viên 1!")
+        } else {
+            FloatingQuickScopeService.stop(ctx)
+            mutateConfig("Nút Tròn Nổi Đỏ/Xanh -> TẮT", triggerRootSync = false) {
+                it.copy(quickScope = it.quickScope.copy(floatingCircleEnabled = false, quickScopeArmed = false))
+            }
+            showToast("Đã tắt Nút Tròn Nổi Đỏ/Xanh")
+        }
     }
 
     fun toggleHipfireStabilizer(enabled: Boolean) {
@@ -664,6 +720,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val stockRaw = DaemonPresetFactory.buildConfig(
             preset = DaemonCombatPreset.DEVICE_STOCK,
             preserveFireZone = cur.fireZone,
+            preserveMoveZone = cur.moveZone,
+            preserveJumpZone = cur.jumpZone,
+            preserveKinematic3D = cur.kinematic3D,
             preserveAutoApplyRoot = cur.daemon.autoApplyDaemonRoot,
             preserveDpi = 0,
             preserveFps120 = false
@@ -921,6 +980,9 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val resetRaw = DaemonPresetFactory.buildConfig(
             preset = DaemonCombatPreset.MEDIUM_BALANCED,
             preserveFireZone = cur.fireZone,
+            preserveMoveZone = cur.moveZone,
+            preserveJumpZone = cur.jumpZone,
+            preserveKinematic3D = cur.kinematic3D,
             preserveGestureGate = cur.gestureGate,
             preserveQuickScope = cur.quickScope,
             preserveFormulaSelection = cur.formulaSelection,
@@ -985,10 +1047,48 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun updateMoveZone(
+        enabled: Boolean = _uiState.value.config.moveZone.enabled,
+        centerX: Float = _uiState.value.config.moveZone.centerX,
+        centerY: Float = _uiState.value.config.moveZone.centerY,
+        radius: Float = _uiState.value.config.moveZone.radius
+    ) {
+        mutateConfig(null) { cfg ->
+            cfg.copy(
+                moveZone = cfg.moveZone.copy(
+                    enabled = enabled,
+                    centerX = centerX.coerceIn(0.04f, 0.96f),
+                    centerY = centerY.coerceIn(0.06f, 0.96f),
+                    radius = radius.coerceIn(0.05f, 0.28f)
+                )
+            )
+        }
+    }
+
+    fun updateJumpZone(
+        enabled: Boolean = _uiState.value.config.jumpZone.enabled,
+        centerX: Float = _uiState.value.config.jumpZone.centerX,
+        centerY: Float = _uiState.value.config.jumpZone.centerY,
+        radius: Float = _uiState.value.config.jumpZone.radius
+    ) {
+        mutateConfig(null) { cfg ->
+            cfg.copy(
+                jumpZone = cfg.jumpZone.copy(
+                    enabled = enabled,
+                    centerX = centerX.coerceIn(0.04f, 0.96f),
+                    centerY = centerY.coerceIn(0.06f, 0.96f),
+                    radius = radius.coerceIn(0.045f, 0.24f)
+                )
+            )
+        }
+    }
+
     fun moveActiveCalibrationZone(nx: Float, ny: Float) {
         when (_uiState.value.calibrationTarget) {
             CalibrationTarget.FIRE_BUTTON -> updateFireZone(centerX = nx, centerY = ny)
             CalibrationTarget.SCOPE_BUTTON -> updateScopeZone(centerX = nx, centerY = ny)
+            CalibrationTarget.MOVE_JOYSTICK -> updateMoveZone(centerX = nx, centerY = ny)
+            CalibrationTarget.JUMP_BUTTON -> updateJumpZone(centerX = nx, centerY = ny)
         }
     }
 
@@ -996,6 +1096,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (_uiState.value.calibrationTarget) {
             CalibrationTarget.FIRE_BUTTON -> updateFireZone(radius = radius)
             CalibrationTarget.SCOPE_BUTTON -> updateScopeZone(radius = radius)
+            CalibrationTarget.MOVE_JOYSTICK -> updateMoveZone(radius = radius)
+            CalibrationTarget.JUMP_BUTTON -> updateJumpZone(radius = radius)
         }
     }
 
@@ -1008,6 +1110,14 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
             CalibrationTarget.SCOPE_BUTTON -> {
                 val sc = _uiState.value.config.scopeConfig
                 updateScopeZone(centerX = sc.zoneCenterX + deltaX, centerY = sc.zoneCenterY + deltaY)
+            }
+            CalibrationTarget.MOVE_JOYSTICK -> {
+                val mz = _uiState.value.config.moveZone
+                updateMoveZone(centerX = mz.centerX + deltaX, centerY = mz.centerY + deltaY)
+            }
+            CalibrationTarget.JUMP_BUTTON -> {
+                val jz = _uiState.value.config.jumpZone
+                updateJumpZone(centerX = jz.centerX + deltaX, centerY = jz.centerY + deltaY)
             }
         }
     }
@@ -1024,6 +1134,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (target) {
             CalibrationTarget.FIRE_BUTTON -> updateFireZone(enabled = true, centerX = avgX, centerY = avgY, radius = autoRadius)
             CalibrationTarget.SCOPE_BUTTON -> updateScopeZone(centerX = avgX, centerY = avgY, radius = autoRadius)
+            CalibrationTarget.MOVE_JOYSTICK -> updateMoveZone(enabled = true, centerX = avgX, centerY = avgY, radius = autoRadius.coerceAtLeast(0.125f))
+            CalibrationTarget.JUMP_BUTTON -> updateJumpZone(enabled = true, centerX = avgX, centerY = avgY, radius = autoRadius)
         }
         appendLog(
             "Tự học 3 chạm (${target.label}): (${TouchCurveEngine.fmt(avgX * 100f, 1)}%, ${TouchCurveEngine.fmt(avgY * 100f, 1)}%)"
@@ -1035,6 +1147,8 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (_uiState.value.calibrationTarget) {
             CalibrationTarget.FIRE_BUTTON -> updateFireZone(enabled = true, centerX = cx, centerY = cy, radius = r)
             CalibrationTarget.SCOPE_BUTTON -> updateScopeZone(centerX = cx, centerY = cy, radius = r)
+            CalibrationTarget.MOVE_JOYSTICK -> updateMoveZone(enabled = true, centerX = cx, centerY = cy, radius = r)
+            CalibrationTarget.JUMP_BUTTON -> updateJumpZone(enabled = true, centerX = cx, centerY = cy, radius = r)
         }
         appendLog("Preset ${presetName}: (${TouchCurveEngine.fmt(cx * 100f, 1)}%, ${TouchCurveEngine.fmt(cy * 100f, 1)}%)")
         showToast("Đã đặt vùng: $presetName")
@@ -1301,7 +1415,13 @@ class TouchSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     prevDeltaUpPx = prevDeltaUpPx,
                     cumulativeOutUpPx = integratedScopeOutPx,
                     turnRateDeg = turnRateDeg,
-                    luGreBristleZ = luGreZ
+                    luGreBristleZ = luGreZ,
+                    kinematic3D = _uiState.value.sandboxKinematic3D,
+                    dragDirX = when {
+                        dxPx > 3f -> 1f
+                        dxPx < -3f -> -1f
+                        else -> 0f
+                    }
                 )
                 gateEval.isGlooDownBypass -> TouchCurveEngine.sampleGainCurve(
                     config = cfg,

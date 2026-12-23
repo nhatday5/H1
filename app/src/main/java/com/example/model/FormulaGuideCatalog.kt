@@ -27,7 +27,6 @@ enum class DeviceExecutionMode(
 
 enum class TuneSubTab(val key: String, val label: String) {
     BASIC("basic", "Cơ bản"),
-    DUEL("duel", "Đấu A/B"),
     DETAIL("detail", "Chi tiết"),
     GUIDE("guide", "Giải thích")
 }
@@ -318,12 +317,14 @@ object NoRootSensitivityAdvisor {
 
     fun compute(cfg: EngineConfig): NoRootSensitivityRecommendation {
         val m = UnifiedTuningMapper.snapshot(cfg)
-        // Free Fire OB44+ uses 0..200 sensitivity scale — balanced so it never overspins!
-        val general = (128 + (m.liftAndSustainPct * 0.34f) + (m.f1CloseHeadPct * 0.12f)).roundToInt().coerceIn(115, 195)
-        val redDot = (126 + (m.f1CloseHeadPct * 0.24f) + (m.liftAndSustainPct * 0.26f)).roundToInt().coerceIn(115, 195)
-        val scope2x = (135 + (m.scopeUltraLightPct * 0.45f)).roundToInt().coerceIn(125, 198)
-        val scope4x = (130 + (m.scopeUltraLightPct * 0.48f)).roundToInt().coerceIn(120, 198)
-        val sniper = (82 + (m.scopeUltraLightPct * 0.28f) + (m.strafeTrackPct * 0.14f)).roundToInt().coerceIn(75, 140)
+        // Optical ratio-aware 0..200 in-game recommendations:
+        // General stays calm & controllable (~120..185), Red Dot/2X/4X sit high for effortless lift (~155..200),
+        // while high-zoom 8X Sniper stays steady (~55..115) for micro-flick precision.
+        val general = (122 + (m.liftAndSustainPct * 0.42f) + (m.f1CloseHeadPct * 0.14f)).roundToInt().coerceIn(115, 190)
+        val redDot = (145 + (m.f1CloseHeadPct * 0.28f) + (m.liftAndSustainPct * 0.24f)).roundToInt().coerceIn(135, 200)
+        val scope2x = (158 + (m.scopeUltraLightPct * 0.42f)).roundToInt().coerceIn(150, 200)
+        val scope4x = (152 + (m.scopeUltraLightPct * 0.46f)).roundToInt().coerceIn(145, 200)
+        val sniper = (58 + (m.scopeUltraLightPct * 0.44f) + (m.strafeTrackPct * 0.12f)).roundToInt().coerceIn(55, 118)
         val freeLook = (105 + (m.glooReflexPct * 0.45f)).roundToInt().coerceIn(95, 165)
 
         val fireButtonPct = (55 - (m.f1CloseHeadPct * 0.06f) - (m.liftAndSustainPct * 0.05f)).roundToInt().coerceIn(44, 58)
@@ -402,134 +403,61 @@ data class FormulaGuideItem(
 object FormulaGuideCatalog {
     val guides: List<FormulaGuideItem> = listOf(
         FormulaGuideItem(
-            id = "f1_close_head",
+            id = "unified_3d_hipfire",
             numberTag = "01",
-            title = "Phá Ngực Viên 1 & Tầm Gần (Stribeck-Jerk vs LuGre)",
-            subtitle = "Chỉnh bằng Thanh 1 · Chọn A/B tại tab Đấu A/B · Tách 100% Ống ngắm & Keo",
-            formulaCode = "A: Stribeck-Jerk (1.58x · +44px)  |  B: LuGre Bristle (ż = v − |v|z/g(v), xóa khựng 0–8px)",
-            rootOnlyNote = "Root: Tự đồng bộ qua k_slope, lead_max, break_boost, vel_low_px (giữ đúng 59 khóa thật)",
-            plainExplanation = "Lý do bắn gần 2–10m viên đầu tiên rất dễ dính ngực là vì góc từ ngực lên đầu rất lớn và lực hút ngực của game mạnh nhất ở cự ly gần, trong khi viên 1 rời nòng chỉ sau 25–45ms. Bạn có thể chọn giữa Công thức A (Stribeck-Jerk bùng xung theo cú giật tay) hoặc Công thức B (LuGre Dynamic Bristle — mô hình lò xo vi mô chuyên dụng triệt tiêu hoàn toàn hiện tượng khựng-giật ở 0–8px đầu). Cả hai đều tự động đóng về 0% khi bắn xa kéo chậm, mở 2X hoặc vuốt xuống đặt keo.",
-            exampleScenario = "Ví dụ: Địch áp sát 4m. Bạn chạm nút bắn và hất ngón cái lên 12px trong 18ms đầu. Stribeck tung xung bứt tức thì; còn LuGre nạp ứng suất lò xo đẩy tâm trượt mượt qua cổ lên thẳng trán ngay viên số 1.",
-            exampleOutcome = "Bắn địch đứng xa 40m (kéo chậm) hoặc vuốt xuống đặt keo thì tầng F1 hoàn toàn nghỉ — không bao giờ làm bay tâm hay chồng xung với J-Drag.",
-            increaseWhen = "Kéo Thanh 1 lên (hoặc đổi sang B · LuGre tại tab Đấu A/B) nếu áp sát 2–6m viên đầu vẫn dính cổ/ngực.",
-            decreaseWhen = "Hạ Thanh 1 xuống (hoặc chọn 'Vừa Tay') nếu bắn gần viên đầu tiên vọt nhẹ qua đỉnh đầu.",
+            title = "Công Thức Thống Nhất · Bắn Thường 3D (1 Viên & Sấy · Đứng/Chạy/Nhảy)",
+            subtitle = "Gộp toàn bộ tinh hoa mạnh nhất (Sync tanh + LuGre Bristle + Sliding-PD + 1€ + Bù Nhảy 3D)",
+            formulaCode = "Hip-Fire 3D = SyncTanh × LuGre(F1) × SlidingPD(2–15) × K_3D(Nhảy Lên/Rơi/Chạm Đất + Di Chuyển)",
+            rootOnlyNote = "Độc quyền Root (uid=0): Đọc đồng thời 4 nút HUD evdev (Bắn · 2X · Di Chuyển · Nhảy) + Auto-Tilt + Áp Lực F1",
+            plainExplanation = "Thay vì tách nhiều công thức nhỏ rườm rà hay phải đấu A/B, bản mới hợp nhất bộ công thức mạnh nhất thành 1 động cơ duy nhất cho cả súng 1 viên (Shotgun/Tap) lẫn súng sấy (SMG/AR). Đặc biệt, động cơ kết hợp vị trí Nút Di Chuyển và Nút Nhảy để mô phỏng vật lý không gian 3D: khi vừa nhảy lên (0–260ms, nút nhảy vàng) nhân vật đang nâng cao nên tự hãm nhẹ trục Y & bù lệch ngang để đạn không bay quá đầu hay văng ngang; khi bắt đầu rơi xuống (260–540ms) trọng lực kéo tâm nặng hơn nên tự bù nâng lực lên đầu; khi chân vừa chạm đất (540–720ms) giữ nhịp gọn cực dễ vào đầu. Đồng thời vectơ nút Di Chuyển (tiến/lùi/trái/phải) tự bù chiều sâu và thị sai 3D giúp nhảy bắn ở mọi hướng, mọi cự ly đều dễ kéo như đứng yên!",
+            exampleScenario = "Ví dụ: Bạn bấm Di Chuyển sang phải + bấm Nút Nhảy (sáng vàng) rồi kéo Nút Bắn. Khi đang lên cao ở tầm trung, công thức tự hãm 0.80x trục Y và triệt thị sai ngang để đạn không vọt qua đầu; lúc rơi xuống tự bù 1.24x để tâm không bị nặng dính ngực; vừa chạm đất là vút thẳng đầu.",
+            exampleOutcome = "Nhảy ngang, nhảy tiến gần hay nhảy bắn tầm hơi xa đều gom về cùng 1 cảm giác kéo mượt như đang đứng im bắn, dùng chung cho cả 1 viên lẫn sấy băng dài.",
+            increaseWhen = "Tăng thanh Bù Nhảy 3D hoặc Độ Nhạy Tổng nếu thấy lúc rơi xuống vẫn hơi nặng tay hoặc cần kéo đầu nhanh hơn.",
+            decreaseWhen = "Giảm nhẹ nếu thấy nhảy bắn tầm xa hơi vọt qua đỉnh đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("cr_f1_jerk_boost (1.58x) & cr_boost_mult (2.25x)", "Lực giật tức thì trong đúng cửa sổ ra đạn viên 1 chuẩn bản cũ v8."),
-                FormulaKeyExplainer("cr_snap_kick_px (+44px) & cr_punch_px (68px)", "Xung đẩy rời ngực và độ dài quãng kéo tầm gần trước khi bàn giao sang sấy viên 2."),
-                FormulaKeyExplainer("cr_vel_min_pxs (240 px/s)", "Cổng tách tầm xa/gần: vuốt chậm tầm xa bỏ qua 100%, hất nhanh tầm gần bật ngay."),
-                FormulaKeyExplainer("Đấu A/B: Stribeck vs LuGre", "Stribeck hợp kiểu hất tay mạnh dứt khoát; LuGre hợp kiểu kéo gọn liên tục chống khựng 0–8px.")
+                FormulaKeyExplainer("Pha 1 · Nhảy Lên (0–260ms · ×0.80)", "Hãm nhẹ lực kéo dọc và triệt văng ngang khi nhảy ngang để không bị vọt quá đầu ở tầm trung/xa."),
+                FormulaKeyExplainer("Pha 2 · Rơi Xuống (260–540ms · ×1.24)", "Tự bù lực nâng chống cảm giác tâm nặng khi nhân vật rơi xuống theo trọng lực."),
+                FormulaKeyExplainer("Pha 3 · Vừa Chạm Đất (540–720ms · ×0.94)", "Khung vàng dễ kéo đầu nhất: giữ đường cong sạch và êm để chốt headshot không bị lố."),
+                FormulaKeyExplainer("Quán Tính Hướng Nhảy & Thả Di Chuyển", "Trên mặt đất thả nút di chuyển = đứng im ngay (0,0); nếu thả khi nhảy chưa kết thúc thì giữ đúng hướng thả cuối đến lúc chạm đất."),
+                FormulaKeyExplainer("Nhịp Mở Màn 33ms & Reset ~175ms", "Làm mượt khung mở đầu 33ms tránh nổ tâm, chuyển tiếp êm suốt 0–1.5s và khuyên nghỉ ~175ms giữa các loạt ngắn.")
             )
         ),
         FormulaGuideItem(
-            id = "lift_sustain",
+            id = "scope_independent_first_shot",
             numberTag = "02",
-            title = "Nền Bắn Thường v8 & Sấy Viên 2–15 (Sync vs Nat-Jump · Inv-Vel vs Sliding-PD)",
-            subtitle = "Chỉnh bằng Thanh 2 · Cảm giác bén gọn đúng bản cũ v8, không bay tâm lỏng tay",
-            formulaCode = "Nền v8: g_mid 9.6x · Sấy 26.0x · Đệm 18.5x  |  A: Inv-Vel (480/v)^0.42  vs  B: Sliding-Mode PD",
-            rootOnlyNote = "Root: Tắt trần cắt ngọn (opt_drive_cap=0) + chiếu thẳng 59 khóa · Không Root: Red Dot & DPI",
-            plainExplanation = "Khôi phục toàn bộ độ cân bằng bén tay của bản cũ v8 (g_mid 9.6x, cushion 18.5x, brake 17.5x, sustain 26x, Macro 1350 px/s) để bạn giữ được độ chắc tay tối đa. Ở tab Đấu A/B, bạn còn có thể thử Đường cong nền B (Natural-Jump: vi mô cực đầm, vượt ngưỡng là nhảy vọt lên lực đỉnh) và Tầng sấy B (Sliding Mode Nonlinear PD: tăng tốc gắt ở thân rồi hãm hữu hạn tại đỉnh đầu với 0% vượt lố).",
-            exampleScenario = "Ví dụ: Sấy nguyên băng MP40/UMP. Đúng 20ms sau viên đầu, tầng Sấy kích hoạt — dù ngón cái bạn chậm xuống, tâm vẫn bám đầu nhẹ bẫng thay vì rớt xuống ngực.",
-            exampleOutcome = "Cảm giác kéo bắn thường gọn, đầm, bén đúng bản v8, hoàn toàn tách biệt với Thanh 5 của Ống ngắm 2X/4X.",
-            increaseWhen = "Kéo Thanh 2 lên nếu thấy tổng thể bắn thường hơi nặng tay hoặc sấy viên 2–15 bị tụt ngực.",
-            decreaseWhen = "Hạ Thanh 2 xuống nếu kéo bắn thường bị vượt quá đỉnh đầu.",
+            title = "Công Thức Độc Lập · Ống Ngắm 2X/4X & Viên 1 Vào Đầu (Nút Tròn Đỏ/Xanh)",
+            subtitle = "Tách riêng 100% khỏi Di Chuyển & Nhảy · Nhạy 2X/4X cực nhẹ · Kéo Bắn Trước → Tự Bật Ngắm",
+            formulaCode = "Scope 2X/4X = InvFOV × (Base 16.5–21x + Kick +190–235px)  |  Root Flow: Kéo Bắn 10px (18ms) → Tự Bấm 2X → Lia Địch",
+            rootOnlyNote = "Root: Nút tròn nổi Đỏ (Tắt) / Xanh (Bật) gọn nhẹ — khi Xanh, vuốt Nút Bắn trước là Root tự bấm Nút 2X <1ms đúng nhịp phá khóa ngực viên 1!",
+            plainExplanation = "Công thức Ống Ngắm 2X/4X được tách riêng 100% khỏi Bắn Thường và KHÔNG dùng Nút Di Chuyển / Nút Nhảy vì khi bật ngắm hầu như đứng yên. Độ nhạy ống ngắm đã được nâng mạnh hơn hẳn để xóa cảm giác nặng tay đặc trưng của 2X/4X. Đặc biệt, vì trong game cứ bật ngắm trước là viên đạn đầu tiên gần như bị ghim vào ngực, chế độ 'Viên 1 Vào Đầu (Kéo trước → Bật ngắm)' đi kèm 1 nút tròn nổi cực gọn (Đỏ = Tắt, Xanh = Bật): khi bật Xanh, bạn chỉ cần kéo nút bắn lên theo hướng địch di chuyển, máy Root chờ bạn kéo mồi trước 10px (~18ms) rồi lập tức tự bấm nút 2X siêu nhanh để viên đầu tiên thoát khóa ngực bay thẳng lên đầu!",
+            exampleScenario = "Ví dụ: Gặp địch tầm trung/xa, chạm nút tròn nổi chuyển sang màu XANH. Bạn đặt ngón lên Nút Bắn và kéo lên hướng địch chạy → vừa nhích 10px, Root tự bấm Nút 2X trong <1ms → tâm mở ngắm ngay khi đang có đà kéo nên viên 1 bay thẳng vào đầu thay vì dính ngực. Giao tranh tầm gần chỉ cần chạm nút tròn chuyển lại màu ĐỎ để không tự bật ngắm.",
+            exampleOutcome = "Ống ngắm 2X/4X nhẹ tênh toàn dải, không bao giờ bị lẫn với công thức nhảy/di chuyển, và chủ động bật/tắt tự ngắm viên 1 chỉ bằng 1 chạm Đỏ/Xanh.",
+            increaseWhen = "Kéo Thanh Ống Ngắm 2X/4X lên nếu muốn mở ngắm kéo nhẹ bẫng hơn nữa.",
+            decreaseWhen = "Hạ Thanh Ống Ngắm nếu bật 4X tầm quá xa bị hơi lướt quá đầu.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("g_mid (9.60x) & v_mid (65 px/s)", "Độ nhạy nền chuẩn bản cũ v8 và điểm giữa chuyển tầng tốc độ."),
-                FormulaKeyExplainer("cushion_gain (18.5x) & brake_gain (17.5x)", "Cầu đẩy phá tường nặng giữa viên 1 và viên 2."),
-                FormulaKeyExplainer("sustain_up_gain / clamp (26.0x) & trễ 20ms", "Lực sấy chính viên 2–15 kèm tùy chọn Bù Nghịch Đảo hoặc Sliding-PD."),
-                FormulaKeyExplainer("Macro 100Hz (1350 px/s)", "Tự động đồng bộ theo Thanh 2, ngắt <1ms khi nhả tay hoặc đặt keo.")
+                FormulaKeyExplainer("Tách biệt 100% khỏi Nhảy & Di Chuyển", "Mở ống ngắm đứng yên nên bỏ qua hoàn toàn mô hình nhảy/di chuyển, giữ lực 2X/4X thuần nhất."),
+                FormulaKeyExplainer("Nâng nhạy 2X/4X mạnh (16.5x–21x · +190–235px)", "Triệt tiêu hoàn toàn cảm giác nặng tâm khi bật ống ngắm từ viên 1 tới hết băng."),
+                FormulaKeyExplainer("Kéo Bắn Trước (10px / 18ms) → Tự Bấm 2X", "Đảo thứ tự ghim ngực của game: tạo đà kéo lên theo hướng địch trước rồi mới bật ngắm tức thì."),
+                FormulaKeyExplainer("Nút tròn nổi Đỏ / Xanh siêu đơn giản", "Đỏ = Tắt (bắn thường không tự bật ngắm), Xanh = Bật (tự ngắm viên 1 vào đầu qua Root).")
             )
         ),
         FormulaGuideItem(
-            id = "scope_ultra_light",
+            id = "root_kernel_exclusive",
             numberTag = "03",
-            title = "Ống Ngắm 2X / 4X Siêu Nhạy Toàn Dải (Inverse-FOV vs Monitor-Distance 178%)",
-            subtitle = "Chỉnh độc lập bằng Thanh 5 · Bật ống lên là kéo vút đầu từ viên 1 tới hết băng",
-            formulaCode = "Nền 22.0x · Phá F1 +260px · Sấy 2+ 48.0x  |  A: Inv-FOV tan(θ_hip)/tan(θ_ads)  vs  B: MD-178% Edge",
-            rootOnlyNote = "Tách riêng 100% khỏi Bắn thường (kéo Thanh 5 không làm lệch bắn thường)",
-            plainExplanation = "Free Fire bóp độ nhạy rất nặng khi bật ống ngắm 2X/4X vì thu hẹp góc nhìn (FOV). Thanh 5 độc lập nâng mạnh toàn dải Ống ngắm (nền 22x, phá ngực +260px, trần sấy 48x, bám ngang 3.6x). Công thức A (Inverse-FOV Optical Rocket) nhân bù nghịch đảo góc nhìn xuyên suốt cả dải để bật 2X/4X nhẹ tênh như không có lực cản; Công thức B (Monitor-Distance 178%) đồng bộ quãng lia chéo viền màn hình cực lợi khi đuổi địch chạy lúc mở ngắm.",
-            exampleScenario = "Ví dụ: Địch đứng tầm trung hoặc đang chạy ngang, bạn bật 2X và chỉ nhích nhẹ ngón cái 4–6px. Nhờ nền 22x + xung +260px + bù Inverse-FOV, tâm vút thẳng từ ngực lên trán ngay viên đầu và viên 2–10 vẫn nhẹ tênh.",
-            exampleOutcome = "Bạn có thể đẩy Thanh 5 lên 80–100% cho ống ngắm siêu nhẹ mà cảm giác bắn thường (Thanh 1–4) vẫn giữ nguyên 100% chuẩn v8!",
-            increaseWhen = "Kéo Thanh 5 lên (hoặc chọn tầm Gần 2X) nếu muốn bật 2X/4X kéo nhẹ bẫng hơn nữa.",
-            decreaseWhen = "Hạ Thanh 5 xuống (hoặc chọn tầm Xa 4X) nếu mở 4X tầm xa bị quá nhẹ.",
+            title = "Đặc Quyền Máy Đã Root (uid=0) & Bảo Vệ Tự Hoàn Nguyên",
+            subtitle = "Evdev 4 Vùng · Auto-Tilt · Áp Lực F1 · Hành Lang Đầu · Tự Reset về Gốc Khi Gỡ App",
+            formulaCode = "auto_tilt=1 (6.5°) · pressure_gain=0.55 · vel_low_px=1 · opt_vel_corridor=1 · target_dpi=0 (DPI Gốc)",
+            rootOnlyNote = "Chỉ mở khóa khi xác thực thật su (uid=0) · Tự cài guard gỡ app trả nguyên độ nhạy & DPI gốc máy",
+            plainExplanation = "Máy đã Root có thể đọc thẳng dữ liệu cảm ứng thô (/dev/input/eventX) và bơm chạm <1ms mà máy Không Root không làm được: nhận biết đồng thời 4 nút (Bắn, 2X, Di Chuyển, Nhảy), tự xoay góc cung ngón cái (Auto-Tilt 6.5°), đọc lực nhấn ngón cái ở viên đầu (ABS_MT_PRESSURE), hạ vùng chết về 1px và khóa hành lang chống lệch ngang. Toàn bộ giữ nguyên DPI gốc của máy và đi kèm cơ chế tự hoàn nguyên về 100% độ nhạy gốc ngay khi bạn gỡ app hoặc bấm Reset Gốc Máy.",
+            exampleScenario = "Ví dụ: Bật chế độ Root Thống Nhất 3D · Apex, cân 4 nút HUD đúng màn hình của bạn. Mọi cấu hình được nạp thẳng xuống tầng kernel mà không làm hỏng DPI hệ thống và tự dọn sạch nếu bạn xóa app.",
+            exampleOutcome = "Tối đa hóa tỉ lệ headshot cho cả 1 viên lẫn sấy, có nút Reset Gốc Máy 1 chạm cực an toàn.",
+            increaseWhen = "Tăng thanh Cường độ Root (65–95%) nếu muốn lực phá ngực theo áp lực nhấn và giữ đầu mạnh hơn.",
+            decreaseWhen = "Hạ Cường độ Root hoặc bấm 'Nhạy Trung Bình' / 'Reset Gốc Máy' bất cứ lúc nào.",
             keyBreakdown = listOf(
-                FormulaKeyExplainer("scope_base_gain (22.0x) & scope_after_cap (48.0x)", "Lực nền và trần sấy viên 2+ cực cao giúp 2X/4X nhẹ toàn dải."),
-                FormulaKeyExplainer("scope_stiction_kick (+260px) & break_boost (5.4x)", "Xung đạn đạo phá ngực tức thì ngay 0–20ms đầu khi mở ống ngắm."),
-                FormulaKeyExplainer("scope_moving_x (3.60x) & diag_y_comp (0.90)", "Bám ngang siêu nhẹ và bù gần 100% lực nâng đầu khi kéo chéo."),
-                FormulaKeyExplainer("Đấu A/B: Inverse-FOV vs MD-178%", "A cho cảm giác siêu nhẹ toàn dải kéo thẳng; B cực mạnh khi flick chéo địch chạy ngang.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "strafe_jdrag",
-            numberTag = "04",
-            title = "Bám Địch Chạy Ngang & Móc Chữ J (Strafe + J-Drag)",
-            subtitle = "Chỉnh bằng Thanh 3 · Giữ trọn lực lên đầu khi kéo chéo và bứt tốc đúng đáy chữ J",
-            formulaCode = "Suy hao góc chéo = cos(θ)^cone_power (0.14) · Đáy chữ J (9px) tự dời mốc kéo + Bám X 3.8x",
-            rootOnlyNote = "Root: Tự nhận đáy chữ J + bù trục X · Không Root: Luyện góc vuốt trực tiếp ở tab Vùng nút",
-            plainExplanation = "Khi địch chạy cắt ngang, tay bạn buộc phải kéo chéo 35–45°. Thanh 3 hạ suy hao góc chéo (cone_power = 0.14) để kéo chéo mạnh ngang kéo thẳng, nâng lực bám ngang X (3.8x–4.0x) và tinh chỉnh móc đáy chữ J (j_unhook_px = 9px) cho Shotgun/One-Tap mà không bao giờ nhận nhầm thành đặt keo.",
-            exampleScenario = "Ví dụ: Địch chạy ngang từ trái sang phải, bạn kéo chéo 40°. Nhờ cone_power = 0.14 và strafe_x_boost = 3.80x, tâm vừa kịp đầu địch chạy vừa không bị sụt lực Y.",
-            exampleOutcome = "Móc chữ J bằng M1887 tự động hòa hợp theo đường bao trội với Kéo Tầm Gần F1 (không bao giờ nhân đôi quá tay).",
-            increaseWhen = "Kéo Thanh 3 lên nếu bắn địch chạy ngang hay bị tụt tâm phía sau hoặc dính thân.",
-            decreaseWhen = "Hạ Thanh 3 xuống nếu kéo chéo bị lia ngang vượt quá trước mặt địch.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("strafe_x_boost (3.80x) & sustain_x_gain (4.00x)", "Lực bám ngang theo địch chạy khi đang kéo đầu và giữ sấy."),
-                FormulaKeyExplainer("cone_power (0.14)", "Càng gần 0 thì kéo chéo càng giữ trọn 100% lực kéo lên đầu."),
-                FormulaKeyExplainer("jdrag_valley_boost (1.65x) & j_unhook_px (9px)", "Lực bật và độ nhạy nhận diện đáy chữ J cho Shotgun / One-Tap.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "gloo_filter",
-            numberTag = "05",
-            title = "Đặt Keo Ngược 0-Lag & Lọc Tín Hiệu (1€ Adaptive vs α-β-γ Kalman)",
-            subtitle = "Chỉnh bằng Thanh 4 · Chọn A/B tại Đấu A/B · Thoát sấy sau 10px đặt keo tức thì",
-            formulaCode = "Thoát keo 10px · gain_y_down 15.5x · down_boost 24x  |  A: 1€ (fc = fmin+β|v|)  vs  B: α-β-γ Dự báo 8ms",
-            rootOnlyNote = "Root: Thoát sấy tức thì + chiếu hệ số lọc sang euro_min_cutoff/euro_beta · Không Root: Free Look",
-            plainExplanation = "Thanh 4 quản lý riêng chiều vuốt xuống đặt bom keo (thoát sau 10px, không chạm vào kéo đầu), tốc độ bật ngắm nhanh Quick-Scope (4ms) và bộ lọc tín hiệu cảm ứng. Ở tab Đấu A/B, Công thức A (1€ Filter CHI 2012) cho độ mượt chuẩn xác không rung tay; còn Công thức B (Alpha-Beta-Gamma Predictive Kalman) dự báo trước vị trí ngón cái 6–12ms dựa trên tốc độ & gia tốc để triệt tiêu độ trễ hiển thị màn hình!",
-            exampleScenario = "Ví dụ: Đang sấy lên đầu, bạn gạt ngược ngón cái xuống 10px không cần nhấc tay → ngắt kéo đầu trong <1ms, xả 24x × 4.2x đặt keo ngồi ngay dưới chân. Với bộ lọc α-β-γ, cú đảo chiều còn phản hồi sớm hơn ~8ms.",
-            exampleOutcome = "Tăng Thanh 4 giúp vẩy keo siêu nhanh và giảm độ trễ cảm ứng mà 0% làm thay đổi cảm giác kéo đầu.",
-            increaseWhen = "Kéo Thanh 4 lên nếu muốn vẩy keo ngồi nhanh hơn nữa hoặc cảm ứng phản hồi tức thì hơn.",
-            decreaseWhen = "Hạ Thanh 4 xuống nếu đặt keo bị quay quá nhanh xuống chân hoặc muốn lọc rung tay đầm hơn.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("sustain_escape_px (10px) & gloo_reversal_mult (4.2x)", "Quãng thoát sấy để đảo chiều đặt keo lập tức mà không cần nhấc tay."),
-                FormulaKeyExplainer("gain_y_down (15.5x) & down_boost_max (24.0x)", "Lực kéo riêng chiều đi xuống đặt bom keo."),
-                FormulaKeyExplainer("Đấu A/B: 1€ Adaptive vs α-β-γ Predictive", "1€ ưu tiên độ đầm sạch nhiễu; α-β-γ dự báo gia tốc bù trễ màn hình 6–12ms.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "stabilizer_1500",
-            numberTag = "06",
-            title = "Ổn Định Input Thuần & Nhịp Giữ Cò 1.5s (Hip-Fire vs 2X/4X)",
-            subtitle = "Preset #6 · Mượt nhịp đầu, liên tục qua mốc 1.5s, đo chuẩn KHÔNG bắn & tách riêng Ống ngắm",
-            formulaCode = "t(ms) = 1 − min(ms / 1500, 1)  ·  Đo chuẩn không bắn: 0.4345°/đv · Deadzone 12px · FOV 60°",
-            rootOnlyNote = "Thuần input cảm ứng 100% — tự chiếu gọn sang đúng 59 khóa chuẩn của daemon Root, không đụng 2X/4X",
-            plainExplanation = "Trong thực chiến hip-fire, lực bám mục tiêu mạnh nhất ở khung hình đầu tiên của loạt bắn (t = 100%) rồi giảm tuyến tính về 0% sau đúng 1.5 giây giữ cò liên tục, và reset về đầu mỗi khi nhả cò. Vì vậy TouchSwitch cung cấp Bộ Ổn Định Input Thuần gồm 4 nguyên tắc thực chiến: (1) làm êm xung mở màn ở 0–120ms đầu để tránh nổ gain vọt ngược khi lực bám giảm; (2) chuyển lực liên tục C¹ dọc 0→1500ms để không hẫng tay tại mốc 1.5s; (3) giới hạn trần đảo chiều trong lúc đang bắn để chống khựng rồi văng đột ngột; và (4) hướng dẫn nhịp bắn ngắn 350–650ms giúp reset cò gọn. Toàn bộ cơ chế này CHỈ áp dụng cho Hip-Fire, tách biệt 100% khỏi Ống ngắm 2X/4X.",
-            exampleScenario = "Ví dụ: Trước khi vào trận, mở tab Vùng nút → chế độ 'Đo Chuẩn KHÔNG Bắn' để căn đúng độ nhạy xoay cam thật (chuẩn tham chiếu 0.4345°/đv, deadzone 12px, FOV 60°). Khi giao tranh, bật Preset 'Ổn Định Thực Chiến · 1.5s' và giữ nhịp loạt ngắn ~450ms rồi nhả cò reset.",
-            exampleOutcome = "Tâm đi mượt từ viên đầu tới quá 1.5s không bị văng ngược hay hẫng bậc; xoay cam ngoài lúc bắn vẫn sạch chuẩn; Ống ngắm 2X/4X giữ nguyên cài đặt độc lập.",
-            increaseWhen = "Tăng Hệ số vùng bắn (75–100%) hoặc chọn nhịp 650–900ms nếu bạn hay sấy băng dài và muốn tay kéo nhẹ hơn.",
-            decreaseWhen = "Hạ Hệ số vùng bắn (45–65%) và bật đủ 3 khóa (Chống nổ F1 · Mượt 1.5s · Giảm văng) nếu hay bị văng tâm ngược lúc sấy hoặc vừa thả cò.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("Chống nổ nhịp đầu (0–120ms)", "Giảm bớt xung đột biến ở khung hình 0 để tránh tâm bật văng ngay khi lực bám giảm ở khung hình tiếp theo."),
-                FormulaKeyExplainer("Chuyển mượt C¹ qua 1.5s", "Hòa chuyển êm theo đường cong liên tục dọc 0→1500ms, tuyệt đối không tạo bước nhảy gắt tại mốc 1.5 giây."),
-                FormulaKeyExplainer("Giảm văng đảo chiều (≤22x)", "Giới hạn hệ số đảo chiều cực đoan trong lúc đang bắn liên tục để tránh hiện tượng bị đè rồi văng quá tay."),
-                FormulaKeyExplainer("Đo chuẩn KHÔNG bắn & tách 2X/4X", "Đo cảm giác xoay cam thuần khi không bắn trong tab Vùng nút; không bao giờ suy diễn nhịp 1.5s sang Ống ngắm 2X/4X.")
-            )
-        ),
-        FormulaGuideItem(
-            id = "root_headshot_apex",
-            numberTag = "07",
-            title = "Bộ Công Thức Độc Quyền ROOT (Evdev 1px · Auto-Tilt · Áp Lực F1 · Hành Lang Đầu)",
-            subtitle = "Preset #7 & Thẻ Root Pro · Chỉ mở khóa khi xác thực thành công su (uid=0) · Thuần tầng input Kernel",
-            formulaCode = "auto_tilt=1 (6.5°) · pressure_gain=0.55 · vel_low_px=1 · opt_vel_corridor=1 · opt_soft_brake=1 · pointer_speed=7",
-            rootOnlyNote = "Độc quyền Root (uid=0): can thiệp trực tiếp cảm ứng tầng kernel /dev/input/eventX & 98-auto-dpi.sh, không cần Trợ năng hay Icon nổi",
-            plainExplanation = "Máy Không Root bị Android giới hạn ở tầng ứng dụng nên không thể đọc áp lực chạm thô, không thể xóa vùng chết 6–12px của hệ điều hành và không thể xoay trục cung ngón cái trước khi sự kiện vào game. Khi app được cấp quyền Root thật (su / uid=0), bộ công thức Root Siêu Kéo Đầu mở khóa đồng thời 5 vũ khí tầng input mà Không Root không bao giờ làm được: (1) Auto-Tilt 6.5° tự nắn quỹ đạo vòng cung tự nhiên của ngón cái thành đường kéo thẳng đứng 100% lực lên đầu; (2) Áp Lực Evdev F1 đọc lực nhấn ngón cái (ABS_MT_PRESSURE) để kích nổ xung phá ngực ngay viên đầu; (3) Evdev Zero-Slop hạ ngưỡng nhận diện xuống 1px kèm đẩy pointer_speed=7 toàn hệ thống; (4) Hành Lang Đầu siết rung ngang khi vuốt thẳng (<14°) mà vẫn tự mở thoáng khi kéo chéo bám địch chạy; (5) Phanh Êm Đầu & Khóa Tụt Ngực giúp tâm đậu gọn vùng đầu suốt băng đạn.",
-            exampleScenario = "Ví dụ: Khi cấp quyền su (uid=0) và chọn Preset 'Root Siêu Kéo Đầu · Apex', bạn chỉ cần chạm nhẹ 1–2px và ấn nhẹ ngón cái vuốt lên theo quán tính tự nhiên. Auto-Tilt tự bù góc lệch cung ngón cái, áp lực chạm kích nổ phá ngực F1, Hành Lang Đầu giữ đường đạn thẳng tắp vào trán rồi Soft-Brake khóa êm không tụt xuống ngực.",
-            exampleOutcome = "Cảm giác kéo đầu nhẹ, thẳng, dính ngay từ pixel đầu tiên, tách biệt 100% khỏi Ống ngắm 2X/4X và hoàn toàn không cần bật Trợ năng hay Icon nổi rườm rà.",
-            increaseWhen = "Tăng thanh Cường độ Root (75–100%) nếu muốn lực bứt viên 1 theo áp lực nhấn và độ siết Hành Lang Đầu mạnh hơn nữa.",
-            decreaseWhen = "Hạ thanh Cường độ Root (40–65%) hoặc tắt Hành Lang Đầu nếu bạn hay vừa kéo thẳng vừa lắc ngang liên tục.",
-            keyBreakdown = listOf(
-                FormulaKeyExplainer("auto_tilt=1 & tilt_deg=6.5°", "Tự động xoay trục tọa độ cảm ứng tầng kernel để chuyển cung ngón cái tự nhiên thành đường kéo thẳng lên đầu."),
-                FormulaKeyExplainer("pressure_gain=0.55 (ABS_MT_PRESSURE)", "Đọc lực ấn thô từ chip cảm ứng evdev: ấn chắc tay ở viên 1 lập tức cộng xung bứt phá ngực."),
-                FormulaKeyExplainer("vel_low_px=1 & settings put system pointer_speed 7", "Xóa gần như toàn bộ vùng chết (touch slop) về 1px và mở trần tốc độ con trỏ hệ thống Android."),
-                FormulaKeyExplainer("opt_vel_corridor=1 & opt_soft_brake=1", "Khóa rung lệch trái/phải trong hành lang kéo đầu (<14°) và hãm tụt ngực êm (sustain_down_damp ≤ 0.24) khi sấy dài.")
+                FormulaKeyExplainer("Đọc đồng thời 4 vùng HUD evdev", "Theo dõi thực thời Nút Bắn, Nút 2X, Di Chuyển và Nút Nhảy để tính 3D & kích hoạt Drag-Before-Scope."),
+                FormulaKeyExplainer("Auto-Tilt 6.5° + Áp Lực F1 + Evdev 1px", "Bù cong ngón cái tự nhiên và tận dụng lực nhấn thật ở viên đầu cho cả Shotgun 1 viên lẫn SMG sấy."),
+                FormulaKeyExplainer("Giữ nguyên DPI gốc (0) & Reset 1 chạm", "Không bao giờ ép DPI quá cao; bấm Reset Gốc Máy trả 100% cảm ứng và DPI nguyên bản."),
+                FormulaKeyExplainer("Tự hoàn nguyên khi gỡ app (App Guard)", "Chỉ áp dụng khi app còn cài đặt — gỡ app là daemon tự tắt và khôi phục hệ thống gốc.")
             )
         )
     )

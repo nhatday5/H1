@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -66,7 +65,6 @@ import com.example.model.DaemonCombatPreset
 import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
 import com.example.model.EngineMode
-import com.example.model.FormulaDuelId
 import com.example.model.QuickScopeInjectionMode
 import com.example.model.ScopeRangePreset
 import com.example.model.SteadySprayTier
@@ -128,7 +126,9 @@ fun TuneScreen(
     onToggleSmooth1500msTransition: (Boolean) -> Unit,
     onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
     onUpdateBurstTargetMs: (Int) -> Unit,
-    onSelectFormulaDuelOption: (FormulaDuelId, Boolean) -> Unit,
+    onToggleKinematic3D: (Boolean) -> Unit,
+    onUpdateKinematic3D: (Float, Float, Float, Float, Float) -> Unit,
+    onToggleFloatingCircle: (Boolean) -> Unit,
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
     onRefreshRootStatus: () -> Unit,
@@ -252,15 +252,12 @@ fun TuneScreen(
                 onToggleAutoApplyRoot = onToggleAutoApplyRoot,
                 onApplyRootNow = onApplyRootNow,
                 onRefreshRootStatus = onRefreshRootStatus,
+                onToggleKinematic3D = onToggleKinematic3D,
+                onUpdateKinematic3D = onUpdateKinematic3D,
+                onToggleFloatingCircle = onToggleFloatingCircle,
                 onJumpToZoneTab = onJumpToZoneTab,
-                onSwitchToDuel = { selectedSubTab = TuneSubTab.DUEL },
                 onSwitchToDetail = { selectedSubTab = TuneSubTab.DETAIL },
                 onSwitchToGuide = openGuideFor
-            )
-
-            TuneSubTab.DUEL -> tuneDuelSection(
-                uiState = uiState,
-                onSelectDuelOption = onSelectFormulaDuelOption
             )
 
             TuneSubTab.DETAIL -> tuneDetailSection(
@@ -314,7 +311,7 @@ fun TuneScreen(
             ) {
                 CreatorBylinePill(showAvatar = false, compact = true)
                 Text(
-                    text = "TouchSwitch · Cockpit Pro V11 (Root Apex + Nền v8 + 2X Max)",
+                    text = "TouchSwitch · Cockpit Pro V12 (Thống Nhất 3D + 2X Độc Lập)",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
@@ -363,7 +360,7 @@ private fun PrecisionStudioTopBar(
                         .background(statusColor)
                 )
                 Text(
-                    text = if (enabled) "COCKPIT PRO · NỀN V8 + 2X MAX" else "ENGINE STANDBY",
+                    text = if (enabled) "COCKPIT PRO · THỐNG NHẤT 3D + 2X" else "ENGINE STANDBY",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                     color = if (enabled) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -659,7 +656,7 @@ private fun PrecisionHeroDeckCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             HeroMetricCell(
-                label = "NỀN V8",
+                label = "NỀN 3D",
                 value = "${TouchCurveEngine.fmt(config.gMid, 1)}x",
                 valueColor = TextPrimaryDark,
                 modifier = Modifier.weight(1f)
@@ -840,10 +837,9 @@ private fun TuneSubTabBar(
         ) {
             TuneSubTab.entries.forEach { tab ->
                 val isSel = tab == selected
-                val tabAccent = if (tab == TuneSubTab.DUEL) ScopeAccentPurple else primary
+                val tabAccent = primary
                 val icon = when (tab) {
                     TuneSubTab.BASIC -> Icons.Rounded.AutoAwesome
-                    TuneSubTab.DUEL -> Icons.Rounded.CompareArrows
                     TuneSubTab.DETAIL -> Icons.Rounded.Tune
                     TuneSubTab.GUIDE -> Icons.Rounded.MenuBook
                 }

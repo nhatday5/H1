@@ -22,6 +22,8 @@ import com.example.model.FireZoneConfig
 import com.example.model.FormulaSelectionConfig
 import com.example.model.GestureGateConfig
 import com.example.model.HipfireStabilizerConfig
+import com.example.model.HudButtonZone
+import com.example.model.Kinematic3DConfig
 import com.example.model.QuickScopeMacroConfig
 import com.example.model.SavedProfile
 import com.example.model.ScopeModeConfig
@@ -53,8 +55,8 @@ data class PersistedAppState(
         fun defaultProfiles(): List<SavedProfile> = listOf(
             SavedProfile(
                 id = "preset_medium_balanced",
-                name = "Nhạy Trung Bình · Êm Chuẩn (Khuyên Dùng)",
-                timestamp = "DPI gốc máy · Êm",
+                name = "Thống Nhất 3D · Vừa Nhẹ (Khuyên Dùng)",
+                timestamp = "3.45x · 2X 16.5x · DPI gốc",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
             ),
             SavedProfile(
@@ -65,8 +67,8 @@ data class PersistedAppState(
             ),
             SavedProfile(
                 id = "preset_root_headshot_apex",
-                name = "Root Kéo Đầu Êm · Apex (Độc Quyền Root)",
-                timestamp = "Evdev 1px · DPI gốc",
+                name = "Root Thống Nhất 3D · Apex (Độc Quyền Root)",
+                timestamp = "4.6x · 2X 21x · 4 nút evdev",
                 config = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
             ),
             SavedProfile(
@@ -222,7 +224,7 @@ class TouchSwitchRepository(private val context: Context) {
     }
 
     private fun encodeConfig(c: EngineConfig): JSONObject = JSONObject().apply {
-        put("daemonSyncVersion", 11)
+        put("daemonSyncVersion", 12)
         put("enabled", c.enabled)
         put("mode", c.mode.key)
         put("weaponPreset", c.weaponPreset.key)
@@ -255,6 +257,30 @@ class TouchSwitchRepository(private val context: Context) {
             put("centerY", c.fireZone.centerY.toDouble())
             put("radius", c.fireZone.radius.toDouble())
             put("rotationDeg", c.fireZone.rotationDeg)
+        })
+        put("moveZone", JSONObject().apply {
+            put("enabled", c.moveZone.enabled)
+            put("centerX", c.moveZone.centerX.toDouble())
+            put("centerY", c.moveZone.centerY.toDouble())
+            put("radius", c.moveZone.radius.toDouble())
+        })
+        put("jumpZone", JSONObject().apply {
+            put("enabled", c.jumpZone.enabled)
+            put("centerX", c.jumpZone.centerX.toDouble())
+            put("centerY", c.jumpZone.centerY.toDouble())
+            put("radius", c.jumpZone.radius.toDouble())
+        })
+        put("kinematic3D", JSONObject().apply {
+            val k = c.kinematic3D
+            put("enabled", k.enabled)
+            put("ascentDamp", k.ascentDamp.toDouble())
+            put("descentLiftBoost", k.descentLiftBoost.toDouble())
+            put("landingPrecisionScale", k.landingPrecisionScale.toDouble())
+            put("strafeParallaxComp", k.strafeParallaxComp.toDouble())
+            put("forwardBackComp", k.forwardBackComp.toDouble())
+            put("ascentWindowMs", k.ascentWindowMs)
+            put("descentWindowMs", k.descentWindowMs)
+            put("landingWindowMs", k.landingWindowMs)
         })
         put("scopeConfig", JSONObject().apply {
             put("scopeSchemaVersion", 7)
@@ -346,7 +372,8 @@ class TouchSwitchRepository(private val context: Context) {
         })
         put("quickScope", JSONObject().apply {
             val qs = c.quickScope
-            put("qsSchemaVersion", 2)
+            put("qsSchemaVersion", 3)
+            put("floatingCircleEnabled", qs.floatingCircleEnabled)
             put("quickScopeArmed", qs.quickScopeArmed)
             put("triggerDelayMs", qs.triggerDelayMs)
             put("tapHoldMs", qs.tapHoldMs)
@@ -400,7 +427,7 @@ class TouchSwitchRepository(private val context: Context) {
     private fun decodeConfigWithMigrationFlag(jsonStr: String): Pair<EngineConfig, Boolean> = try {
         val obj = JSONObject(jsonStr)
         val ver = obj.optInt("daemonSyncVersion", 1)
-        decodeConfigObj(obj) to (ver < 11)
+        decodeConfigObj(obj) to (ver < 12)
     } catch (_: Exception) {
         DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED) to false
     }
@@ -429,6 +456,41 @@ class TouchSwitchRepository(private val context: Context) {
                 rotationDeg = fzObj.optInt("rotationDeg", 90)
             )
         } else FireZoneConfig()
+
+        val mzObj = obj.optJSONObject("moveZone")
+        val moveZone = if (mzObj != null) {
+            HudButtonZone(
+                enabled = mzObj.optBoolean("enabled", true),
+                centerX = mzObj.optDouble("centerX", 0.155).toFloat().coerceIn(0.04f, 0.96f),
+                centerY = mzObj.optDouble("centerY", 0.725).toFloat().coerceIn(0.06f, 0.96f),
+                radius = mzObj.optDouble("radius", 0.145).toFloat().coerceIn(0.05f, 0.28f)
+            )
+        } else HudButtonZone(enabled = true, centerX = 0.155f, centerY = 0.725f, radius = 0.145f)
+
+        val jzObj = obj.optJSONObject("jumpZone")
+        val jumpZone = if (jzObj != null) {
+            HudButtonZone(
+                enabled = jzObj.optBoolean("enabled", true),
+                centerX = jzObj.optDouble("centerX", 0.085).toFloat().coerceIn(0.04f, 0.96f),
+                centerY = jzObj.optDouble("centerY", 0.165).toFloat().coerceIn(0.06f, 0.96f),
+                radius = jzObj.optDouble("radius", 0.115).toFloat().coerceIn(0.045f, 0.24f)
+            )
+        } else HudButtonZone(enabled = true, centerX = 0.085f, centerY = 0.165f, radius = 0.115f)
+
+        val k3dObj = obj.optJSONObject("kinematic3D")
+        val kinematic3D = if (k3dObj != null) {
+            Kinematic3DConfig(
+                enabled = k3dObj.optBoolean("enabled", true),
+                ascentDamp = k3dObj.optDouble("ascentDamp", 0.80).toFloat().coerceIn(0.55f, 1.00f),
+                descentLiftBoost = k3dObj.optDouble("descentLiftBoost", 1.24).toFloat().coerceIn(1.00f, 1.55f),
+                landingPrecisionScale = k3dObj.optDouble("landingPrecisionScale", 0.94).toFloat().coerceIn(0.80f, 1.15f),
+                strafeParallaxComp = k3dObj.optDouble("strafeParallaxComp", 0.35).toFloat().coerceIn(0f, 0.70f),
+                forwardBackComp = k3dObj.optDouble("forwardBackComp", 0.16).toFloat().coerceIn(0f, 0.35f),
+                ascentWindowMs = k3dObj.optInt("ascentWindowMs", 260).coerceIn(140, 420),
+                descentWindowMs = k3dObj.optInt("descentWindowMs", 540).coerceIn(320, 760),
+                landingWindowMs = k3dObj.optInt("landingWindowMs", 720).coerceIn(500, 1000)
+            )
+        } else Kinematic3DConfig()
 
         val scObj = obj.optJSONObject("scopeConfig")
         val scopeConfig = if (scObj != null) {
@@ -522,13 +584,18 @@ class TouchSwitchRepository(private val context: Context) {
         val qsObj = obj.optJSONObject("quickScope")
         val quickScope = if (qsObj != null) {
             val qsVer = qsObj.optInt("qsSchemaVersion", 1)
-            val savedHold = qsObj.optInt("tapHoldMs", 28)
-            val effectiveHold = if (qsVer < 2 && savedHold < 22) 28 else savedHold.coerceIn(8, 100)
+            val savedHold = qsObj.optInt("tapHoldMs", 26)
+            val effectiveHold = if (qsVer < 2 && savedHold < 22) 26 else savedHold.coerceIn(8, 100)
+            val savedDelay = qsObj.optInt("triggerDelayMs", 18)
+            val effectiveDelay = if (qsVer < 3 && savedDelay < 10) 18 else savedDelay.coerceIn(0, 120)
+            val savedDrag = qsObj.optInt("triggerDragPx", 10)
+            val effectiveDrag = if (qsVer < 3 && savedDrag < 6) 10 else savedDrag.coerceIn(0, 48)
             QuickScopeMacroConfig(
+                floatingCircleEnabled = qsObj.optBoolean("floatingCircleEnabled", false),
                 quickScopeArmed = qsObj.optBoolean("quickScopeArmed", false),
-                triggerDelayMs = qsObj.optInt("triggerDelayMs", 4).coerceIn(0, 120),
+                triggerDelayMs = effectiveDelay,
                 tapHoldMs = effectiveHold,
-                triggerDragPx = qsObj.optInt("triggerDragPx", 3).coerceIn(0, 48),
+                triggerDragPx = effectiveDrag,
                 cooldownMs = qsObj.optInt("cooldownMs", 220).coerceIn(80, 800),
                 autoSwitchDaemonPreset = qsObj.optBoolean("autoSwitchDaemonPreset", true),
                 injectionMode = com.example.model.QuickScopeInjectionMode.fromKey(qsObj.optString("injectionMode", "auto")),
@@ -593,27 +660,30 @@ class TouchSwitchRepository(private val context: Context) {
         val savedFps120 = dObj?.optBoolean("fps120", false) ?: false
 
         val daemonSyncVer = obj.optInt("daemonSyncVersion", 1)
-        if (daemonSyncVer < 11) {
-            // Auto-migrate legacy overly-sensitive configs (< v11) to calm Medium Balanced + Stock Device DPI (0),
-            // preserving user's calibrated Fire & Scope HUD coordinates!
-            val calmBase = DaemonPresetFactory.buildConfig(
+        if (daemonSyncVer < 12) {
+            // Auto-migrate to Unified 3D Master Formula + slightly lifted sensitivity (3.45x / 2X 16.5x) + Stock DPI (0),
+            // preserving user's calibrated 4 HUD button coordinates!
+            val unifiedBase = DaemonPresetFactory.buildConfig(
                 preset = DaemonCombatPreset.MEDIUM_BALANCED,
                 preserveFireZone = fireZone,
+                preserveMoveZone = moveZone,
+                preserveJumpZone = jumpZone,
+                preserveKinematic3D = kinematic3D,
                 preserveGestureGate = GestureGateConfig(),
                 preserveQuickScope = quickScope,
                 preserveSteadyClimb = SteadyClimbMacroConfig(enabled = false),
-                preserveFormulaSelection = formulaSelection,
+                preserveFormulaSelection = FormulaSelectionConfig(),
                 preserveHipfireStabilizer = hipfireStabilizer,
                 preserveRootHeadshotPro = rootHeadshotPro.copy(
-                    headPowerLevel = rootHeadshotPro.headPowerLevel.coerceAtMost(0.55f),
+                    headPowerLevel = rootHeadshotPro.headPowerLevel.coerceAtMost(0.60f),
                     boostPointerSpeed = false
                 ),
                 preserveAutoApplyRoot = true,
                 preserveDpi = 0,
                 preserveFps120 = false
             )
-            return calmBase.copy(
-                scopeConfig = calmBase.scopeConfig.copy(
+            return unifiedBase.copy(
+                scopeConfig = unifiedBase.scopeConfig.copy(
                     enabled = scopeConfig.enabled,
                     zoneCenterX = scopeConfig.zoneCenterX,
                     zoneCenterY = scopeConfig.zoneCenterY,
@@ -701,6 +771,9 @@ class TouchSwitchRepository(private val context: Context) {
             euroMinCutoff = obj.optDouble("euroMinCutoff", 11.0).toFloat(),
             euroBeta = obj.optDouble("euroBeta", 0.45).toFloat(),
             fireZone = fireZone,
+            moveZone = moveZone,
+            jumpZone = jumpZone,
+            kinematic3D = kinematic3D,
             scopeConfig = scopeConfig,
             gestureGate = gestureGate,
             closeRange = closeRange,

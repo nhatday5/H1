@@ -2,6 +2,7 @@ package com.example.overlay
 
 import com.example.engine.TouchCurveEngine
 import com.example.model.EngineConfig
+import com.example.model.JumpPhase
 import com.example.model.QuickScopeInjectionMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -256,6 +257,24 @@ class QuickScopeRootEngine(
     @Volatile
     private var lastDebugEmitMs = 0L
 
+    @Volatile
+    private var lastJumpTapMs = 0L
+
+    @Volatile
+    private var lastPublishedJumpPhase: JumpPhase = JumpPhase.GROUNDED
+
+    @Volatile
+    private var lastPublishedMoveX = 0f
+
+    @Volatile
+    private var lastPublishedMoveY = 0f
+
+    @Volatile
+    private var airborneJumpDirX = 0f
+
+    @Volatile
+    private var airborneJumpDirY = 0f
+
     private data class TouchDeviceInfo(
         val path: String,
         val name: String,
@@ -283,6 +302,8 @@ class QuickScopeRootEngine(
         var startNormY: Float = 0f,
         var hasInitialPos: Boolean = false,
         var startedInFireZone: Boolean = false,
+        var startedInMoveZone: Boolean = false,
+        var startedInJumpZone: Boolean = false,
         var quickScopeFired: Boolean = false,
         var downTimeMs: Long = 0L,
         var prevNormY: Float = 0f,
@@ -853,6 +874,8 @@ class QuickScopeRootEngine(
                                     track.trackingId = -1
                                     track.hasInitialPos = false
                                     track.startedInFireZone = false
+                                    track.startedInMoveZone = false
+                                    track.startedInJumpZone = false
                                     track.quickScopeFired = false
                                     track.steadyGlideStarted = false
                                     track.steadyGlideCancelled = false
@@ -861,6 +884,8 @@ class QuickScopeRootEngine(
                                     track.trackingId = value
                                     track.hasInitialPos = false
                                     track.startedInFireZone = false
+                                    track.startedInMoveZone = false
+                                    track.startedInJumpZone = false
                                     track.quickScopeFired = false
                                     track.steadyGlideStarted = false
                                     track.steadyGlideCancelled = false
@@ -911,7 +936,8 @@ class QuickScopeRootEngine(
         val cfg = bridgeState.activeConfig
         val qsArmed = bridgeState.quickScopeArmed
         val steadyClimbEnabled = cfg.steadyClimb.enabled
-        if (!qsArmed && !steadyClimbEnabled) return
+        val k3dEnabled = cfg.kinematic3D.enabled
+        if (!qsArmed && !steadyClimbEnabled && !k3dEnabled) return
 
         val preferredTarget = pickInjectionTarget(fallbackPath = device.path) ?: device
         if (preferredTarget.path != device.path &&
@@ -933,8 +959,17 @@ class QuickScopeRootEngine(
 
         val fz = cfg.fireZone
         val sc = cfg.scopeConfig
+        val mz = cfg.moveZone
+        val jz = cfg.jumpZone
         val qs = cfg.quickScope
         val scClimb = cfg.steadyClimb
+
+        // Recomputed fresh on EVERY SYN_REPORT:
+        // - Grounded & move finger lifted -> (0, 0) standing still
+        // - Airborne (jump not finished) & move finger lifted -> keeps last held jump direction until landing
+        var isMoveFingerDown = false
+        var activeMoveX = 0f
+        var activeMoveY = 0f
 
         for ((slotIdx, track) in devState.slots) {
             if (slotIdx == device.injectSlot || slotIdx == device.steadyGlideSlot) continue
@@ -961,7 +996,7 @@ class QuickScopeRootEngine(
                 track.prevTimeMs = nowEvent
                 track.smoothedUpVelPxS = 0f
 
-                // Uses exact Fire Zone from "Vùng bắn" with mild 1.15x edge tolerance
+                // 1) Fire Zone
                 track.startedInFireZone = if (!fz.enabled) {
                     normX >= 0.50f
                 } else {
@@ -975,10 +1010,43 @@ class QuickScopeRootEngine(
                     )
                 }
 
+                // 2) Move Joystick Zone (left HUD)
+                track.startedInMoveZone = !track.startedInFireZone && mz.enabled &&
+                    TouchCurveEngine.isPointInZone(
+                        normX = normX,
+                        normY = normY,
+                        centerX = mz.centerX,
+                        centerY = mz.centerY,
+                        radius = (mz.radius * 1.20f).coerceAtMost(0.35f),
+                        aspectRatio = aspect
+                    )
+
+                // 3) Jump Button Zone (turns yellow in-game while airborne)
+                track.startedInJumpZone = !track.startedInFireZone && !track.startedInMoveZone && jz.enabled &&
+                    TouchCurveEngine.isPointInZone(
+                        normX = normX,
+                        normY = normY,
+                        centerX = jz.centerX,
+                        centerY = jz.centerY,
+                        radius = (jz.radius * 1.18f).coerceAtMost(0.28f),
+                        aspectRatio = aspect
+                    )
+                if (track.startedInJumpZone) {
+                    lastJumpTapMs = nowEvent
+                    // Latch current movement direction at jump takeoff (if moving, becomes initial jump trajectory)
+                    airborneJumpDirX = lastPublishedMoveX
+                    airborneJumpDirY = lastPublishedMoveY
+                }
+
                 val nowDbg = System.currentTimeMillis()
                 if (nowDbg - lastDebugEmitMs >= 160L) {
                     lastDebugEmitMs = nowDbg
-                    val zoneTag = if (track.startedInFireZone) "TRONG BẮN" else "ngoài bắn"
+                    val zoneTag = when {
+                        track.startedInFireZone -> "TRONG BẮN"
+                        track.startedInMoveZone -> "DI CHUYỂN"
+                        track.startedInJumpZone -> "NHẢY 3D"
+                        else -> "ngoài vùng"
+                    }
                     val msg = String.format(
                         Locale.US,
                         "Chạm(%.0f%%,%.0f%%) %s · %d°",
@@ -989,6 +1057,17 @@ class QuickScopeRootEngine(
                     )
                     OverlayRuntimeBridge.updateFromOverlay { it.copy(lastTouchDebug = msg) }
                 }
+            }
+
+            // Track live 3D Move Joystick vector relative to joystick center (only while finger is down in moveZone)
+            if (track.startedInMoveZone) {
+                isMoveFingerDown = true
+                val safeR = mz.radius.coerceAtLeast(0.06f)
+                val dx = ((normX - mz.centerX) * aspect / safeR).coerceIn(-1f, 1f)
+                val dy = ((normY - mz.centerY) / safeR).coerceIn(-1f, 1f)
+                activeMoveX = if (kotlin.math.abs(dx) < 0.10f) 0f else dx
+                activeMoveY = if (kotlin.math.abs(dy) < 0.10f) 0f else dy
+                continue
             }
 
             if (!track.startedInFireZone) continue
@@ -1017,11 +1096,12 @@ class QuickScopeRootEngine(
             )
             val dropFromPeakPx = (normY - track.peakNormY) * TouchCurveEngine.REF_LANDSCAPE_H.toFloat()
 
-            // A) Quick-Scope 2X micro-drag trigger (Bullet #1 headshot)
+            // A) Drag-Before-Scope Quick-Scope 2X (Bullet #1 Headshot):
+            // User drags Fire button FIRST (breaks chest-lock & tracks enemy), THEN Root injects <1ms Scope tap!
             if (qsArmed && !track.quickScopeFired) {
-                val shouldFire = qs.triggerDragPx <= 0 ||
-                    upwardDragPx >= qs.triggerDragPx.toFloat() ||
-                    (upwardDragPx > 1.0f && totalDragPx >= qs.triggerDragPx * 1.35f)
+                val minDrag = qs.triggerDragPx.coerceAtLeast(6).toFloat()
+                val shouldFire = upwardDragPx >= minDrag ||
+                    (upwardDragPx >= (minDrag * 0.60f) && totalDragPx >= minDrag * 1.25f)
                 if (shouldFire) {
                     val now = System.currentTimeMillis()
                     if (now - lastTriggerMs >= qs.cooldownMs.toLong()) {
@@ -1073,6 +1153,50 @@ class QuickScopeRootEngine(
                         )
                     }
                 }
+            }
+        }
+
+        // Publish live 3D Jump phase + effective Move vector:
+        // - If grounded/landed and move finger lifted -> immediately resets to (0, 0) standing still!
+        // - If airborne (ASCENT/DESCENT) and move finger lifted -> retains last release direction as jump direction until jump ends!
+        val elapsedJump = if (lastJumpTapMs > 0L) (nowEvent - lastJumpTapMs) else 0L
+        val curJumpPhase = TouchCurveEngine.classifyJumpPhase(elapsedJump, cfg.kinematic3D)
+        val isAirborne = curJumpPhase == JumpPhase.ASCENT || curJumpPhase == JumpPhase.DESCENT
+        if (isAirborne) {
+            if (isMoveFingerDown && (activeMoveX != 0f || activeMoveY != 0f)) {
+                // Always remember the latest held direction before any mid-air release
+                airborneJumpDirX = activeMoveX
+                airborneJumpDirY = activeMoveY
+            }
+        } else {
+            // Jump finished (LANDING / GROUNDED) -> clear airborne inertia lock
+            airborneJumpDirX = 0f
+            airborneJumpDirY = 0f
+        }
+
+        val (effectiveMoveX, effectiveMoveY) = TouchCurveEngine.resolveEffective3DMoveVector(
+            jumpPhase = curJumpPhase,
+            isMoveFingerDown = isMoveFingerDown,
+            liveMoveX = activeMoveX,
+            liveMoveY = activeMoveY,
+            latchedJumpDirX = airborneJumpDirX,
+            latchedJumpDirY = airborneJumpDirY
+        )
+
+        val moveChanged = kotlin.math.abs(effectiveMoveX - lastPublishedMoveX) >= 0.05f ||
+            kotlin.math.abs(effectiveMoveY - lastPublishedMoveY) >= 0.05f ||
+            (effectiveMoveX == 0f && lastPublishedMoveX != 0f) ||
+            (effectiveMoveY == 0f && lastPublishedMoveY != 0f)
+        if (curJumpPhase != lastPublishedJumpPhase || moveChanged) {
+            lastPublishedJumpPhase = curJumpPhase
+            lastPublishedMoveX = effectiveMoveX
+            lastPublishedMoveY = effectiveMoveY
+            OverlayRuntimeBridge.updateFromOverlay {
+                it.copy(
+                    liveJumpPhase = curJumpPhase,
+                    liveMoveDirX = effectiveMoveX,
+                    liveMoveDirY = effectiveMoveY
+                )
             }
         }
     }

@@ -73,9 +73,11 @@ import com.example.R
 import com.example.engine.TouchCurveEngine
 import com.example.model.CalibrationTarget
 import com.example.model.FireZoneConfig
+import com.example.model.HudButtonZone
 import com.example.model.ScopeModeConfig
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.StatusPassGreen
+import com.example.ui.theme.StatusWarnAmber
 import com.example.ui.theme.TelemetryCyan
 
 val ScopeAccentPurple = Color(0xFFB366FF)
@@ -84,6 +86,8 @@ val ScopeAccentPurple = Color(0xFFB366FF)
 fun FullScreenFireZoneCalibratorDialog(
     fireZone: FireZoneConfig,
     scopeConfig: ScopeModeConfig,
+    moveZone: HudButtonZone,
+    jumpZone: HudButtonZone,
     activeTarget: CalibrationTarget,
     showDefaultHudBackground: Boolean,
     hudGuideBitmap: ImageBitmap?,
@@ -98,10 +102,30 @@ fun FullScreenFireZoneCalibratorDialog(
     onDismiss: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val activeColor = if (activeTarget == CalibrationTarget.FIRE_BUTTON) primary else ScopeAccentPurple
-    val activeCx = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.centerX else scopeConfig.zoneCenterX
-    val activeCy = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.centerY else scopeConfig.zoneCenterY
-    val activeRadius = if (activeTarget == CalibrationTarget.FIRE_BUTTON) fireZone.radius else scopeConfig.zoneRadius
+    val activeColor = when (activeTarget) {
+        CalibrationTarget.FIRE_BUTTON -> primary
+        CalibrationTarget.SCOPE_BUTTON -> ScopeAccentPurple
+        CalibrationTarget.MOVE_JOYSTICK -> StatusPassGreen
+        CalibrationTarget.JUMP_BUTTON -> StatusWarnAmber
+    }
+    val activeCx = when (activeTarget) {
+        CalibrationTarget.FIRE_BUTTON -> fireZone.centerX
+        CalibrationTarget.SCOPE_BUTTON -> scopeConfig.zoneCenterX
+        CalibrationTarget.MOVE_JOYSTICK -> moveZone.centerX
+        CalibrationTarget.JUMP_BUTTON -> jumpZone.centerX
+    }
+    val activeCy = when (activeTarget) {
+        CalibrationTarget.FIRE_BUTTON -> fireZone.centerY
+        CalibrationTarget.SCOPE_BUTTON -> scopeConfig.zoneCenterY
+        CalibrationTarget.MOVE_JOYSTICK -> moveZone.centerY
+        CalibrationTarget.JUMP_BUTTON -> jumpZone.centerY
+    }
+    val activeRadius = when (activeTarget) {
+        CalibrationTarget.FIRE_BUTTON -> fireZone.radius
+        CalibrationTarget.SCOPE_BUTTON -> scopeConfig.zoneRadius
+        CalibrationTarget.MOVE_JOYSTICK -> moveZone.radius
+        CalibrationTarget.JUMP_BUTTON -> jumpZone.radius
+    }
 
     val aspectRatio = 2.05f
     var threeTapMode by remember { mutableStateOf(false) }
@@ -180,45 +204,58 @@ fun FullScreenFireZoneCalibratorDialog(
                     }
                 }
 
-                // Target selector: Nút Bắn (Vàng) vs Nút Ngắm 2X (Tím)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CalibrationTarget.entries.forEach { target ->
-                        val selected = target == activeTarget
-                        val chipColor = if (target == CalibrationTarget.FIRE_BUTTON) primary else ScopeAccentPurple
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    tapSamples.clear()
-                                    onSelectTarget(target)
-                                }
-                                .testTag("cal_target_${target.name.lowercase()}"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) chipColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.2.dp, if (selected) chipColor else MaterialTheme.colorScheme.outline)
+                // 4-Target selector (2x2 grid, 48dp height): Nút Bắn · Nút Ngắm 2X · Di Chuyển · Nút Nhảy
+                val targetRows = listOf(
+                    listOf(CalibrationTarget.FIRE_BUTTON, CalibrationTarget.SCOPE_BUTTON),
+                    listOf(CalibrationTarget.MOVE_JOYSTICK, CalibrationTarget.JUMP_BUTTON)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    targetRows.forEach { rowTargets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (target == CalibrationTarget.FIRE_BUTTON) Icons.Default.MyLocation else Icons.Default.CenterFocusStrong,
-                                    contentDescription = null,
-                                    tint = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = target.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            rowTargets.forEach { target ->
+                                val selected = target == activeTarget
+                                val chipColor = when (target) {
+                                    CalibrationTarget.FIRE_BUTTON -> primary
+                                    CalibrationTarget.SCOPE_BUTTON -> ScopeAccentPurple
+                                    CalibrationTarget.MOVE_JOYSTICK -> StatusPassGreen
+                                    CalibrationTarget.JUMP_BUTTON -> StatusWarnAmber
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            tapSamples.clear()
+                                            onSelectTarget(target)
+                                        }
+                                        .testTag("cal_target_${target.name.lowercase()}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) chipColor.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.2.dp, if (selected) chipColor else MaterialTheme.colorScheme.outline)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (target == CalibrationTarget.SCOPE_BUTTON) Icons.Default.CenterFocusStrong else Icons.Default.MyLocation,
+                                            contentDescription = null,
+                                            tint = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = target.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) chipColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -376,6 +413,22 @@ fun FullScreenFireZoneCalibratorDialog(
 
                             val guideDash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
 
+                            // Draw Move Joystick Zone (Green)
+                            val mvCenter = Offset(moveZone.centerX * w, moveZone.centerY * h)
+                            val mvRadiusPx = moveZone.radius * h
+                            val mvActive = activeTarget == CalibrationTarget.MOVE_JOYSTICK
+                            drawCircle(StatusPassGreen.copy(alpha = if (mvActive) 0.26f else 0.11f), mvRadiusPx, mvCenter)
+                            drawCircle(StatusPassGreen.copy(alpha = if (mvActive) 1f else 0.55f), mvRadiusPx, mvCenter, style = Stroke(if (mvActive) 3.5f else 2f))
+                            drawCircle(Color.White.copy(alpha = if (mvActive) 1f else 0.5f), 4.5f, mvCenter)
+
+                            // Draw Jump Button Zone (Amber/Gold — yellow when jumping in HUD)
+                            val jpCenter = Offset(jumpZone.centerX * w, jumpZone.centerY * h)
+                            val jpRadiusPx = jumpZone.radius * h
+                            val jpActive = activeTarget == CalibrationTarget.JUMP_BUTTON
+                            drawCircle(StatusWarnAmber.copy(alpha = if (jpActive) 0.28f else 0.12f), jpRadiusPx, jpCenter)
+                            drawCircle(StatusWarnAmber.copy(alpha = if (jpActive) 1f else 0.55f), jpRadiusPx, jpCenter, style = Stroke(if (jpActive) 3.5f else 2f))
+                            drawCircle(Color.White.copy(alpha = if (jpActive) 1f else 0.5f), 4.5f, jpCenter)
+
                             // Draw Scope 2X Zone (Purple)
                             val scCenter = Offset(scopeConfig.zoneCenterX * w, scopeConfig.zoneCenterY * h)
                             val scRadiusPx = scopeConfig.zoneRadius * h
@@ -384,7 +437,7 @@ fun FullScreenFireZoneCalibratorDialog(
                             drawCircle(ScopeAccentPurple.copy(alpha = if (scActive) 1f else 0.55f), scRadiusPx, scCenter, style = Stroke(if (scActive) 3.5f else 2f))
                             drawCircle(Color.White.copy(alpha = if (scActive) 1f else 0.5f), 4.5f, scCenter)
 
-                            // Draw Fire Zone (Primary / Gold)
+                            // Draw Fire Zone (Primary)
                             val fzCenter = Offset(fireZone.centerX * w, fireZone.centerY * h)
                             val fzRadiusPx = fireZone.radius * h
                             val fzActive = activeTarget == CalibrationTarget.FIRE_BUTTON
@@ -393,7 +446,12 @@ fun FullScreenFireZoneCalibratorDialog(
                             drawCircle(Color.White.copy(alpha = if (fzActive) 1f else 0.5f), 4.5f, fzCenter)
 
                             // Full-span alignment crosshairs on whichever zone is currently selected
-                            val targetCenter = if (fzActive) fzCenter else scCenter
+                            val targetCenter = when (activeTarget) {
+                                CalibrationTarget.FIRE_BUTTON -> fzCenter
+                                CalibrationTarget.SCOPE_BUTTON -> scCenter
+                                CalibrationTarget.MOVE_JOYSTICK -> mvCenter
+                                CalibrationTarget.JUMP_BUTTON -> jpCenter
+                            }
                             drawLine(activeColor.copy(alpha = 0.65f), Offset(0f, targetCenter.y), Offset(w, targetCenter.y), 1.5f, pathEffect = guideDash)
                             drawLine(activeColor.copy(alpha = 0.65f), Offset(targetCenter.x, 0f), Offset(targetCenter.x, h), 1.5f, pathEffect = guideDash)
 
@@ -522,58 +580,101 @@ fun FullScreenFireZoneCalibratorDialog(
                             }
                         }
 
-                        // Target-aware quick presets
+                        // Target-aware quick presets for all 4 HUD zones
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (activeTarget == CalibrationTarget.FIRE_BUTTON) {
-                                FilterChip(
-                                    selected = fireZone.centerX in 0.80f..0.83f && fireZone.centerY in 0.89f..0.94f,
-                                    onClick = { onApplyPreset("Nút Bắn HUD của bạn", 0.815f, 0.915f, 0.115f) },
-                                    label = { Text("HUD của bạn", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = primary.copy(alpha = 0.2f),
-                                        selectedLabelColor = primary
+                            when (activeTarget) {
+                                CalibrationTarget.FIRE_BUTTON -> {
+                                    FilterChip(
+                                        selected = fireZone.centerX in 0.80f..0.83f && fireZone.centerY in 0.89f..0.94f,
+                                        onClick = { onApplyPreset("Nút Bắn HUD của bạn", 0.815f, 0.915f, 0.115f) },
+                                        label = { Text("HUD của bạn", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = primary.copy(alpha = 0.2f),
+                                            selectedLabelColor = primary
+                                        )
                                     )
-                                )
-                                FilterChip(
-                                    selected = fireZone.centerX in 0.82f..0.86f && fireZone.centerY in 0.71f..0.77f,
-                                    onClick = { onApplyPreset("Chuẩn phải", 0.840f, 0.740f, 0.110f) },
-                                    label = { Text("Chuẩn phải", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = primary.copy(alpha = 0.2f),
-                                        selectedLabelColor = primary
+                                    FilterChip(
+                                        selected = fireZone.centerX in 0.82f..0.86f && fireZone.centerY in 0.71f..0.77f,
+                                        onClick = { onApplyPreset("Chuẩn phải", 0.840f, 0.740f, 0.110f) },
+                                        label = { Text("Chuẩn phải", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = primary.copy(alpha = 0.2f),
+                                            selectedLabelColor = primary
+                                        )
                                     )
-                                )
-                                FilterChip(
-                                    selected = fireZone.centerX in 0.31f..0.37f && fireZone.centerY in 0.84f..0.92f,
-                                    onClick = { onApplyPreset("Nút phụ trái", 0.340f, 0.880f, 0.100f) },
-                                    label = { Text("Nút trái", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = primary.copy(alpha = 0.2f),
-                                        selectedLabelColor = primary
+                                    FilterChip(
+                                        selected = fireZone.centerX in 0.31f..0.37f && fireZone.centerY in 0.84f..0.92f,
+                                        onClick = { onApplyPreset("Nút phụ trái", 0.340f, 0.880f, 0.100f) },
+                                        label = { Text("Nút trái", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = primary.copy(alpha = 0.2f),
+                                            selectedLabelColor = primary
+                                        )
                                     )
-                                )
-                            } else {
-                                FilterChip(
-                                    selected = scopeConfig.zoneCenterX in 0.22f..0.27f && scopeConfig.zoneCenterY in 0.14f..0.20f,
-                                    onClick = { onApplyPreset("Nút 2X HUD của bạn", 0.245f, 0.165f, 0.135f) },
-                                    label = { Text("Nút 2X HUD của bạn", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
-                                        selectedLabelColor = ScopeAccentPurple
+                                }
+                                CalibrationTarget.SCOPE_BUTTON -> {
+                                    FilterChip(
+                                        selected = scopeConfig.zoneCenterX in 0.22f..0.27f && scopeConfig.zoneCenterY in 0.14f..0.20f,
+                                        onClick = { onApplyPreset("Nút 2X HUD của bạn", 0.245f, 0.165f, 0.135f) },
+                                        label = { Text("Nút 2X HUD bạn", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
+                                            selectedLabelColor = ScopeAccentPurple
+                                        )
                                     )
-                                )
-                                FilterChip(
-                                    selected = scopeConfig.zoneCenterX in 0.86f..0.95f && scopeConfig.zoneCenterY in 0.36f..0.48f,
-                                    onClick = { onApplyPreset("Ngắm phải chuẩn", 0.910f, 0.420f, 0.110f) },
-                                    label = { Text("Ngắm phải mặc định", style = MaterialTheme.typography.labelSmall) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
-                                        selectedLabelColor = ScopeAccentPurple
+                                    FilterChip(
+                                        selected = scopeConfig.zoneCenterX in 0.86f..0.95f && scopeConfig.zoneCenterY in 0.36f..0.48f,
+                                        onClick = { onApplyPreset("Ngắm phải chuẩn", 0.910f, 0.420f, 0.110f) },
+                                        label = { Text("Ngắm phải mặc định", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = ScopeAccentPurple.copy(alpha = 0.2f),
+                                            selectedLabelColor = ScopeAccentPurple
+                                        )
                                     )
-                                )
+                                }
+                                CalibrationTarget.MOVE_JOYSTICK -> {
+                                    FilterChip(
+                                        selected = moveZone.centerX in 0.13f..0.18f && moveZone.centerY in 0.69f..0.76f,
+                                        onClick = { onApplyPreset("Joystick HUD của bạn", 0.155f, 0.725f, 0.145f) },
+                                        label = { Text("Joystick HUD bạn", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = StatusPassGreen.copy(alpha = 0.2f),
+                                            selectedLabelColor = StatusPassGreen
+                                        )
+                                    )
+                                    FilterChip(
+                                        selected = moveZone.centerX in 0.10f..0.14f && moveZone.centerY in 0.76f..0.85f,
+                                        onClick = { onApplyPreset("Joystick góc trái dưới", 0.120f, 0.800f, 0.140f) },
+                                        label = { Text("Trái dưới mặc định", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = StatusPassGreen.copy(alpha = 0.2f),
+                                            selectedLabelColor = StatusPassGreen
+                                        )
+                                    )
+                                }
+                                CalibrationTarget.JUMP_BUTTON -> {
+                                    FilterChip(
+                                        selected = jumpZone.centerX in 0.06f..0.11f && jumpZone.centerY in 0.14f..0.20f,
+                                        onClick = { onApplyPreset("Nút Nhảy HUD của bạn", 0.085f, 0.165f, 0.115f) },
+                                        label = { Text("Nút Nhảy HUD bạn", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = StatusWarnAmber.copy(alpha = 0.2f),
+                                            selectedLabelColor = StatusWarnAmber
+                                        )
+                                    )
+                                    FilterChip(
+                                        selected = jumpZone.centerX in 0.88f..0.95f && jumpZone.centerY in 0.56f..0.66f,
+                                        onClick = { onApplyPreset("Nút Nhảy phải chuẩn", 0.915f, 0.610f, 0.105f) },
+                                        label = { Text("Nhảy phải mặc định", style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = StatusWarnAmber.copy(alpha = 0.2f),
+                                            selectedLabelColor = StatusWarnAmber
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
