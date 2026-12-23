@@ -29,9 +29,7 @@ enum class MainTab(val label: String) {
 
 enum class CalibrationTarget(val label: String) {
     FIRE_BUTTON("Nút Bắn"),
-    SCOPE_BUTTON("Nút Ngắm 2X"),
-    MOVE_JOYSTICK("Di Chuyển"),
-    JUMP_BUTTON("Nút Nhảy")
+    SCOPE_BUTTON("Nút Ngắm 2X")
 }
 
 /**
@@ -205,9 +203,9 @@ enum class DaemonCombatPreset(
 ) {
     MEDIUM_BALANCED(
         key = "medium_balanced",
-        label = "Thống Nhất 3D · Vừa Nhẹ",
+        label = "Thống Nhất · Siêu Mượt",
         badge = "Khuyên dùng · g_mid 3.45x · 2X 16.5x · DPI Gốc",
-        shortDesc = "Công thức thống nhất cho 1 viên & sấy: nhẹ mượt vừa tay (g_mid 3.45x · sấy 7.8x · 2X độc lập 16.5x) + Bù nhảy 3D & Di chuyển · GIỮ DPI GỐC"
+        shortDesc = "Công thức thống nhất 1 viên & sấy gọn nhẹ không khựng (g_mid 3.45x · sấy 7.8x · 2X độc lập 16.5x) · GIỮ DPI GỐC"
     ),
     DEVICE_STOCK(
         key = "device_stock",
@@ -253,9 +251,9 @@ enum class DaemonCombatPreset(
     ),
     ROOT_HEADSHOT_APEX(
         key = "root_headshot_apex",
-        label = "Root Thống Nhất 3D · Apex",
+        label = "Root Thống Nhất · Apex",
         badge = "ĐỘC QUYỀN ROOT · 4.6x · 2X 21x · DPI Gốc",
-        shortDesc = "Công thức mạnh nhất độc quyền Root (g_mid 4.6x · sấy 11.2x · 2X độc lập 21x): hợp nhất Bù nhảy 3D (lên/rơi/chạm đất), 4 nút evdev, Auto-Tilt, Áp lực F1 & tự hoàn nguyên khi gỡ app"
+        shortDesc = "Công thức mạnh nhất độc quyền Root (g_mid 4.6x · sấy 11.2x · 2X độc lập 21x): tối ưu 2 nút Bắn & 2X, Auto-Tilt, Áp lực F1, 0 khựng & tự hoàn nguyên khi gỡ app"
     )
 }
 
@@ -1190,56 +1188,6 @@ data class FireZoneConfig(
 )
 
 /**
- * Calibratable HUD zone for Move Joystick and Jump Button (measured from landscape Free Fire HUD).
- */
-data class HudButtonZone(
-    val enabled: Boolean = true,
-    val centerX: Float,
-    val centerY: Float,
-    val radius: Float
-)
-
-/**
- * 3D Jump & Movement spatial state for Hip-Fire compensation (100% bypassed when Scope 2X/4X is active).
- */
-enum class JumpPhase(val label: String, val shortTag: String) {
-    GROUNDED("Đứng / Chạy mặt đất", "Mặt đất"),
-    ASCENT("Đang nhảy lên (Chống quá đầu)", "Nhảy lên"),
-    DESCENT("Đang rơi xuống (Bù tâm nặng)", "Rơi xuống"),
-    LANDING("Chân vừa chạm đất (Vào đầu chuẩn)", "Chạm đất")
-}
-
-data class Kinematic3DState(
-    val jumpPhase: JumpPhase = JumpPhase.GROUNDED,
-    val jumpElapsedMs: Long = 0L,
-    val moveDirX: Float = 0f,
-    val moveDirY: Float = 0f,
-    val isMoveHeld: Boolean = true,
-    val latchedJumpDirX: Float = 0f,
-    val latchedJumpDirY: Float = 0f
-)
-
-/**
- * Unified 3D Spatial Jump + Movement Compensation (Hip-Fire ONLY — never affects Scope 2X/4X):
- * - ASCENT (0..260ms): damps vertical overshoot & sideways jump bullet throw at mid/far range.
- * - DESCENT (260..540ms): lifts vertical gain to counteract heavier falling gravity aim.
- * - LANDING (540..720ms): controlled precision window right as feet touch ground.
- * - MOVE VECTOR (moveX, moveY): normalizes forward/backward depth momentum and lateral 3D parallax
- *   so jumping/moving shots feel as consistent and effortless as standing still.
- */
-data class Kinematic3DConfig(
-    val enabled: Boolean = true,
-    val ascentDamp: Float = 0.80f,
-    val descentLiftBoost: Float = 1.24f,
-    val landingPrecisionScale: Float = 0.94f,
-    val strafeParallaxComp: Float = 0.35f,
-    val forwardBackComp: Float = 0.16f,
-    val ascentWindowMs: Int = 260,
-    val descentWindowMs: Int = 540,
-    val landingWindowMs: Int = 720
-)
-
-/**
  * Scope Headshot Mode (Ultra-Light Full-Range 2X/4X):
  * Activated by tapping Scope Zone, deactivated by tapping again OR fast gloo-wall pull-down.
  */
@@ -1449,9 +1397,6 @@ data class EngineConfig(
     val euroBeta: Float = 0.45f,
     val fireZone: FireZoneConfig = FireZoneConfig(),
     val scopeConfig: ScopeModeConfig = ScopeModeConfig(),
-    val moveZone: HudButtonZone = HudButtonZone(enabled = true, centerX = 0.155f, centerY = 0.725f, radius = 0.145f),
-    val jumpZone: HudButtonZone = HudButtonZone(enabled = true, centerX = 0.085f, centerY = 0.165f, radius = 0.115f),
-    val kinematic3D: Kinematic3DConfig = Kinematic3DConfig(),
     val gestureGate: GestureGateConfig = GestureGateConfig(),
     val closeRange: CloseRangeHeadConfig = CloseRangeHeadConfig(),
     val daemon: DaemonSyncConfig = DaemonSyncConfig(),
@@ -1674,9 +1619,6 @@ object DaemonPresetFactory {
         preset: DaemonCombatPreset,
         preserveFireZone: FireZoneConfig = FireZoneConfig(),
         preserveScopeConfig: ScopeModeConfig = ScopeModeConfig(),
-        preserveMoveZone: HudButtonZone = HudButtonZone(enabled = true, centerX = 0.155f, centerY = 0.725f, radius = 0.145f),
-        preserveJumpZone: HudButtonZone = HudButtonZone(enabled = true, centerX = 0.085f, centerY = 0.165f, radius = 0.115f),
-        preserveKinematic3D: Kinematic3DConfig = Kinematic3DConfig(),
         preserveGestureGate: GestureGateConfig = GestureGateConfig(),
         preserveCloseRange: CloseRangeHeadConfig = CloseRangeHeadConfig(),
         preserveQuickScope: QuickScopeMacroConfig = QuickScopeMacroConfig(),
@@ -1719,9 +1661,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 10.0f,
             euroBeta = 0.35f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig.copy(
                 enabled = true,
                 baseGain = 16.50f,
@@ -1830,9 +1769,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 10.0f,
             euroBeta = 0.00f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D.copy(enabled = false),
             scopeConfig = preserveScopeConfig.copy(enabled = false),
             gestureGate = preserveGestureGate,
             closeRange = preserveCloseRange.copy(enabled = false),
@@ -1913,9 +1849,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 11.0f,
             euroBeta = 0.45f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig,
             gestureGate = preserveGestureGate,
             closeRange = preserveCloseRange.copy(enabled = true),
@@ -1994,9 +1927,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 11.5f,
             euroBeta = 0.50f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig.copy(
                 enabled = true,
                 zeroGateTrigger = true,
@@ -2086,9 +2016,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 11.5f,
             euroBeta = 0.50f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig,
             gestureGate = preserveGestureGate,
             closeRange = preserveCloseRange.copy(enabled = true),
@@ -2167,9 +2094,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 12.5f,
             euroBeta = 0.60f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig,
             gestureGate = preserveGestureGate,
             closeRange = CloseRangeHeadConfig(
@@ -2249,9 +2173,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 9.0f,
             euroBeta = 0.35f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig,
             gestureGate = preserveGestureGate,
             closeRange = preserveCloseRange,
@@ -2330,9 +2251,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 8.5f,
             euroBeta = 0.30f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D,
             scopeConfig = preserveScopeConfig,
             gestureGate = preserveGestureGate.copy(
                 glooReversalMult = 2.10f
@@ -2434,9 +2352,6 @@ object DaemonPresetFactory {
             euroMinCutoff = 13.0f,
             euroBeta = 0.60f,
             fireZone = preserveFireZone,
-            moveZone = preserveMoveZone,
-            jumpZone = preserveJumpZone,
-            kinematic3D = preserveKinematic3D.copy(enabled = true),
             scopeConfig = preserveScopeConfig.copy(
                 enabled = true,
                 baseGain = 21.00f,

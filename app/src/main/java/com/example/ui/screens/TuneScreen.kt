@@ -126,8 +126,6 @@ fun TuneScreen(
     onToggleSmooth1500msTransition: (Boolean) -> Unit,
     onToggleLimitReversalWhileFiring: (Boolean) -> Unit,
     onUpdateBurstTargetMs: (Int) -> Unit,
-    onToggleKinematic3D: (Boolean) -> Unit,
-    onUpdateKinematic3D: (Float, Float, Float, Float, Float) -> Unit,
     onToggleFloatingCircle: (Boolean) -> Unit,
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
@@ -252,8 +250,6 @@ fun TuneScreen(
                 onToggleAutoApplyRoot = onToggleAutoApplyRoot,
                 onApplyRootNow = onApplyRootNow,
                 onRefreshRootStatus = onRefreshRootStatus,
-                onToggleKinematic3D = onToggleKinematic3D,
-                onUpdateKinematic3D = onUpdateKinematic3D,
                 onToggleFloatingCircle = onToggleFloatingCircle,
                 onJumpToZoneTab = onJumpToZoneTab,
                 onSwitchToDetail = { selectedSubTab = TuneSubTab.DETAIL },
@@ -311,7 +307,7 @@ fun TuneScreen(
             ) {
                 CreatorBylinePill(showAvatar = false, compact = true)
                 Text(
-                    text = "TouchSwitch · Cockpit Pro V12 (Thống Nhất 3D + 2X Độc Lập)",
+                    text = "TouchSwitch · Cockpit Pro V12 (Siêu Mượt + 2X Độc Lập)",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
@@ -360,7 +356,7 @@ private fun PrecisionStudioTopBar(
                         .background(statusColor)
                 )
                 Text(
-                    text = if (enabled) "COCKPIT PRO · THỐNG NHẤT 3D + 2X" else "ENGINE STANDBY",
+                    text = if (enabled) "COCKPIT PRO · SIÊU MƯỢT + 2X" else "ENGINE STANDBY",
                     fontFamily = MonoFontFamily,
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
                     color = if (enabled) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -656,7 +652,7 @@ private fun PrecisionHeroDeckCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             HeroMetricCell(
-                label = "NỀN 3D",
+                label = "NỀN",
                 value = "${TouchCurveEngine.fmt(config.gMid, 1)}x",
                 valueColor = TextPrimaryDark,
                 modifier = Modifier.weight(1f)

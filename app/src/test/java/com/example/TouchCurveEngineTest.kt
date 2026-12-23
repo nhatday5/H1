@@ -13,8 +13,6 @@ import com.example.model.FormulaDuelId
 import com.example.model.FormulaGuideCatalog
 import com.example.model.FormulaSelectionConfig
 import com.example.model.HipfireStabilizerConfig
-import com.example.model.JumpPhase
-import com.example.model.Kinematic3DState
 import com.example.model.NoRootSensitivityAdvisor
 import com.example.model.ParameterExplainCatalog
 import com.example.model.QuickScopeInjectionMode
@@ -877,144 +875,44 @@ class TouchCurveEngineTest {
     }
 
     @Test
-    fun unified3DKinematicJumpMoveAndIsolatedScopeValidate() {
-        // 1. All 4 HUD Calibration Targets exist with valid default zones
-        assertEquals(4, CalibrationTarget.entries.size)
+    fun streamlinedZeroStutter2ButtonAndIsolatedScopeValidate() {
+        // 1. Streamlined HUD targets: strictly 2 buttons (FIRE_BUTTON & SCOPE_BUTTON) to eliminate Move/Jump stutter
+        assertEquals(2, CalibrationTarget.entries.size)
+        assertTrue(CalibrationTarget.FIRE_BUTTON in CalibrationTarget.entries)
+        assertTrue(CalibrationTarget.SCOPE_BUTTON in CalibrationTarget.entries)
+
         val med = DaemonPresetFactory.buildConfig(DaemonCombatPreset.MEDIUM_BALANCED)
-        assertTrue(med.kinematic3D.enabled)
-        assertTrue(med.moveZone.centerX in 0.10f..0.25f && med.moveZone.centerY in 0.60f..0.85f)
-        assertTrue(med.jumpZone.centerX in 0.04f..0.15f && med.jumpZone.centerY in 0.10f..0.25f)
+        assertEquals(57, TouchCurveEngine.buildRealDaemonNumericPairs(med).size)
 
-        // 2. Jump phase classification covers ASCENT -> DESCENT -> LANDING -> GROUNDED
-        assertEquals(JumpPhase.ASCENT, TouchCurveEngine.classifyJumpPhase(120L, med.kinematic3D))
-        assertEquals(JumpPhase.DESCENT, TouchCurveEngine.classifyJumpPhase(380L, med.kinematic3D))
-        assertEquals(JumpPhase.LANDING, TouchCurveEngine.classifyJumpPhase(620L, med.kinematic3D))
-        assertEquals(JumpPhase.GROUNDED, TouchCurveEngine.classifyJumpPhase(900L, med.kinematic3D))
-
-        // 3. Releasing Move Joystick (0,0 or inside 0.08 deadzone) MUST immediately reset to standing still (1.0x neutral)
-        val releasedExact = TouchCurveEngine.compute3DKinematicModifiers(
-            state = Kinematic3DState(jumpPhase = JumpPhase.GROUNDED, moveDirX = 0f, moveDirY = 0f),
-            cfg = med.kinematic3D,
-            dragAngleDeg = 8f,
-            dragDirX = 0.2f
-        )
-        assertEquals(1.0f, releasedExact.gainYMult, 0.0001f)
-        assertEquals(1.0f, releasedExact.gainXMult, 0.0001f)
-        assertEquals("", releasedExact.phaseNote)
-
-        val releasedDeadzone = TouchCurveEngine.compute3DKinematicModifiers(
-            state = Kinematic3DState(jumpPhase = JumpPhase.GROUNDED, moveDirX = 0.05f, moveDirY = -0.04f),
-            cfg = med.kinematic3D,
-            dragAngleDeg = 8f,
-            dragDirX = 0.2f
-        )
-        assertEquals("Sub-deadzone move vector must treat player as standing still", 1.0f, releasedDeadzone.gainYMult, 0.0001f)
-        assertEquals("Sub-deadzone move vector must treat player as standing still", 1.0f, releasedDeadzone.gainXMult, 0.0001f)
-
-        // 4. 3D Jump Physics in Hip-Fire: ASCENT damps overshoot (< grounded), DESCENT lifts heavy crosshair (> grounded)
-        val groundedSample = TouchCurveEngine.sampleGainCurve(
+        // 2. Smooth unified hip-fire curve returns finite, deterministic lift without Move/Jump overhead
+        val hipSample = TouchCurveEngine.sampleGainCurve(
             config = med,
             velocityPxS = 540f,
             angleDeg = 6f,
             travelPx = 22f,
-            elapsedMs = 35L,
-            kinematic3D = Kinematic3DState(jumpPhase = JumpPhase.GROUNDED)
+            elapsedMs = 35L
         )
-        val ascentSample = TouchCurveEngine.sampleGainCurve(
-            config = med,
-            velocityPxS = 540f,
-            angleDeg = 6f,
-            travelPx = 22f,
-            elapsedMs = 35L,
-            kinematic3D = Kinematic3DState(jumpPhase = JumpPhase.ASCENT)
-        )
-        val descentSample = TouchCurveEngine.sampleGainCurve(
-            config = med,
-            velocityPxS = 540f,
-            angleDeg = 6f,
-            travelPx = 22f,
-            elapsedMs = 35L,
-            kinematic3D = Kinematic3DState(jumpPhase = JumpPhase.DESCENT)
-        )
-        val sideJumpSameDir = TouchCurveEngine.compute3DKinematicModifiers(
-            state = Kinematic3DState(jumpPhase = JumpPhase.ASCENT, moveDirX = 1.0f, moveDirY = 0f),
-            cfg = med.kinematic3D,
-            dragAngleDeg = 22f,
-            dragDirX = 1.0f
-        )
-        assertTrue("ASCENT (${ascentSample.gainY}) must damp vertical overshoot vs GROUNDED (${groundedSample.gainY})", ascentSample.gainY < groundedSample.gainY)
-        assertTrue("DESCENT (${descentSample.gainY}) must boost lift for heavy crosshair vs GROUNDED (${groundedSample.gainY})", descentSample.gainY > groundedSample.gainY)
-        assertTrue("Sideways jump dragging same direction must damp horizontal throw (${sideJumpSameDir.gainXMult} < 1.0)", sideJumpSameDir.gainXMult < 1.0f)
+        assertTrue("Hip-fire gainY must be positive & finite", hipSample.gainY.isFinite() && hipSample.gainY > 1.5f)
+        assertTrue("Hip-fire gainX must be positive & finite", hipSample.gainX.isFinite() && hipSample.gainX > 0.2f)
 
-        // 5. Scope 2X/4X is 100% ISOLATED from 3D Jump & Move Joystick calculations!
-        val scopeGrounded = TouchCurveEngine.sampleGainCurve(
+        // 3. Scope 2X/4X stays independent and ultra-light on both MEDIUM_BALANCED and ROOT_HEADSHOT_APEX
+        val scopeSample = TouchCurveEngine.sampleGainCurve(
             config = med,
             velocityPxS = 620f,
             angleDeg = 8f,
             travelPx = 20f,
             elapsedMs = 24L,
-            isScopeShot = true,
-            kinematic3D = Kinematic3DState(jumpPhase = JumpPhase.GROUNDED, moveDirX = 0f, moveDirY = 0f)
+            isScopeShot = true
         )
-        val scopeJumpingStrafe = TouchCurveEngine.sampleGainCurve(
-            config = med,
-            velocityPxS = 620f,
-            angleDeg = 8f,
-            travelPx = 20f,
-            elapsedMs = 24L,
-            isScopeShot = true,
-            kinematic3D = Kinematic3DState(jumpPhase = JumpPhase.ASCENT, moveDirX = 1.0f, moveDirY = -1.0f),
-            dragDirX = 1.0f
-        )
-        assertEquals("Scope 2X/4X gainY must be 100% isolated from Jump/Move 3D", scopeGrounded.gainY, scopeJumpingStrafe.gainY, 0.0001f)
-        assertEquals("Scope 2X/4X gainX must be 100% isolated from Jump/Move 3D", scopeGrounded.gainX, scopeJumpingStrafe.gainX, 0.0001f)
+        assertTrue("Scope 2X/4X must stay ultra-light (> 18x, got ${scopeSample.gainY})", scopeSample.gainY > 18f)
 
-        // 6. Mid-air release inertia: releasing Move Joystick while jump is NOT finished retains last jump direction until landing!
-        val midAirReleased = TouchCurveEngine.resolveEffective3DMoveVector(
-            jumpPhase = JumpPhase.ASCENT,
-            isMoveFingerDown = false,
-            liveMoveX = 0f,
-            liveMoveY = 0f,
-            latchedJumpDirX = 1.0f,
-            latchedJumpDirY = -0.5f
-        )
-        assertEquals(1.0f, midAirReleased.first, 0.0001f)
-        assertEquals(-0.5f, midAirReleased.second, 0.0001f)
-
-        val midAirDescentReleased = TouchCurveEngine.compute3DKinematicModifiers(
-            state = Kinematic3DState(
-                jumpPhase = JumpPhase.DESCENT,
-                moveDirX = 0f,
-                moveDirY = 0f,
-                isMoveHeld = false,
-                latchedJumpDirX = 1.0f,
-                latchedJumpDirY = 0f
-            ),
-            cfg = med.kinematic3D,
-            dragAngleDeg = 20f,
-            dragDirX = 1.0f
-        )
-        assertTrue("Releasing move mid-jump must keep lateral jump direction damping (${midAirDescentReleased.gainXMult} < 1.0)", midAirDescentReleased.gainXMult < 1.0f)
-
-        val landedReleased = TouchCurveEngine.resolveEffective3DMoveVector(
-            jumpPhase = JumpPhase.GROUNDED,
-            isMoveFingerDown = false,
-            liveMoveX = 0f,
-            liveMoveY = 0f,
-            latchedJumpDirX = 1.0f,
-            latchedJumpDirY = -0.5f
-        )
-        assertEquals("After jump ends and move is released, player stands still (0,0)", 0f, landedReleased.first, 0.0001f)
-        assertEquals("After jump ends and move is released, player stands still (0,0)", 0f, landedReleased.second, 0.0001f)
-
-        // 7. Raised Scope sensitivity on ROOT_HEADSHOT_APEX + Drag-Before-Scope bullet #1 defaults
         val apex = DaemonPresetFactory.buildConfig(DaemonCombatPreset.ROOT_HEADSHOT_APEX)
         assertTrue("ROOT_HEADSHOT_APEX Scope 2X must be >= 21.0x (got ${apex.scopeConfig.baseGain})", apex.scopeConfig.baseGain >= 21.00f)
         assertTrue("Drag-Before-Scope must require initial fire drag >= 8px", apex.quickScope.triggerDragPx >= 8)
         assertTrue("Drag-Before-Scope delay must allow fire drag lead >= 14ms", apex.quickScope.triggerDelayMs >= 14)
         assertFalse("Simple Red/Green floating circle starts OFF until user enables it", apex.quickScope.floatingCircleEnabled)
 
-        // 8. Strict NaN/Infinity safety guard on edge inputs (0-angle, NaN velocity/travel) + 33ms/175ms cadence
+        // 4. Strict NaN/Infinity safety guard on edge inputs + 33ms/175ms cadence
         val nanGuardSample = TouchCurveEngine.sampleGainCurve(
             config = med,
             velocityPxS = Float.NaN,

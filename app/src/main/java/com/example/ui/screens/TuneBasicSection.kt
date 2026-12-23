@@ -138,8 +138,6 @@ fun LazyListScope.tuneBasicSection(
     onToggleAutoApplyRoot: (Boolean) -> Unit,
     onApplyRootNow: () -> Unit,
     onRefreshRootStatus: () -> Unit,
-    onToggleKinematic3D: (Boolean) -> Unit,
-    onUpdateKinematic3D: (Float, Float, Float, Float, Float) -> Unit,
     onToggleFloatingCircle: (Boolean) -> Unit,
     onJumpToZoneTab: () -> Unit,
     onSwitchToDetail: () -> Unit,
@@ -470,7 +468,7 @@ fun LazyListScope.tuneBasicSection(
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onJumpToZoneTab)
-                        .testTag("jump_to_4zone_chip"),
+                        .testTag("jump_to_2zone_chip"),
                     shape = RoundedCornerShape(8.dp),
                     color = TelemetryCyan.copy(alpha = 0.14f),
                     border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.50f))
@@ -487,7 +485,7 @@ fun LazyListScope.tuneBasicSection(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "Căn 4 Nút",
+                            text = "Căn 2 Nút",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = TelemetryCyan
@@ -687,179 +685,7 @@ fun LazyListScope.tuneBasicSection(
         }
     }
 
-    // 2.1 Unified 3D Spatial Jump & Movement Compensation Card (Hip-Fire ONLY — Scope 2X/4X isolated 100%)
-    item(key = "basic_kinematic_3d_card") {
-        val k3 = cfg.kinematic3D
-        val accent = if (k3.enabled) TelemetryCyan else MaterialTheme.colorScheme.onSurfaceVariant
-        GamingGlassCard(
-            modifier = Modifier.testTag("basic_kinematic_3d_card"),
-            accentBorder = if (k3.enabled) TelemetryCyan else null,
-            contentPadding = 14.dp
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Bù Nhảy 3D & Di Chuyển (Hip-Fire)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Thả di chuyển = đứng im · Đang nhảy giữ hướng thả cuối đến khi chạm đất · 2X tách riêng",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                Switch(
-                    checked = k3.enabled,
-                    onCheckedChange = onToggleKinematic3D,
-                    modifier = Modifier.testTag("kinematic_3d_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = TextOnAccentDark,
-                        checkedTrackColor = TelemetryCyan
-                    )
-                )
-            }
-
-            if (k3.enabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Nhảy lên (chống bay quá đầu)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${TouchCurveEngine.fmt(k3.ascentDamp, 2)}x",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusWarnAmber
-                        )
-                    }
-                    Slider(
-                        value = k3.ascentDamp.coerceIn(0.55f, 1.00f),
-                        onValueChange = {
-                            onUpdateKinematic3D(it, k3.descentLiftBoost, k3.landingPrecisionScale, k3.strafeParallaxComp, k3.forwardBackComp)
-                        },
-                        valueRange = 0.55f..1.00f,
-                        modifier = Modifier.testTag("slider_kinematic_ascent"),
-                        colors = SliderDefaults.colors(thumbColor = StatusWarnAmber, activeTrackColor = StatusWarnAmber)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Rơi xuống (bù tâm nặng)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${TouchCurveEngine.fmt(k3.descentLiftBoost, 2)}x",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = StatusPassGreen
-                        )
-                    }
-                    Slider(
-                        value = k3.descentLiftBoost.coerceIn(1.00f, 1.55f),
-                        onValueChange = {
-                            onUpdateKinematic3D(k3.ascentDamp, it, k3.landingPrecisionScale, k3.strafeParallaxComp, k3.forwardBackComp)
-                        },
-                        valueRange = 1.00f..1.55f,
-                        modifier = Modifier.testTag("slider_kinematic_descent"),
-                        colors = SliderDefaults.colors(thumbColor = StatusPassGreen, activeTrackColor = StatusPassGreen)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Nhảy/chạy ngang 3D (bù trượt đạn)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${(k3.strafeParallaxComp * 100f).roundToInt()}%",
-                            fontFamily = MonoFontFamily,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = TelemetryCyan
-                        )
-                    }
-                    Slider(
-                        value = k3.strafeParallaxComp.coerceIn(0f, 0.70f),
-                        onValueChange = {
-                            onUpdateKinematic3D(k3.ascentDamp, k3.descentLiftBoost, k3.landingPrecisionScale, it, k3.forwardBackComp)
-                        },
-                        valueRange = 0f..0.70f,
-                        modifier = Modifier.testTag("slider_kinematic_strafe"),
-                        colors = SliderDefaults.colors(thumbColor = TelemetryCyan, activeTrackColor = TelemetryCyan)
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onJumpToZoneTab,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("kinematic_calibrate_4zones_btn"),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.65f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MyLocation,
-                        contentDescription = null,
-                        tint = TelemetryCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Căn 4 Nút HUD (Bắn · 2X · Di Chuyển · Nhảy)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = TelemetryCyan
-                    )
-                }
-            }
-        }
-    }
-
-    // 2.2 Independent Scope 2X/4X & Simple Red/Green Floating Circle (Drag-Before-Scope Bullet #1 Headshot)
+    // 2.1 Independent Scope 2X/4X & Simple Red/Green Floating Circle (Drag-Before-Scope Bullet #1 Headshot)
     item(key = "basic_floating_circle_2x_card") {
         val qs = cfg.quickScope
         val context = LocalContext.current

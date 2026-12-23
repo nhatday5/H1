@@ -81,7 +81,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.TouchCurveEngine
 import com.example.model.CalibrationTarget
-import com.example.model.JumpPhase
 import com.example.model.SandboxPoint
 import com.example.model.SliderCatalog
 import com.example.ui.components.FullScreenFireZoneCalibratorDialog
@@ -117,8 +116,6 @@ fun FireZoneScreen(
     onToggleShowDefaultHud: (Boolean) -> Unit,
     onToggleSandboxScope: () -> Unit,
     onToggleNonFiringCalibration: (Boolean) -> Unit,
-    onSetSandboxJumpPhase: (JumpPhase) -> Unit,
-    onSetSandboxMoveVector: (Float, Float) -> Unit,
     onSandboxTap: (Float, Float, Float) -> Unit,
     onUpdateGestureGate: (
         enabled: Boolean,
@@ -183,8 +180,6 @@ fun FireZoneScreen(
         FullScreenFireZoneCalibratorDialog(
             fireZone = fz,
             scopeConfig = sc,
-            moveZone = cfg.moveZone,
-            jumpZone = cfg.jumpZone,
             activeTarget = uiState.calibrationTarget,
             showDefaultHudBackground = uiState.uiSettings.showDefaultHudBackground,
             hudGuideBitmap = hudGuideBitmap,
@@ -213,12 +208,12 @@ fun FireZoneScreen(
         item(key = "zone_header") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Căn 4 Nút HUD · Nhảy 3D & Ống Ngắm 2X",
+                    text = "Căn 2 Nút HUD · Nút Bắn & Ống Ngắm 2X",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "4 vùng: Nút Bắn · Nút 2X (Tím) · Di Chuyển (Xanh) · Nút Nhảy (Vàng) · Thả di chuyển = đứng im",
+                    text = "2 vùng chính xác: Nút Bắn · Nút 2X (Tím) — Gọn nhẹ 0 khựng tay trái",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -243,7 +238,7 @@ fun FireZoneScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Căn 4 Nút (Full)",
+                            text = "Căn 2 Nút (Full)",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -325,7 +320,7 @@ fun FireZoneScreen(
             }
         }
 
-        // Interactive Combat Sandbox Viewport with Bundled HUD, 4 Zones & Trails
+        // Interactive Combat Sandbox Viewport with Bundled HUD, 2 Zones & Trails
         item(key = "interactive_viewport") {
             InteractiveCombatSandboxViewport(
                 uiState = uiState,
@@ -333,123 +328,6 @@ fun FireZoneScreen(
                 onSandboxTap = onSandboxTap,
                 onRecordSwipe = onRecordSandboxSwipe
             )
-        }
-
-        // 3D Jump & Move Sandbox Test Bar (Hip-Fire ONLY — hidden when 2X Scope or Non-Firing mode is active)
-        if (!uiState.sandboxScopeActive && !cfg.hipfireStabilizer.nonFiringCalibrationMode) {
-            item(key = "sandbox_kinematic_3d_tester") {
-                val kState = uiState.sandboxKinematic3D
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("sandbox_kinematic_3d_bar"),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, TelemetryCyan.copy(alpha = 0.55f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Thử Vật Lý 3D (Hip-Fire)",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = TelemetryCyan
-                            )
-                            val (effX, effY) = TouchCurveEngine.resolveEffective3DMoveVector(
-                                jumpPhase = kState.jumpPhase,
-                                isMoveFingerDown = kState.isMoveHeld,
-                                liveMoveX = kState.moveDirX,
-                                liveMoveY = kState.moveDirY,
-                                latchedJumpDirX = kState.latchedJumpDirX,
-                                latchedJumpDirY = kState.latchedJumpDirY
-                            )
-                            val isLatchedAirborne = !kState.isMoveHeld && (effX != 0f || effY != 0f)
-                            Text(
-                                text = when {
-                                    isLatchedAirborne -> "Giữ hướng nhảy (${TouchCurveEngine.fmt(effX, 1)}, ${TouchCurveEngine.fmt(effY, 1)})"
-                                    effX == 0f && effY == 0f -> "Thả di chuyển = Đứng im (0,0)"
-                                    else -> "Di chuyển (${TouchCurveEngine.fmt(effX, 1)}, ${TouchCurveEngine.fmt(effY, 1)})"
-                                },
-                                fontFamily = MonoFontFamily,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (effX == 0f && effY == 0f) StatusPassGreen else StatusWarnAmber
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            JumpPhase.entries.forEach { phase ->
-                                val selected = kState.jumpPhase == phase
-                                val chipAccent = when (phase) {
-                                    JumpPhase.GROUNDED -> TelemetryCyan
-                                    JumpPhase.ASCENT -> StatusWarnAmber
-                                    JumpPhase.DESCENT -> StatusFailRed
-                                    JumpPhase.LANDING -> StatusPassGreen
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) chipAccent.copy(alpha = 0.22f) else CockpitWellSurface)
-                                        .clickable { onSetSandboxJumpPhase(phase) }
-                                        .testTag("sandbox_jump_${phase.name.lowercase()}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = phase.shortTag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) chipAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val dirs = listOf(
-                                Triple("Đứng im", 0f, 0f),
-                                Triple("Tiến", 0f, -1f),
-                                Triple("Lùi", 0f, 1f),
-                                Triple("Trái", -1f, 0f),
-                                Triple("Phải", 1f, 0f)
-                            )
-                            dirs.forEach { (label, dx, dy) ->
-                                val selected = kState.moveDirX == dx && kState.moveDirY == dy
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) StatusPassGreen.copy(alpha = 0.22f) else CockpitWellSurface)
-                                        .clickable { onSetSandboxMoveVector(dx, dy) }
-                                        .testTag("sandbox_move_${label.lowercase()}"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) StatusPassGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         // Live Real-Combat Telemetry Strip
@@ -786,12 +664,12 @@ fun FireZoneScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Tọa độ 4 Nút HUD (Bắn · 2X · Di Chuyển · Nhảy)",
+                                text = "Tọa độ 2 Nút HUD (Nút Bắn & Nút 2X)",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Bắn (${TouchCurveEngine.fmt(fz.centerX * 100f, 0)}%,${TouchCurveEngine.fmt(fz.centerY * 100f, 0)}%) · 2X (${TouchCurveEngine.fmt(sc.zoneCenterX * 100f, 0)}%,${TouchCurveEngine.fmt(sc.zoneCenterY * 100f, 0)}%) · Chạy (${TouchCurveEngine.fmt(cfg.moveZone.centerX * 100f, 0)}%,${TouchCurveEngine.fmt(cfg.moveZone.centerY * 100f, 0)}%) · Nhảy (${TouchCurveEngine.fmt(cfg.jumpZone.centerX * 100f, 0)}%,${TouchCurveEngine.fmt(cfg.jumpZone.centerY * 100f, 0)}%)",
+                                text = "Bắn (${TouchCurveEngine.fmt(fz.centerX * 100f, 0)}%, ${TouchCurveEngine.fmt(fz.centerY * 100f, 0)}%) · 2X (${TouchCurveEngine.fmt(sc.zoneCenterX * 100f, 0)}%, ${TouchCurveEngine.fmt(sc.zoneCenterY * 100f, 0)}%)",
                                 fontFamily = MonoFontFamily,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = primary
@@ -835,34 +713,6 @@ fun FireZoneScreen(
                             border = BorderStroke(1.dp, ScopeAccentPurple.copy(alpha = 0.65f))
                         ) {
                             Text("Căn Nút 2X", color = ScopeAccentPurple, style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { onOpenFullScreenCalibrator(true, CalibrationTarget.MOVE_JOYSTICK) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("calibrate_move_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, StatusPassGreen.copy(alpha = 0.65f))
-                        ) {
-                            Text("Căn Di Chuyển", color = StatusPassGreen, style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(
-                            onClick = { onOpenFullScreenCalibrator(true, CalibrationTarget.JUMP_BUTTON) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("calibrate_jump_btn"),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, StatusWarnAmber.copy(alpha = 0.65f))
-                        ) {
-                            Text("Căn Nút Nhảy", color = StatusWarnAmber, style = MaterialTheme.typography.labelLarge)
                         }
                     }
 
@@ -1237,18 +1087,6 @@ private fun InteractiveCombatSandboxViewport(
                 for (j in 1..3) {
                     drawLine(gridColor, Offset(0f, h * j / 4f), Offset(w, h * j / 4f), strokeWidth = 1f)
                 }
-
-                // Draw Move Joystick Zone (Green) & Jump Button Zone (Amber)
-                val mvCenter = Offset(cfg.moveZone.centerX * w, cfg.moveZone.centerY * h)
-                val mvRadiusPx = cfg.moveZone.radius * h
-                drawCircle(StatusPassGreen.copy(alpha = 0.14f), radius = mvRadiusPx, center = mvCenter)
-                drawCircle(StatusPassGreen.copy(alpha = 0.72f), radius = mvRadiusPx, center = mvCenter, style = Stroke(2.2f))
-
-                val jpCenter = Offset(cfg.jumpZone.centerX * w, cfg.jumpZone.centerY * h)
-                val jpRadiusPx = cfg.jumpZone.radius * h
-                val isJumpingNow = uiState.sandboxKinematic3D.jumpPhase != JumpPhase.GROUNDED
-                drawCircle(StatusWarnAmber.copy(alpha = if (isJumpingNow) 0.34f else 0.14f), radius = jpRadiusPx, center = jpCenter)
-                drawCircle(StatusWarnAmber.copy(alpha = if (isJumpingNow) 1f else 0.72f), radius = jpRadiusPx, center = jpCenter, style = Stroke(if (isJumpingNow) 3.5f else 2.2f))
 
                 // Draw Scope 2X Zone (Purple) — tap inside to toggle Scope Headshot Mode!
                 if (sc.enabled) {

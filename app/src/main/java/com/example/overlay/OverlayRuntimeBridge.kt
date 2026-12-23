@@ -2,7 +2,6 @@ package com.example.overlay
 
 import com.example.model.DeviceExecutionMode
 import com.example.model.EngineConfig
-import com.example.model.JumpPhase
 import com.example.model.NoRootToolkitConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,9 +19,6 @@ data class OverlayRuntimeState(
     val steadyClimbTriggerCount: Int = 0,
     val lastStatus: String = "Sẵn sàng",
     val lastTouchDebug: String = "",
-    val liveJumpPhase: JumpPhase = JumpPhase.GROUNDED,
-    val liveMoveDirX: Float = 0f,
-    val liveMoveDirY: Float = 0f,
     val activeConfig: EngineConfig = EngineConfig()
 )
 
@@ -67,7 +63,7 @@ object OverlayRuntimeBridge {
                 lastStatus = if (armed) {
                     "XANH · BẬT Tự 2X Viên 1 (Kéo nút bắn trước → Bật ngắm)"
                 } else {
-                    "ĐỎ · TẮT Tự 2X Viên 1 (Bắn thường 3D)"
+                    "ĐỎ · TẮT Tự 2X Viên 1 (Bắn thường siêu mượt)"
                 }
             )
         }
